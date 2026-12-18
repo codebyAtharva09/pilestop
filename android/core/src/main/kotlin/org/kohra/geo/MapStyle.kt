@@ -10,7 +10,7 @@ import org.json.JSONObject
  * sources start empty and are filled by the screen.
  */
 object MapStyle {
-    const val CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics"
+    const val CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics. Roads © OpenStreetMap contributors"
     const val BASE_CREDIT = "© OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
 
     /** The street map the app shows, bundled into the APK's assets from data/map/. Use kohra-dark.json for the dark one. */

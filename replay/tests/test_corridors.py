@@ -66,13 +66,14 @@ def test_service_road_is_marked_and_runs_8_m_from_the_southbound_line(cid):
 
 
 @pytest.mark.parametrize("cid", IDS)
-def test_the_two_carriageways_are_about_30_m_apart_and_labelled_synthetic(cid):
+def test_the_two_carriageways_are_real_roads_between_15_and_100_m_apart_and_credit_openstreetmap(cid):
     n = next(f for f in lines(cid) if f["properties"]["dir"] == "N")["geometry"]["coordinates"]
     s = next(f for f in lines(cid) if f["properties"]["dir"] == "S")["geometry"]["coordinates"]
     mid = n[len(n) // 2]
     d = min(haversine((mid[1], mid[0]), (p[1], p[0])) for p in s)
-    assert 25 <= d <= 35
-    assert load(cid)["properties"]["source"].startswith("synthetic")
+    assert 15 <= d <= 100                                   # two separate carriageways, as on the ground (the gate is 12 m)
+    src = load(cid)["properties"]["source"]
+    assert src.startswith("OpenStreetMap contributors (ODbL)") and "synthetic placeholders" in src     # credit, and say what is not real
 
 
 def test_the_two_corridors_are_different_places():

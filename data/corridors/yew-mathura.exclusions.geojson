@@ -1,7 +1,7 @@
 {
  "type": "FeatureCollection",
  "properties": {
-  "source": "synthetic: Yamuna Expressway near Mathura (approximate, synthetic geometry)",
+  "source": "OpenStreetMap contributors (ODbL), Yamuna Expressway near Mathura. Service road and exclusion points are synthetic placeholders.",
   "corridorId": "yew-mathura"
  },
  "features": [
@@ -13,8 +13,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     77.7374182,
-     27.6214546
+     77.7470917,
+     27.5962639
     ]
    }
   },
@@ -26,8 +26,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     77.7152718,
-     27.6667785
+     77.7338979,
+     27.6443243
     ]
    }
   }
