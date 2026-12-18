@@ -83,6 +83,14 @@ class TestRenderClips:
         assert list(c) == ["confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000"]
         assert "500 metres" in c["confirmed_500"] and "3 kilometres" in c["confirmed_3000"]
 
+    def test_hindi_clips_have_their_own_ids_say_reduce_speed_and_never_brake(self):
+        c = render_clips.clips("hi")
+        assert list(c) == ["confirmed_500_hi", "confirmed_1000_hi", "confirmed_2000_hi", "confirmed_3000_hi"]
+        for text in c.values():
+            assert "सावधान" in text and "गति कम करें" in text           # "careful" ... "reduce speed"
+            assert "ब्रेक" not in text and "तुरंत" not in text          # never "brake" or "immediately"
+        assert "500 मीटर" in c["confirmed_500_hi"] and "3 किलोमीटर" in c["confirmed_3000_hi"]
+
     def test_wording_is_english_and_never_says_brake_or_immediately(self):
         for text in render_clips.clips().values():
             assert text.isascii()

@@ -14,6 +14,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("vehicleType", "CAR") ?: "CAR"
         set(v) = sp.edit().putString("vehicleType", v).apply()
 
+    /** The spoken warning's language: "en" (default) or "hi". */
+    var voice: String
+        get() = sp.getString("voice", "en") ?: "en"
+        set(v) = sp.edit().putString("voice", if (v == "hi") "hi" else "en").apply()
+
     var identityId: String?
         get() = sp.getString("identityId", null)
         set(v) = sp.edit().putString("identityId", v).apply()
