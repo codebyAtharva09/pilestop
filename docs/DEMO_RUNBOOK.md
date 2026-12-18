@@ -12,7 +12,7 @@ screen recorder. Hide the AWS account id in every console shot (crop or blur).
 3. Tap **START FOG DRIVE** on both. Both must say **Connected**.
 4. Open these tabs in the AWS console (region ap-south-1) and the browser: IoT Core MQTT test client subscribed to
    `kohra/alert/#`; Step Functions executions; Lambda functions list; CloudWatch alarms; the public API
-   `/status` and `/decisions` (the address is in the stack output `ViewApiUrl`).
+   `/status` and `/decisions` (the address is printed at the end of `cdk deploy`, on the line ending `ViewApiUrl...`, and is saved in `cdk-outputs.json`).
 5. Wait one minute after any deploy before recording.
 
 ## The take (about 2 minutes of footage)
