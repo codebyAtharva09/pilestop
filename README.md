@@ -17,6 +17,7 @@
 | I want to see | Go to |
 |---|---|
 | What is really running on AWS, read from the account | [docs/AWS_EVIDENCE.md](docs/AWS_EVIDENCE.md) |
+| Everything live on one screen | The CloudWatch dashboard `KohraAlert` in the AWS console (ap-south-1): alarms, stop-to-sound latency, function activity, the incident log |
 | How fast it is, with how each number was measured | [docs/latency.md](docs/latency.md) |
 | What was attacked, load-tested and fixed, and how each claim was checked | [Reliability and security](#reliability-and-security-and-how-each-claim-was-checked) |
 | What is real and what is simulated | [What's real and what's simulated](#whats-real-and-whats-simulated) |
