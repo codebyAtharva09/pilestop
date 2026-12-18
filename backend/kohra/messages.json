@@ -1,0 +1,18 @@
+{
+  "alert": {
+    "hi": "सावधान! आगे {distance} मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।",
+    "en": "Careful! Vehicles stopped {distance} m ahead. Slow down now."
+  },
+  "fog_drive_on": {
+    "hi": "कोहरा अलर्ट चालू है। फ़ोन को छूने की ज़रूरत नहीं।",
+    "en": "Kohra Alert is on. No need to touch the phone."
+  },
+  "sos_confirmed": {
+    "hi": "आपकी सूचना भेज दी गई है। पीछे की गाड़ियों को चेतावनी दी जा रही है।",
+    "en": "Your report has been sent. Vehicles behind are being warned."
+  },
+  "patrol": {
+    "hi": "{road}, किलोमीटर {km}, {direction} की तरफ़ {n} गाड़ियाँ {minutes} मिनट से रुकी हैं। कोहरा।",
+    "en": "{road}, km {km}, towards {direction}, {n} vehicles stopped for {minutes} min. Fog."
+  }
+}
