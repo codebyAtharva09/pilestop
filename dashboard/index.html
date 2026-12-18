@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kohra Alert: incident dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Kohra Alert <span>fog pile-up warning</span></h1>
+    <div id="mode" role="status"></div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <section class="panel map-panel" aria-label="Map">
+      <div id="map"></div>
+      <div id="replay-controls" hidden>
+        <label for="scrub">Replay time: <output id="clock">0 s</output></label>
+        <input id="scrub" type="range" min="0" max="120" value="0" step="1">
+        <button id="play" type="button">Play</button>
+        <select id="scenario" aria-label="Replay scenario"></select>
+      </div>
+      <p class="legend">
+        <span class="dot stopped"></span> stopped vehicle
+        <span class="dot warned"></span> warned
+        <span class="dot moving"></span> approaching
+        <span class="dot other"></span> other carriageway (never alerted)
+        <span class="swatch zone"></span> alert zone
+      </p>
+    </section>
+
+    <aside>
+      <section class="panel" aria-label="Incidents">
+        <h2>Incidents</h2>
+        <div id="incidents" class="list"><p class="empty">None yet.</p></div>
+      </section>
+
+      <section class="panel" aria-label="Measured latency">
+        <h2>Measured alert time <small>stop to audio on the receiving phone</small></h2>
+        <div class="tiles">
+          <div class="tile"><span class="label">p50</span><span class="value" id="p50">no data yet</span></div>
+          <div class="tile"><span class="label">p95</span><span class="value" id="p95">no data yet</span></div>
+        </div>
+        <p id="latency-note" class="note">Measured on real phones. Not shown until the phones acknowledge an alert.</p>
+      </section>
+
+      <section class="panel" aria-label="Alerts sent">
+        <h2>Alerts sent</h2>
+        <div id="alerts" class="list"><p class="empty">None yet.</p></div>
+      </section>
+
+      <section class="panel" aria-label="Refusals">
+        <h2>Refusals <small>every one has a reason</small></h2>
+        <div id="refusals" class="list"><p class="empty">None.</p></div>
+      </section>
+
+      <section class="panel" aria-label="Fog gate">
+        <h2>Fog gate</h2>
+        <div id="fog" class="list"><p class="empty">No forecast yet.</p></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    Advisory only; not a substitute for safe driving. Anonymous device ids only: no names or phone numbers.
+    Patrol recipient is simulated. <a href="https://github.com/codebyAtharva09/pilestop">Source</a>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="config.js"></script>
+  <script src="lib.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
