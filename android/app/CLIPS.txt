@@ -1,5 +1,5 @@
-Hindi alert clips go here as mp3: confirmed_500, confirmed_1000, confirmed_2000, confirmed_3000.
-Generate them once with Amazon Polly (Kajal, neural, hi-IN):
+English alert clips go here as mp3: confirmed_500, confirmed_1000, confirmed_2000, confirmed_3000.
+Generate them once with Amazon Polly (Kajal, neural, en-IN):
 
     python scripts/render_clips.py --region ap-south-1
 
