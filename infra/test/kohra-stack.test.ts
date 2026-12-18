@@ -97,6 +97,18 @@ describe('policy gate', () => {
     for (const s of statements) expect(s.includes('//')).toBe(false);
   });
 
+  test('policyEngine=local: no policy store, the Lambdas run the same Cedar files with the open-source engine', () => {
+    const local = Template.fromStack(new KohraStack(new App({ context: { policyEngine: 'local' } }), 'T3', { env: { region: 'ap-south-1', account: '123456789012' } }));
+    local.resourceCountIs('AWS::VerifiedPermissions::PolicyStore', 0);
+    local.resourceCountIs('AWS::VerifiedPermissions::Policy', 0);
+    const fns = (Object.values(local.findResources('AWS::Lambda::Function')) as any[]).filter((f) => f.Properties.Runtime === 'nodejs22.x');
+    for (const f of fns) {
+      expect(f.Properties.Environment.Variables.POLICY_ENGINE).toBe('local');
+      expect(f.Properties.Environment.Variables.POLICY_DIR).toBe('/var/task/policies');
+    }
+    expect(JSON.stringify(local.toJSON())).not.toContain('verifiedpermissions:');
+  });
+
   test('both Lambdas that decide can only reach the store they need', () => {
     expect(json).toContain('verifiedpermissions:BatchIsAuthorized');
   });
