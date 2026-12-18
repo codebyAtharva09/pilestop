@@ -117,7 +117,16 @@ model forecast output, not an observation.
 
 ## What's real and what's simulated
 
-TODO(story, task T1): two-column table. See the facts at the end of this README.
+“In the repo” means the implementation or design is present in code. It does not mean the system has been deployed or verified in a live demo.
+
+| Real (in the repo) | Simulated or limited |
+|---|---|
+| Sudden-stop rules, exclusion zones, and clock sync are implemented in `android/core`; the core has unit tests. | **AWS is not deployed.** The Lambdas and CDK stack are in the repo; AWS behavior has not been verified in a live account. |
+| Road projection and targeting logic are implemented in `lambdas/`. | **Android app not tested on a phone.** The `android/app` module has not been run on a device. |
+| The Cedar refusal policies and decision logging are in `policies/` and the Lambda code. | **Latency not measured.** The 50-trial run has not been completed. |
+| Message schemas and shared settings are in `shared/`. | **Road shapes are synthetic:** hand-placed corridor data in `data/corridors/`, not surveyed road data. |
+| The AWS stack and Lambda handlers are defined in `infra/` and `lambdas/`. | **Replay data is synthetic:** traces and extra vehicles are simulated; there has been no real-drive recording or highway test. |
+| Hindi warning text and the Polly voice rendering script are in `scripts/render_clips.py`. | **Patrol receiver is simulated.** Project research found no public NHAI / 1033 / Dial 112 patrol integration API. |
 
 ## Known limits
 
