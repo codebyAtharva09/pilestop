@@ -110,6 +110,19 @@ describe('candidate: incidents', () => {
     expect(inc.t0Confirm).toBe(T0 + 15_000);
   });
 
+  test('an SOS from a car that has been standing still for several seconds confirms the incident', async () => {
+    const { deps, repo } = makeDeps();
+    await processStop(deps, stopEvent('a', CH, T0));
+    deps.clock.advance(9_000);
+    const p = nPoint(CH);
+    const trace = [nPoint(CH - 60), nPoint(CH - 30), p, p, p, p, p].map((q, i) => ({
+      ts: T0 + i * 1000, lat: q.lat, lon: q.lon, speedKmh: i < 3 ? 50 - i * 25 : 0, headingDeg: null,
+    }));
+    const r = await processStop(deps, stopEvent('a', CH, T0 + 9_000, { type: 'SOS', rule: undefined, trace }));
+    expect(r).toMatchObject({ status: 'incident', level: 'CONFIRMED' });
+    expect([...repo.incidents.values()][0].sos).toBe(true);
+  });
+
   test('a stop 250 m away is a new incident', async () => {
     const { deps, repo, started } = makeDeps();
     await processStop(deps, stopEvent('a', CH, T0));
