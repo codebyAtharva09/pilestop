@@ -1,0 +1,35 @@
+{
+ "type": "FeatureCollection",
+ "properties": {
+  "source": "synthetic: Yamuna Expressway near Mathura (approximate, synthetic geometry)",
+  "corridorId": "yew-mathura"
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "toll"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     77.7374182,
+     27.6214546
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "rest"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     77.7152718,
+     27.6667785
+    ]
+   }
+  }
+ ]
+}
