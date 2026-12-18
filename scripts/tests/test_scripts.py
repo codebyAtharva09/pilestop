@@ -80,21 +80,22 @@ class TestRenderClips:
     def test_four_clips_with_the_ids_the_app_expects(self):
         c = render_clips.clips()
         assert list(c) == ["confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000"]
-        assert "500 मीटर" in c["confirmed_500"] and "3 किलोमीटर" in c["confirmed_3000"]
+        assert "500 metres" in c["confirmed_500"] and "3 kilometres" in c["confirmed_3000"]
 
-    def test_wording_avoids_turant_and_brake_wording(self):
-        for t in render_clips.clips().values():
-            assert "तुरंत" not in t
-            assert "गति कम करें" in t
+    def test_wording_is_english_and_never_says_brake_or_immediately(self):
+        for text in render_clips.clips().values():
+            assert text.isascii()
+            assert "Reduce speed" in text
+            assert "brake" not in text.lower() and "immediately" not in text.lower()
 
-    def test_request_is_neural_kajal_hindi(self):
+    def test_request_is_neural_kajal_indian_english(self):
         class P:
             def synthesize_speech(self, **kw):
                 self.kw = kw
                 return {"AudioStream": io.BytesIO(b"mp3")}
         p = P()
         assert render_clips.render(p, "x") == b"mp3"
-        assert (p.kw["VoiceId"], p.kw["Engine"], p.kw["LanguageCode"]) == ("Kajal", "neural", "hi-IN")
+        assert (p.kw["VoiceId"], p.kw["Engine"], p.kw["LanguageCode"]) == ("Kajal", "neural", "en-IN")
 
     def test_missing_voice_fails_early(self):
         class P:

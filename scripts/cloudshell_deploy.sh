@@ -24,10 +24,10 @@ echo "== Go/no-go checks"
 node_major=$(node -v | sed 's/v\([0-9]*\).*/\1/')
 [ "$node_major" -ge 18 ] && ok "Node.js $(node -v)" || bad "Node.js 18+ needed (found $(node -v))"
 
-if aws polly synthesize-speech --region "$REGION" --voice-id Kajal --engine neural --language-code hi-IN --output-format mp3 --text "test" /tmp/kohra_polly.mp3 >/dev/null 2>&1; then
-  ok "Polly neural Hindi voice Kajal is available (test G3)"
+if aws polly synthesize-speech --region "$REGION" --voice-id Kajal --engine neural --language-code en-IN --output-format mp3 --text "test" /tmp/kohra_polly.mp3 >/dev/null 2>&1; then
+  ok "Polly neural voice Kajal (Indian English) is available (test G3)"
 else
-  bad "Polly Kajal (neural, hi-IN) not available: switch on the account's advanced features or pick another region"
+  bad "Polly Kajal (neural, en-IN) not available: switch on the account's advanced features or pick another region"
 fi
 
 POLICY_ENGINE=avp
