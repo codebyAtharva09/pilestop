@@ -240,3 +240,22 @@ class TestEvidenceMasking:
     def test_ordinary_numbers_are_left_alone(self):
         import aws_evidence
         assert aws_evidence.mask("113 ms, 50 trials, 1797606949514") == "113 ms, 50 trials, 1797606949514"
+
+
+class TestScanAll:
+    def test_every_page_is_read_not_just_the_first(self):
+        import ddbscan
+
+        class Table:
+            pages = [{"Items": [1, 2], "LastEvaluatedKey": {"k": 1}}, {"Items": [3], "LastEvaluatedKey": {"k": 2}}, {"Items": [4]}]
+
+            def __init__(self):
+                self.calls = []
+
+            def scan(self, **kw):
+                self.calls.append(kw)
+                return self.pages[len(self.calls) - 1]
+
+        t = Table()
+        assert ddbscan.scan_all(t, FilterExpression="x") == [1, 2, 3, 4]
+        assert t.calls[0] == {"FilterExpression": "x"} and t.calls[1]["ExclusiveStartKey"] == {"k": 1} and t.calls[2]["ExclusiveStartKey"] == {"k": 2}
