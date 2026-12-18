@@ -3,6 +3,7 @@ package org.kohra
 import org.json.JSONObject
 import org.kohra.geo.MapStyle
 import org.kohra.geo.RoadAhead
+import org.kohra.ui.UiRules
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -73,5 +74,28 @@ class MapTest {
         val c = JSONObject(MapStyle.point(28.1, 77.0)).getJSONObject("geometry").getJSONArray("coordinates")
         assertEquals(77.0, c.getDouble(0))
         assertEquals(28.1, c.getDouble(1))
+    }
+
+    @Test fun `the distance left counts down as the vehicle drives towards the stop`() {
+        val (lat, lon) = vertex("N", 0)
+        val ahead = road.from(lat, lon, null, 2_000)!!
+        val atStart = RoadAhead.remainingM(ahead, ahead.path.first())!!
+        val halfWay = RoadAhead.remainingM(ahead, ahead.path[ahead.path.size / 2])!!
+        assertTrue(atStart in 1_900..2_100, "$atStart")
+        assertTrue(halfWay in 900..1_100, "$halfWay")
+        assertEquals(0, RoadAhead.remainingM(ahead, ahead.stop))
+    }
+
+    @Test fun `no distance is shown once the vehicle has left that stretch`() {
+        val (lat, lon) = vertex("N", 0)
+        val ahead = road.from(lat, lon, null, 2_000)!!
+        assertNull(RoadAhead.remainingM(ahead, RoadAhead.Point(lat + 0.5, lon)))
+    }
+
+    @Test fun `the label reads in kilometres far away and metres close by, never as exact`() {
+        assertEquals("Stopped vehicles about 1.6 km ahead", UiRules.aheadLabel(1_640))
+        assertEquals("Stopped vehicles about 600 m ahead", UiRules.aheadLabel(580))
+        assertEquals("Stopped vehicles very close", UiRules.aheadLabel(80))
+        assertEquals("Stopped vehicles about here", UiRules.aheadLabel(null))
     }
 }
