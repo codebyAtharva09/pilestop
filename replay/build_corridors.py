@@ -5,7 +5,8 @@ Each corridor file is a FeatureCollection with exactly two LineStrings, one per 
 properties {dir: "N"|"S", chainageM: [...]} (a vertex every 10 m, chainage from 0 and only increasing), plus
 service-road LineStrings with properties.kind = "service". Exclusions are Points (toll, fuel, rest).
 
-HONEST NOTE: the geometry here is SYNTHETIC. The waypoints are hand-placed approximations of the Delhi-Mumbai
+NOTE: this builds the OLD synthetic geometry and is kept only for reference. The corridors in data/ now come from
+replay/build_corridors_osm.py (real OpenStreetMap roads). The geometry below is SYNTHETIC. The waypoints are hand-placed approximations of the Delhi-Mumbai
 Expressway near Nuh and the Yamuna Expressway near Mathura, not surveyed. For a real corridor, export the
 motorway one-way ways from OpenStreetMap with Overpass (see README), merge them per direction, resample every
 10 m and write the same files; everything else in the repo reads only these files.

@@ -15,7 +15,7 @@ profile plus 3 m of seeded Gaussian noise, so the output is identical on every r
   N3_service_road   drives along the parallel service road, within 5 m of it (negative: ambiguous road)
   N4_bad_gps        the same stop as A, but accuracy 45 m (negative: no incident)
 
-HONEST NOTE: these are synthetic traces on synthetic corridor geometry. Nothing here is a recording of a real drive.
+HONEST NOTE: these are synthetic traces (driven along the real OpenStreetMap carriageways in data/corridors). Nothing here is a recording of a real drive.
 """
 import csv
 import json
