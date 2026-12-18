@@ -3,6 +3,7 @@ package org.kohra.ui
 import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +69,7 @@ class MapController {
 
     fun recenter() { follow = true; recentre = true }
 
-    fun show(p: RoadAhead.Point, zoom: Double = 15.0) {
+    fun show(p: RoadAhead.Point, zoom: Double = 16.2) {   // past 15.4, where the 3D blocks are fully shown
         follow = false
         map?.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), zoom), 800)
     }
@@ -80,6 +81,8 @@ class MapController {
         follow = false
         if (points.size == 1) { show(points[0], 14.0); return }
         val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
+        // an overview is top-down and north-up (a tilted fit leaves part of the route off screen)
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0).build()))
         m.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 800)
     }
 }
@@ -105,6 +108,7 @@ fun MapPane(
     remainingM: Int?,
     routeLines: List<List<RoadAhead.Point>>,
     selectedRoute: Int,
+    routeLabels: List<Triple<RoadAhead.Point, String, Boolean>>,
     pins: List<Pair<RoadAhead.Point, String>>,
     tapsEnabled: Boolean,
     onTap: (Double, Double) -> Unit,
@@ -220,7 +224,7 @@ fun MapPane(
         val now = m.cameraPosition
         val target = if (driving) {
             CameraPosition.Builder().target(LatLng(p.lat, p.lon))
-                .zoom(UiRules.drivingZoom(remainingM))
+                .zoom(UiRules.immersiveZoom(speedKmh, remainingM, null))   // closer when slow, wider at speed
                 .tilt(UiRules.DRIVE_PITCH)
                 .bearing(bearing ?: now.bearing)
                 .padding(0.0, UiRules.drivingTopPaddingPx(view.height), 0.0, 0.0)   // the vehicle sits low: more road ahead
@@ -254,8 +258,16 @@ fun MapPane(
 
     // route choices and pins
     LaunchedEffect(style, routeLines, selectedRoute) {
-        style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_ROUTES)
-            ?.setGeoJson(if (routeLines.isEmpty()) MapStyle.EMPTY else MapStyle.routes(routeLines, selectedRoute))
+        val s = style ?: return@LaunchedEffect
+        // a long route has tens of thousands of points: build its GeoJSON off the main thread
+        val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            if (routeLines.isEmpty()) MapStyle.EMPTY else MapStyle.routes(routeLines, selectedRoute)
+        }
+        s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ROUTES)?.setGeoJson(json)
+    }
+    LaunchedEffect(style, routeLabels) {
+        style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_ROUTE_LABELS)
+            ?.setGeoJson(if (routeLabels.isEmpty()) MapStyle.EMPTY else MapStyle.routeLabels(routeLabels))
     }
     LaunchedEffect(style, pins) {
         style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_PINS)?.setGeoJson(if (pins.isEmpty()) MapStyle.EMPTY else MapStyle.pins(pins))
@@ -263,6 +275,20 @@ fun MapPane(
 
     Box(modifier) {
         AndroidView(factory = { view })
+        // MapLibre 11.13.5 draws no sky or atmosphere: in the tilted view a dark band fades the far distance
+        // into the night instead, like a horizon haze (drawn over the map, under the controls)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = (driving && controller.follow) || controller.threeD,
+            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut(),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to Color(0xF2060B10), 0.16f to Color(0x99060B10), 0.30f to Color(0x00060B10),
+                    ),
+                ),
+            )
+        }
         Text(
             MapStyle.credit(controller.satellite),
             Modifier.align(Alignment.BottomEnd).background(Color(0xAA000000)).padding(horizontal = 6.dp, vertical = 2.dp),

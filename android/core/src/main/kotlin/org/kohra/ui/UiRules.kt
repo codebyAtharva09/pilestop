@@ -57,7 +57,7 @@ object UiRules {
     const val DRIVE_VIEW_FROM_KMH = 12f
     const val OVERVIEW_BELOW_KMH = 6f
 
-    const val DRIVE_PITCH = 50.0
+    const val DRIVE_PITCH = 58.0      // MapLibre 11.13.5 allows up to 60°; 58 keeps the horizon off the screen
     const val DRIVE_ZOOM = 16.0
     const val OVERVIEW_ZOOM = 14.5
 
@@ -65,7 +65,7 @@ object UiRules {
      * Top padding of the driving camera, as a share of the map's own height: the vehicle then sits at 65 % of the
      * way down, leaving most of the view for the road ahead and staying clear of navigation's bottom bar.
      */
-    const val VEHICLE_LOW_FRACTION = 0.30
+    const val VEHICLE_LOW_FRACTION = 0.40
 
     /** The top camera padding in pixels for a map [mapHeightPx] tall (never the whole screen's height). */
     fun drivingTopPaddingPx(mapHeightPx: Int): Double = mapHeightPx.coerceAtLeast(0) * VEHICLE_LOW_FRACTION
@@ -104,6 +104,19 @@ object UiRules {
         if (remainingM == null || remainingM <= 400) return DRIVE_ZOOM
         val z = DRIVE_ZOOM - ln(remainingM / 400.0) / ln(2.0)
         return z.coerceIn(13.5, DRIVE_ZOOM)
+    }
+
+    /**
+     * The immersive driving zoom: closer when slow (17 at 20 km/h or less) and further out at speed (15.5 at
+     * 110 km/h or more), closer again within 250 m of a turn, and never so close that a confirmed hazard ahead
+     * leaves the screen ([drivingZoom]).
+     */
+    fun immersiveZoom(speedKmh: Float, hazardRemainingM: Int?, maneuverM: Double?): Double {
+        val s = speedKmh.toDouble().coerceIn(20.0, 110.0)
+        var z = 17.0 - (s - 20.0) / 90.0 * 1.5
+        if (maneuverM != null && maneuverM < 250.0) z = maxOf(z, 16.6)
+        if (hazardRemainingM != null) z = minOf(z, drivingZoom(hazardRemainingM))
+        return z.coerceIn(13.5, 17.0)
     }
 
     private fun norm(d: Double): Double = ((d % 360.0) + 360.0) % 360.0

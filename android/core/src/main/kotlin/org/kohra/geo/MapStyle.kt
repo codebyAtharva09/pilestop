@@ -30,18 +30,23 @@ object MapStyle {
     const val SRC_ME = "kohra-me"
     const val SRC_ROUTES = "kohra-routes"
     const val SRC_PINS = "kohra-pins"
+    const val SRC_ROUTE_LABELS = "kohra-route-labels"
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
     /** Images the screen adds to the style at run time (drawn in code, so no sprite sheet is needed). */
     const val ICON_CHEVRON = "kohra-chevron"
     const val ICON_DOT = "kohra-dot"
+    const val ICON_HAZARD = "kohra-hazard"              // red warning sign at the approximate hazard place
+    const val ICON_CALLOUT = "kohra-callout"            // dark rounded bubble behind a route time
+    const val ICON_CALLOUT_SEL = "kohra-callout-sel"    // blue bubble for the picked route
+    const val GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
     /** Overlay layer ids, bottom to top. */
     val OVERLAY_LAYERS = listOf(
-        "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "accuracy",
+        "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "accuracy", "route-labels",
         "ahead-casing", "ahead", "stop-halo", "stop", "pins", "me",
     )
-    val SOURCES = listOf(SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
+    val SOURCES = listOf(SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_ROUTE_LABELS, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
 
     /** The layer a tap on a route choice hits; its features carry the route's index as "i". */
     const val ROUTE_TAP_LAYERS = "routes-alt"
@@ -52,7 +57,8 @@ object MapStyle {
     const val HAZARD_DEEP = "#B3261E"
     const val CORRIDOR_TEAL = "#4BE0A5"
     const val CASING = "#0A131A"
-    const val ROUTE_ALT = "#5C7388"       // a route choice not picked: muted blue-grey, under the picked one
+    const val ROUTE_EDGE = "#0B2A4F"      // the deep-blue outline around the picked route
+    const val ROUTE_ALT = "#4F79B0"       // a route choice not picked: muted blue, apart from the grey road edges
     const val PIN_FILL = "#EAF1F5"
 
     private const val ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services"
@@ -77,15 +83,18 @@ object MapStyle {
         // route choices while planning: the others muted, the picked one blue on a dark casing, above them
         val alt = JSONArray().put("!=").put(JSONArray().put("get").put("sel")).put(true)
         val sel = JSONArray().put("==").put(JSONArray().put("get").put("sel")).put(true)
-        layers.put(line("routes-alt-casing", SRC_ROUTES, CASING, 11.0, 0.8).put("filter", alt))
-        layers.put(line("routes-alt", SRC_ROUTES, ROUTE_ALT, 6.0, 0.95).put("filter", alt))
-        layers.put(line("route-casing", SRC_ROUTES, "#0B2A4F", 13.0, 1.0).put("filter", sel))
-        layers.put(line("route", SRC_ROUTES, ROUTE_BLUE, 8.0, 1.0).put("filter", sel))
+        // ribbons widen with zoom (like the roads), so they keep their place on the road in the tilted view
+        layers.put(line("routes-alt-casing", SRC_ROUTES, CASING, 0.0, 0.85).put("filter", alt).also { width(it, 6.0, 9.5, 14.0, 21.0) })
+        layers.put(line("routes-alt", SRC_ROUTES, ROUTE_ALT, 0.0, 0.95).put("filter", alt).also { width(it, 3.5, 6.0, 9.0, 14.0) })
+        layers.put(line("route-casing", SRC_ROUTES, ROUTE_EDGE, 0.0, 1.0).put("filter", sel).also { width(it, 7.0, 11.0, 17.0, 26.0) })
+        layers.put(line("route", SRC_ROUTES, ROUTE_BLUE, 0.0, 1.0).put("filter", sel).also { width(it, 4.0, 7.0, 11.0, 18.0) })
         layers.put(accuracyLayer())
-        layers.put(line("ahead-casing", SRC_AHEAD, CASING, 13.0, 0.9))
-        layers.put(line("ahead", SRC_AHEAD, HAZARD_RED, 8.0, 1.0))
-        layers.put(circle("stop-halo", SRC_STOP, HAZARD_RED, 26.0, 0.22, 0))
-        layers.put(circle("stop", SRC_STOP, HAZARD_DEEP, 11.0, 1.0, 3))
+        layers.put(calloutLayer())
+        layers.put(line("ahead-casing", SRC_AHEAD, CASING, 0.0, 0.9).also { width(it, 7.0, 11.0, 17.0, 26.0) })
+        layers.put(line("ahead", SRC_AHEAD, HAZARD_RED, 0.0, 1.0).also { width(it, 4.0, 7.0, 11.0, 18.0) })
+        // the hazard place is approximate: a soft red area under a warning sign, never a pin-point dot
+        layers.put(circle("stop-halo", SRC_STOP, HAZARD_RED, 34.0, 0.20, 0))
+        layers.put(hazardLayer())
         // picked place, dropped pin, stops and a chosen start: light dots ringed in route blue (never red)
         layers.put(
             JSONObject().put("id", "pins").put("type", "circle").put("source", SRC_PINS).put(
@@ -111,8 +120,40 @@ object MapStyle {
             )
             layers.put(JSONObject().put("id", id).put("type", "raster").put("source", id))
         }
-        return JSONObject().put("version", 8).put("sources", sources).put("layers", layers)
+        return JSONObject().put("version", 8).put("glyphs", GLYPHS).put("sources", sources).put("layers", layers)
     }
+
+    /** Line width by zoom (z8, z12, z15, z17), exponential so it grows like the ground does. */
+    private fun width(layer: JSONObject, z8: Double, z12: Double, z15: Double, z17: Double) {
+        layer.getJSONObject("paint").put(
+            "line-width",
+            JSONArray().put("interpolate").put(JSONArray().put("exponential").put(1.5)).put(JSONArray().put("zoom"))
+                .put(8).put(z8).put(12).put(z12).put(15).put(z15).put(17).put(z17),
+        )
+    }
+
+    /** Route times floating over the route choices: the picked one in a blue bubble, the others in dark ones. */
+    private fun calloutLayer(): JSONObject {
+        val selected = JSONArray().put("==").put(JSONArray().put("get").put("sel")).put(true)
+        return JSONObject().put("id", "route-labels").put("type", "symbol").put("source", SRC_ROUTE_LABELS).put(
+            "layout",
+            JSONObject().put("text-field", JSONArray().put("get").put("label"))
+                .put("text-font", JSONArray().put("Noto Sans Bold")).put("text-size", 14)
+                .put("icon-image", JSONArray().put("case").put(selected).put(ICON_CALLOUT_SEL).put(ICON_CALLOUT))
+                .put("icon-text-fit", "both").put("icon-text-fit-padding", JSONArray().put(6).put(12).put(6).put(12))
+                .put("text-allow-overlap", true).put("icon-allow-overlap", true)
+                .put("symbol-sort-key", JSONArray().put("case").put(selected).put(1).put(0)),
+        ).put("paint", JSONObject().put("text-color", "#FFFFFF"))
+    }
+
+    /** The red warning sign; upright on the screen and always drawn, whatever else is there. */
+    private fun hazardLayer(): JSONObject =
+        JSONObject().put("id", "stop").put("type", "symbol").put("source", SRC_STOP).put(
+            "layout",
+            JSONObject().put("icon-image", ICON_HAZARD).put("icon-anchor", "bottom")
+                .put("icon-allow-overlap", true).put("icon-ignore-placement", true)
+                .put("icon-pitch-alignment", "viewport").put("icon-rotation-alignment", "viewport"),
+        )
 
     private fun line(id: String, source: String, colour: String, width: Double, opacity: Double) =
         JSONObject().put("id", id).put("type", "line").put("source", source)
@@ -180,6 +221,15 @@ object MapStyle {
         for (i in order) {
             val coords = JSONArray().apply { lines[i].forEach { put(JSONArray().put(it.lon).put(it.lat)) } }
             features.put(JSONObject(feature("LineString", coords, JSONObject().put("i", i).put("sel", i == selected))))
+        }
+        return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+    }
+
+    /** Route time callouts: each a point with its "label" text and "sel" for the picked route. */
+    fun routeLabels(labels: List<Triple<RoadAhead.Point, String, Boolean>>): String {
+        val features = JSONArray()
+        labels.forEach { (p, text, sel) ->
+            features.put(JSONObject(feature("Point", JSONArray().put(p.lon).put(p.lat), JSONObject().put("label", text).put("sel", sel))))
         }
         return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
     }
