@@ -16,6 +16,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test -w shared
+      - run: npm test -w dashboard
+      - run: npm run build -w dashboard
       - run: npm test -w lambdas
       - run: npx tsc --noEmit -p lambdas
       - run: npm test -w infra
