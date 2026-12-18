@@ -215,3 +215,13 @@ class TestAbuseCheck:
         assert by["5 minutes old"][0]["ts"] < by["latitude 999"][0]["ts"] - 5 * 60_000 and by["5 minutes old"][1] is False
         assert by["asks to be kept until 2286"][0]["expiresAt"] == 9_999_999_999 and by["asks to be kept until 2286"][1] is True
         assert all(m["deviceId"].startswith("abuse-") for _, m, _ in plan)
+
+
+class TestLoadTest:
+    def test_followers_are_spread_between_300_m_and_3_km_behind_the_first_stop(self):
+        import load_test
+        xs = load_test.layout(50)
+        assert len(xs) == 48
+        assert xs == sorted(xs, reverse=True)
+        assert load_test.SPOT_M - xs[0] == 300 and abs((load_test.SPOT_M - xs[-1]) - 3000) <= 1
+        assert load_test.layout(2) == [] and load_test.layout(3) == [load_test.SPOT_M - 300]

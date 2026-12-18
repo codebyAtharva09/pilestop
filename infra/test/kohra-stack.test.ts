@@ -106,6 +106,30 @@ describe('cost and safety', () => {
   });
 });
 
+describe('alarms on the alert path', () => {
+  test('each alert-path function has an errors alarm and a throttles alarm, and a missing value is not a breach', () => {
+    for (const metric of ['Errors', 'Throttles']) {
+      const alarms = (Object.values(t.findResources('AWS::CloudWatch::Alarm')) as any[]).map((a) => a.Properties).filter((a) => a.MetricName === metric && a.Namespace === 'AWS/Lambda');
+      expect(alarms).toHaveLength(3);                                          // candidate, targets, fog gate
+      for (const a of alarms) {
+        expect(a.Threshold).toBe(1);
+        expect(a.ComparisonOperator).toBe('GreaterThanOrEqualToThreshold');
+        expect(a.TreatMissingData).toBe('notBreaching');
+      }
+    }
+  });
+
+  test('without an alert email there is no topic; with one, every alarm notifies it', () => {
+    expect(t.findResources('AWS::SNS::Topic')).toEqual({});
+    const withMail = Template.fromStack(new KohraStack(new App({ context: { policyEngine: 'local', alertEmail: 'ops@example.com' } }), 'T4', { env: { region: 'ap-south-1', account: '123456789012' } }));
+    withMail.resourceCountIs('AWS::SNS::Topic', 1);
+    withMail.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'ops@example.com' });
+    const alarms = Object.values(withMail.findResources('AWS::CloudWatch::Alarm')) as any[];
+    expect(alarms.length).toBeGreaterThanOrEqual(8);
+    for (const a of alarms) expect(a.Properties.AlarmActions).toHaveLength(1);
+  });
+});
+
 describe('public view and archive', () => {
   test('the archive bucket is private, encrypted, TLS only and empties itself after 7 days', () => {
     t.hasResourceProperties('AWS::S3::Bucket', {
