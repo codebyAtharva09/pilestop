@@ -103,6 +103,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                 OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/A_stop") }, modifier = Modifier.fillMaxWidth()) {
                     Text("Replay stop trace (testing)")
                 }
+                OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/B_approach") }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Replay as approaching vehicle (second device)")
+                }
             }
             Text("Advisory only. Not a substitute for safe driving.", style = MaterialTheme.typography.bodySmall)
         }
