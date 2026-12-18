@@ -1,5 +1,5 @@
 import { incidentIdFor, processStop } from '../candidate/handler';
-import { T0, makeDeps, stopEvent } from './fakes';
+import { T0, makeDeps, phone, stopEvent } from './fakes';
 import { nPoint } from './fixtures';
 
 const CH = 3000; // away from the toll plaza at 5000 m
@@ -48,6 +48,36 @@ describe('candidate: refusals (nobody is warned, and the reason is logged)', () 
     expect((await processStop(deps, stopEvent('a', CH, T0 - 20_000))).status).toBe('incident');
     const { deps: d2 } = makeDeps({ runTargets: async () => undefined });
     expect((await processStop(d2, stopEvent('b', CH, T0 + 20_000))).status).toBe('incident');
+  });
+
+  describe('a stop or SOS must come from a phone that has been reporting positions near it', () => {
+    const withTrack = (over: Parameters<typeof makeDeps>[0] = {}) => makeDeps({ requireRecentPosition: true, runTargets: async () => undefined, ...over });
+
+    test('a lone forged message from an identity that never reported a position is refused', async () => {
+      const { deps, repo, started } = withTrack();
+      for (const type of ['STOP', 'SOS'] as const) {
+        const r = await processStop(deps, stopEvent('forger', CH, T0, { type, rule: type === 'STOP' ? 'DROP_4S' : undefined }));
+        expect(r).toEqual({ status: 'refused', reason: 'NO-RECENT-POSITION' });
+      }
+      expect(repo.incidents.size).toBe(0);
+      expect(started).toEqual([]);
+    });
+
+    test('a phone with a fresh position at the stop is accepted', async () => {
+      const { deps, repo } = withTrack();
+      repo.putPosition(phone('driver', CH, 0, T0 - 1_000, { speedKmh: 3 }));
+      expect((await processStop(deps, stopEvent('driver', CH, T0))).status).toBe('incident');
+    });
+
+    test('an old position, a position far from the stop, or one from the other mode does not count', async () => {
+      const cases: [string, Parameters<typeof phone>[4]][] = [['old', { ts: T0 - 5 * 60_000 }], ['far', undefined], ['mode', { replay: true }]];
+      for (const [what, over] of cases) {
+        const { deps, repo } = withTrack();
+        const p = what === 'far' ? phone('d', CH, 1500, T0 - 1_000) : phone('d', CH, 0, T0 - 1_000, over);
+        repo.putPosition(p);
+        expect(`${what}: ${JSON.stringify(await processStop(deps, stopEvent('d', CH, T0)))}`).toBe(`${what}: ${JSON.stringify({ status: 'refused', reason: 'NO-RECENT-POSITION' })}`);
+      }
+    });
   });
 
   test('a fix older than 10 s is refused too', async () => {

@@ -60,6 +60,13 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
   // IoT hands stops to this function asynchronously, and AWS retries a throttled call for hours: an old stop must not open an incident now
   if (Math.abs(t1 - ev.t0) > MAX_EVENT_SKEW_MS) return refuse('STALE');
 
+  // 0b. provenance: the stop must come from a phone that has been reporting positions near it (see Deps.requireRecentPosition)
+  if (deps.requireRecentPosition) {
+    const last = await deps.repo.latestPosition(ev.deviceId);
+    const fresh = last && last.replay === ev.replay && Math.abs(last.ts - ev.t0) <= 60_000 && haversineM(last.lat, last.lon, ev.lat, ev.lon) <= 300;
+    if (!fresh) return refuse('NO-RECENT-POSITION');
+  }
+
   // 1. validate: a rejected event is logged as a DENY, and nobody is warned
   if (ev.accM > DEFAULTS.maxAccM || ev.fixAgeMs > DEFAULTS.maxFixAgeS * 1000) return refuse('SOURCE-GPS');
 
