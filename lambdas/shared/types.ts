@@ -1,0 +1,85 @@
+/** Message and record shapes. Field names match shared/schemas (TRD 4.2) and the DynamoDB tables (TRD 5). */
+
+export type Fix = { ts: number; lat: number; lon: number; speedKmh: number; headingDeg: number | null; accM?: number };
+
+export type StopEvent = {
+  eventId: string;
+  deviceId: string;
+  type: 'STOP' | 'SOS';
+  t0: number;
+  lat: number;
+  lon: number;
+  accM: number;
+  fixAgeMs: number;
+  trace: Fix[];
+  rule?: 'DROP_4S' | 'HOLD_10S';
+  replay: boolean;
+};
+
+export type Position = {
+  deviceId: string;
+  ts: number;
+  lat: number;
+  lon: number;
+  accM: number;
+  speedKmh: number;
+  headingDeg: number | null;
+  geohash5: string;
+  corridorHint?: string | null;
+  fogDrive: boolean;
+  vehicleType: string;
+  recent: Fix[];
+  expiresAt: number;
+  replay: boolean;
+};
+
+export type Level = 'POSSIBLE' | 'CONFIRMED';
+export type CorridorId = 'dme-nuh' | 'yew-mathura';
+export type Dir = 'N' | 'S';
+
+export type Incident = {
+  incidentId: string;
+  /** e.g. "dme-nuh#S": the corridor and the direction of travel (GSI1 partition key) */
+  corridorDir: string;
+  chainageM: number;
+  lat: number;
+  lon: number;
+  level: Level;
+  status: 'OPEN' | 'CLOSED';
+  stoppedDevices: string[];
+  sos: boolean;
+  t0First: number;
+  t0Confirm?: number;
+  executionArn?: string;
+  version: number;
+  replay: boolean;
+  createdAt: number;
+  /** epoch seconds, DynamoDB TTL (7 days) */
+  expiresAt: number;
+};
+
+export type Decision = {
+  incidentId: string;
+  /** "<ts>#<deviceId>" */
+  tsDevice: string;
+  decision: 'ALLOW' | 'DENY';
+  determiningPolicies: string[];
+  context: Record<string, unknown>;
+  expiresAt: number;
+};
+
+export type AlertSent = { incidentId: string; deviceId: string; alertId: string; level: Level; t3: number; expiresAt: number };
+
+export type Alert = {
+  alertId: string;
+  incidentId: string;
+  level: Level;
+  distanceBucketM: 500 | 1000 | 2000 | 3000;
+  clipId: string;
+  t0: number;
+  t1: number;
+  t2: number;
+  t3: number;
+  expiresAt: number;
+  replay: boolean;
+};
