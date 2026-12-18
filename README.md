@@ -1,6 +1,6 @@
 # Kohra Alert
 
-**When a vehicle stops suddenly in fog, every phone behind it hears a Hindi warning within seconds.**
+**When a vehicle stops suddenly in fog, every phone behind it hears a spoken warning within seconds.**
 
 *Kohra* is the Hindi word for fog. Built for the WeMakeDevs x AWS **Winter Hacks**, December 2026.
 
@@ -35,7 +35,7 @@ Every figure and its link is in [docs/SOURCES.md](docs/SOURCES.md). We never cla
 4. A **Cedar policy** (Amazon Verified Permissions) decides each alert. It **refuses** when unsure: poor GPS, the
    wrong or an ambiguous road, Fog Drive off, or an alert already sent. If a dependency fails, nothing is sent. Every
    ALLOW and DENY is logged with the policy that decided it.
-5. The phone plays a cached Hindi clip (Amazon Polly, Kajal) on the alarm stream with the screen off. A single
+5. The phone plays a cached English clip (Amazon Polly, Kajal, Indian English) on the alarm stream with the screen off. A single
    unconfirmed stop gets a soft chime only, never an urgent voice.
 
 Why not Google Maps or NHAI-Jio? They warn about delays and known risk zones; this warns the vehicles behind a stop
@@ -104,12 +104,13 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
 - **SnapToRoads is switched OFF in the demo** (`snapMode=off`): the corridor geometry is synthetic, so snapping to the
   real road network would put the stop on a different road. Our own corridor projection (12 m, 30 degrees) and
   the refusal gate still run.
-- **The Android app** builds (debug APK) and runs on a tablet. In a replayed drive the tablet, acting as the vehicle
-  behind, got the full-screen Hindi warning ("2000 m ahead") from the deployed stack; the two stopped vehicles were
+- **The Android app** builds (debug APK) and runs on a tablet, with a world map (MapLibre, free satellite or street
+  tiles) showing the vehicle and, after a warning, where the stopped vehicles are about to be. In a replayed drive the tablet, acting as the vehicle
+  behind, got the full-screen warning ("2000 m ahead") from the deployed stack; the two stopped vehicles were
   simulated from a laptop (`python scripts/cloud_smoke.py --drive-device`). Not run on a moving vehicle.
 - **Operator dashboard** (`dashboard/`, React + MapLibre): live incidents and the decision log over MQTT, on free
   satellite imagery (Esri) or OpenStreetMap. Run it with `npm run dev -w dashboard`.
-- Not done yet: the 50-trial latency run, publishing the dashboard, the Hindi clip wording check by a native speaker.
+- Not done yet: the 50-trial latency run, publishing the dashboard.
 
 ### Go/no-go tests (first two hours of the build)
 
@@ -141,7 +142,7 @@ model forecast output, not an observation.
 | The Cedar refusal policies and decision logging are in `policies/` and the Lambda code. | **Latency not measured.** The 50-trial run has not been completed. |
 | Message schemas and shared settings are in `shared/`. | **Road shapes are synthetic:** hand-placed corridor data in `data/corridors/`, not surveyed road data. |
 | The AWS stack and Lambda handlers are defined in `infra/` and `lambdas/`. | **Replay data is synthetic:** traces and extra vehicles are simulated; there has been no real-drive recording or highway test. |
-| Hindi warning text and the Polly voice rendering script are in `scripts/render_clips.py`. | **Patrol receiver is simulated.** Project research found no public NHAI / 1033 / Dial 112 patrol integration API. |
+| English warning text and the Polly voice rendering script are in `scripts/render_clips.py`. | **Patrol receiver is simulated.** Project research found no public NHAI / 1033 / Dial 112 patrol integration API. |
 
 ## Known limits
 
@@ -161,7 +162,7 @@ model forecast output, not an observation.
    `bash scripts/cloudshell_deploy.sh` (runs go/no-go checks, installs `infra/`, bootstraps CDK, deploys `KohraAlert`, and checks the 8 Cedar policies and 3 IoT rules).
 2. **Write the deployment config for the app:**
    `python3 scripts/write_config.py` (writes `android/app/src/main/assets/config.json` from the stack outputs).
-3. **Render the Hindi voice clips (Amazon Polly `Kajal`, `ap-south-1`):**
+3. **Render the voice clips (Amazon Polly `Kajal`, `ap-south-1`):**
    `python3 scripts/render_clips.py --region ap-south-1` (writes `android/app/src/main/res/raw/confirmed_*.mp3`).
 4. **Build and install the Android APK on two phones:**
    `(TODO)` Confirm the exact Android SDK build and `adb install` commands with the team (`android/app` has not been compiled or installed on a device yet).
@@ -177,7 +178,7 @@ TODO(story, task T6): the hackathon rules require every AI coding tool the team 
 ## Facts for the sections above
 
 - Real: the stop rule, the corridor projection, the Cedar policy gate and its logging, the message contracts, the
-  IoT/Lambda/DynamoDB/Step Functions design as code, Hindi clip wording.
+  IoT/Lambda/DynamoDB/Step Functions design as code, clip wording.
 - Simulated or limited: **road geometry is synthetic** (hand-placed, not surveyed, see `data/corridors`), **replay
   traces are synthetic**, the extra vehicles in a replay, and the highway-patrol recipient (there is no public patrol
   API). Nothing is a recording of a real drive. No test is run on a real highway.

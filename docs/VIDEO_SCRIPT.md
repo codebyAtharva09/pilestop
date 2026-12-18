@@ -1,7 +1,7 @@
 # Kohra Alert: demo video script (under 3:00)
 
 **Logline:** In fog, one crash becomes ten because the drivers behind cannot see the stopped vehicles. Kohra
-Alert tells exactly those drivers, in Hindi, within seconds, and stays silent when it is not sure.
+Alert tells exactly those drivers, out loud, within seconds, and stays silent when it is not sure.
 
 **Story arc:** a real night (hook) -> why seeing is not enough (stakes) -> the gap nobody fills -> two real phones
 (proof) -> who does NOT get warned (trust) -> AWS doing real work (build) -> honest limits (credibility) -> who it
@@ -27,7 +27,7 @@ is for (impact).
 | **0:30 to 0:45** | Simple animation: a 10 m bar (what you can see) next to a 67 m bar (what you need to stop at 75 km/h). | "Here is the problem. At the winter speed limit, a car needs about sixty-seven metres to stop. In this fog, the driver sees ten. *(pause)* It is not the first crash that kills. It is the fifteen minutes after it, as car after car arrives, blind." | `75 km/h: ~67 m to stop. You can see 10-15 m. (our calculation: 1.5 s reaction, 6 m/s2)` |
 | **0:45 to 0:58** | Three small cards: Signboards / Maps / Telecom alerts, each with "zones, jams, known spots". Then a fourth card lights up: "a vehicle that stopped 30 seconds ago, ahead of YOU". | "Signboards, maps and telecom alerts warn about fog zones and traffic jams. Nobody tells the driver behind that a vehicle stopped in front of them thirty seconds ago. *(pause)* That is the gap." | |
 | **0:58 to 1:02** | Title card. | "This is Kohra Alert." | **Kohra Alert** - stop one crash becoming ten |
-| **1:02 to 1:45** | Split screen: Phone A (left), Phone B (right), a stopwatch in the middle, dashboard map on top. Caption fixed for the whole segment. Phone B screen is OFF. | "Phone A plays a bus on the Delhi-Mumbai Expressway, replaying a simulated drive at highway speed. It brakes hard and stops. *(pause)* A second, simulated vehicle stops behind it. AWS confirms the incident. *(pause)* Phone B is one point eight kilometres back, on the same side of the road. Its screen is off." *(let the Hindi alert play in full, no narration over it)* "No tap. No looking at a screen. Just a voice, in the driver's language." | Fixed: `Replayed drive - real phones - real AWS`. During the alert: `"Careful! Vehicles stopped 2 km ahead. Reduce speed."`. After: `Stop to voice on phone B: [MEASURE] s` |
+| **1:02 to 1:45** | Split screen: Phone A (left), Phone B (right), a stopwatch in the middle, dashboard map on top. Caption fixed for the whole segment. Phone B screen is OFF. | "Phone A plays a bus on the Delhi-Mumbai Expressway, replaying a simulated drive at highway speed. It brakes hard and stops. *(pause)* A second, simulated vehicle stops behind it. AWS confirms the incident. *(pause)* Phone B is one point eight kilometres back, on the same side of the road. Its screen is off." *(let the spoken alert play in full, no narration over it)* "No tap. No looking at a screen. Just a clear voice, and the map shows where." | Fixed: `Replayed drive - real phones - real AWS`. During the alert: `"Careful! Vehicles stopped 2 km ahead. Reduce speed."`. After: `Stop to voice on phone B: [MEASURE] s` |
 | **1:45 to 2:05** | Dashboard decision log, three rows highlighting one by one. Phone C (opposite carriageway) stays silent on screen. | "Just as important is who is NOT warned. A phone on the other carriageway: denied, wrong carriageway. A phone on the service road: denied, road unclear. A stop at a toll plaza: ignored. *(pause)* When Kohra Alert is not sure, it stays silent, and it writes down why." | `DENY  F-WRONG-CARRIAGEWAY` / `DENY  F-AMBIGUOUS-ROAD` / `toll plaza: no incident` |
 | **2:05 to 2:35** | AWS console, real account: (1) IoT Core MQTT test client showing a `kohra/alert/...` message, (2) Step Functions run graph for the incident, (3) Verified Permissions policy store with the eight Cedar policies, (4) CloudWatch latency chart. | "Under the hood, it is all AWS. IoT Core carries every phone's position. A Lambda snaps the stop to the road with Amazon Location. Step Functions runs each incident, from possible, to confirmed, to closed. And every single alert must pass a Cedar policy in Verified Permissions: seven rules that refuse, one that allows. If the policy service cannot answer, nothing is sent." | `p50 [MEASURE] s, p95 [MEASURE] s over 50 trials on 4G` |
 | **2:35 to 2:47** | Backtest chart from `docs/backtest.csv`: Nuh morning visibility line under 1,000 m from 04:00 to 08:00; Mathura line flat at 8,640 m. | "Would it have known about the fog? For the Nuh morning, the forecast said yes. For Mathura, it said no. *(pause)* So a forecast only suggests Fog Drive. The driver's own switch always works." | `Forecast model output, not an observation (Open-Meteo)` |
@@ -59,9 +59,9 @@ Read at a calm pace. About 330 words.
 > and stops. A second, simulated vehicle stops behind it. AWS confirms the incident. Phone B is one point eight kilometres back, on the same side
 > of the road. Its screen is off.
 >
-> *(Hindi alert plays.)*
+> *(The spoken alert plays.)*
 >
-> No tap. No looking at a screen. Just a voice, in the driver's language.
+> No tap. No looking at a screen. Just a clear voice, and the map shows where.
 >
 > Just as important is who is not warned. A phone on the other carriageway: denied, wrong carriageway. A phone on
 > the service road: denied, road unclear. A stop at a toll plaza: ignored. When Kohra Alert is not sure, it stays
@@ -101,7 +101,7 @@ Read at a calm pace. About 330 words.
 ## Sound
 
 - Narration: record in a quiet room, phone close to the mouth, no music under the first 10 seconds except the faint horn.
-- The Hindi alert from phone B must be heard clearly: record it with a second phone near phone B, and add the clean
+- The spoken alert from phone B must be heard clearly: record it with a second phone near phone B, and add the clean
   clip under it in the edit. Subtitle it in English.
 - Music: one quiet, low track from 0:45 to 2:47 only, ducked under the narration. Royalty-free.
 
@@ -118,7 +118,7 @@ Read at a calm pace. About 330 words.
 
 ## Title, thumbnail, description
 
-- **Title:** Kohra Alert: warning the drivers behind a stop in fog, in Hindi, in seconds | AWS Winter Hacks 2026
+- **Title:** Kohra Alert: warning the drivers behind a stop in fog, in seconds | AWS Winter Hacks 2026
 - **Thumbnail:** grey fog, a red brake light, the words "10 metres" in large white text.
 - **Description:** one line, the repo link, and the line "Replayed drives on real phones with real AWS. The other
   vehicles and road traces are simulated."

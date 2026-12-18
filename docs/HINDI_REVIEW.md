@@ -1,5 +1,7 @@
 # Hindi Warning Review
 
+> **Note (18 Dec):** the app and its voice clips are now in English. This review is kept for a future Hindi option.
+
 > **Status: AI review, not native-speaker approval.**  
 > A native Hindi speaker on the team should review these sentences and fill in or confirm the **OK / change to** column before final audio rendering.
 
