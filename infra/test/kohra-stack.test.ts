@@ -106,6 +106,13 @@ describe('cost and safety', () => {
   });
 });
 
+describe('asynchronous invocation limits', () => {
+  test('the stop handler gives up on a message older than two minutes and does not retry it more than once', () => {
+    const cfgs = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')) as any[];
+    expect(cfgs.some((c) => c.Properties.MaximumEventAgeInSeconds === 120 && c.Properties.MaximumRetryAttempts === 1)).toBe(true);
+  });
+});
+
 describe('alarms on the alert path', () => {
   test('each alert-path function has an errors alarm and a throttles alarm, and a missing value is not a breach', () => {
     for (const metric of ['Errors', 'Throttles']) {

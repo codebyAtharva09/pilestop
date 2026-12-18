@@ -11,6 +11,7 @@ import { runTargets } from '../targets/handler';
 
 const SNAP_TIMEOUT_MS = 1_500;
 
+const MAX_EVENT_SKEW_MS = 5 * 60_000;   // the IoT rule drops anything further than this from its own clock too
 const MAX_TRACE = 30;                  // the phone sends at most 10 fixes
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 
@@ -56,6 +57,8 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
 
   // 0. shape: an event that is not what the phone sends (missing or oversized fields) is refused and logged, never thrown
   if (!isWellFormed(ev)) return refuse('MALFORMED');
+  // IoT hands stops to this function asynchronously, and AWS retries a throttled call for hours: an old stop must not open an incident now
+  if (Math.abs(t1 - ev.t0) > MAX_EVENT_SKEW_MS) return refuse('STALE');
 
   // 1. validate: a rejected event is logged as a DENY, and nobody is warned
   if (ev.accM > DEFAULTS.maxAccM || ev.fixAgeMs > DEFAULTS.maxFixAgeS * 1000) return refuse('SOURCE-GPS');

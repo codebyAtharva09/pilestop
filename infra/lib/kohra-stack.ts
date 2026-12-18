@@ -1,4 +1,4 @@
-import { CfnOutput, Stack, StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { Data } from './data';
@@ -46,6 +46,8 @@ export class KohraStack extends Stack {
       f.addEnvironment('IOT_ENDPOINT', iot.endpoint);
     }
     fns.candidate.addEnvironment('STATE_MACHINE_ARN', workflow.machine.stateMachineArn);
+    // IoT calls candidate asynchronously: a stop that cannot be handled within two minutes is useless, so do not retry it for hours
+    fns.candidate.configureAsyncInvoke({ maxEventAge: Duration.minutes(2), retryAttempts: 1 });
     workflow.machine.grantStartExecution(fns.candidate);
     // targets runs inside the workflow: it must not reference the state machine (that would be circular)
     for (const f of [fns.candidate, fns.targets]) {
