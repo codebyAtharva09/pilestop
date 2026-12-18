@@ -30,9 +30,15 @@ def render(client, text: str) -> bytes:
 
 
 def check_voice(client) -> None:
+    """Kajal must be usable. describe_voices can return an empty list on a new account even when synthesis works,
+    so an empty answer is double-checked with a one-word synthesis before giving up."""
     ids = {v["Id"] for v in client.describe_voices(Engine=ENGINE, LanguageCode=LANGUAGE)["Voices"]}
-    if VOICE not in ids:
-        raise SystemExit(f"{VOICE} ({ENGINE}, {LANGUAGE}) is not available in this region: use ap-south-1")
+    if VOICE in ids:
+        return
+    try:
+        render(client, "परीक्षण")
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"{VOICE} ({ENGINE}, {LANGUAGE}) is not available in this region: use ap-south-1 ({e})")
 
 
 def main() -> int:

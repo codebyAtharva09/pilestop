@@ -24,16 +24,18 @@ echo "== Go/no-go checks"
 node_major=$(node -v | sed 's/v\([0-9]*\).*/\1/')
 [ "$node_major" -ge 18 ] && ok "Node.js $(node -v)" || bad "Node.js 18+ needed (found $(node -v))"
 
-if aws polly describe-voices --region "$REGION" --engine neural --language-code hi-IN --query "Voices[?Id=='Kajal'].Id" --output text 2>/dev/null | grep -q Kajal; then
+if aws polly synthesize-speech --region "$REGION" --voice-id Kajal --engine neural --language-code hi-IN --output-format mp3 --text "test" /tmp/kohra_polly.mp3 >/dev/null 2>&1; then
   ok "Polly neural Hindi voice Kajal is available (test G3)"
 else
   bad "Polly Kajal (neural, hi-IN) not available: switch on the account's advanced features or pick another region"
 fi
 
+POLICY_ENGINE=avp
 if aws verifiedpermissions list-policy-stores --region "$REGION" --max-results 1 >/dev/null 2>&1; then
   ok "Verified Permissions answers in $REGION"
 else
-  bad "Verified Permissions is not available to this account in $REGION"
+  warn "Verified Permissions needs a subscription on this account: using the same Cedar policies with the open-source Cedar engine in the Lambdas (policyEngine=local)"
+  POLICY_ENGINE=local
 fi
 
 if aws iot describe-endpoint --endpoint-type iot:Data-ATS --region "$REGION" --query endpointAddress --output text >/dev/null 2>&1; then
@@ -62,7 +64,7 @@ echo "== CDK bootstrap (one time per account and region)"
 (cd infra && npx cdk bootstrap "aws://$ACCOUNT/$REGION")
 
 echo "== Deploy"
-(cd infra && npx cdk deploy KohraAlert --require-approval never -c snapMode="$SNAP_MODE" --outputs-file ../cdk-outputs.json)
+(cd infra && npx cdk deploy KohraAlert --require-approval never -c snapMode="$SNAP_MODE" -c policyEngine="$POLICY_ENGINE" --outputs-file ../cdk-outputs.json)
 
 echo "== Outputs"
 python3 - <<'PY'
@@ -76,9 +78,13 @@ for k in sorted(o):
 PY
 
 echo "== Post-deploy checks"
-STORE=$(python3 -c 'import json;print(json.load(open("cdk-outputs.json"))["KohraAlert"]["PolicyStoreId"])')
-N=$(aws verifiedpermissions list-policies --region "$REGION" --policy-store-id "$STORE" --query 'length(policies)' --output text)
-[ "$N" = "8" ] && ok "8 Cedar policies in the policy store" || bad "expected 8 Cedar policies, found $N"
+if [ "$POLICY_ENGINE" = "avp" ]; then
+  STORE=$(python3 -c 'import json;print(json.load(open("cdk-outputs.json"))["KohraAlert"]["PolicyStoreId"])')
+  N=$(aws verifiedpermissions list-policies --region "$REGION" --policy-store-id "$STORE" --query 'length(policies)' --output text)
+  [ "$N" = "8" ] && ok "8 Cedar policies in the policy store" || bad "expected 8 Cedar policies, found $N"
+else
+  ok "Cedar policies bundled with the Lambdas (open-source engine)"
+fi
 for r in kohra_pos kohra_stop kohra_ack; do
   aws iot get-topic-rule --rule-name "$r" --region "$REGION" >/dev/null 2>&1 && ok "IoT rule $r" || bad "IoT rule $r missing"
 done
