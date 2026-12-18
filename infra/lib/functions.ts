@@ -26,6 +26,10 @@ function bundled(entry: string): lambda.Code {
           });
           fs.cpSync(path.join(REPO, 'data', 'corridors'), path.join(outputDir, 'corridors'), { recursive: true });
           fs.copyFileSync(path.join(REPO, 'shared', 'config', 'defaults.json'), path.join(outputDir, 'defaults.json'));
+          // the Cedar policies and the open-source Cedar engine, for POLICY_ENGINE=local (cedar-local.ts)
+          fs.cpSync(path.join(REPO, 'policies'), path.join(outputDir, 'policies'), { recursive: true, filter: (p) => !p.includes(`${path.sep}test`) });
+          const wasm = path.join(path.dirname(require.resolve('@cedar-policy/cedar-wasm/nodejs')), 'cedar_wasm_bg.wasm');
+          fs.copyFileSync(wasm, path.join(outputDir, 'cedar_wasm_bg.wasm'));
           return true;
         },
       },
@@ -46,6 +50,7 @@ export class Functions extends Construct {
       ...shared,
       CORRIDOR_DIR: '/var/task/corridors',
       KOHRA_DEFAULTS: '/var/task/defaults.json',
+      POLICY_DIR: '/var/task/policies',
       TABLE_POSITIONS: data.positions.tableName,
       TABLE_INCIDENTS: data.incidents.tableName,
       TABLE_ALERTS_SENT: data.alertsSent.tableName,

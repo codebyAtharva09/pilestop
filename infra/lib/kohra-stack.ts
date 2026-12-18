@@ -22,13 +22,18 @@ export class KohraStack extends Stack {
     super(scope, id, props);
 
     const data = new Data(this, 'Data');
-    const policy = new PolicyStore(this, 'Policy');
+    // Policy engine: 'avp' (default) = Amazon Verified Permissions. 'local' = the same Cedar policies run by the
+    // open-source Cedar engine inside the Lambdas, for accounts without a Verified Permissions subscription
+    // (`cdk deploy -c policyEngine=local`). Both fail closed and log the same F- reasons.
+    const policyEngine = this.node.tryGetContext('policyEngine') === 'local' ? 'local' : 'avp';
+    const policy = policyEngine === 'avp' ? new PolicyStore(this, 'Policy') : undefined;
     // Emergency switches (README): `cdk deploy -c snapMode=off` if SnapToRoads is unavailable in the account,
     // `-c avpTimeoutMs=1200` if the measured Verified Permissions p95 needs more than 800 ms. Both still fail closed.
     const snapMode = this.node.tryGetContext('snapMode') === 'off' ? 'off' : 'required';
     const avpTimeout = String(this.node.tryGetContext('avpTimeoutMs') ?? '');
     const fns = new Functions(this, 'Fn', data, {
-      POLICY_STORE_ID: policy.store.attrPolicyStoreId, POLICY_NAMES: policy.policyNames, EVENT_BUS: 'kohra',
+      ...(policy ? { POLICY_STORE_ID: policy.store.attrPolicyStoreId, POLICY_NAMES: policy.policyNames } : {}),
+      POLICY_ENGINE: policyEngine, EVENT_BUS: 'kohra',
       SNAP_MODE: snapMode, ...(avpTimeout ? { AVP_TIMEOUT_MS: avpTimeout } : {}),
     });
     const workflow = new IncidentWorkflow(this, 'Workflow', fns.targets);
@@ -46,7 +51,7 @@ export class KohraStack extends Stack {
     ops.bus.grantPutEventsTo(fns.targets);
     // targets runs inside the workflow: it must not reference the state machine (that would be circular)
     for (const f of [fns.candidate, fns.targets]) {
-      policy.grantCheck(f);
+      policy?.grantCheck(f);
       f.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:SnapToRoads'], resources: ['*'] }));
       f.addToRolePolicy(new iam.PolicyStatement({
         actions: ['iot:Publish'],
@@ -58,7 +63,10 @@ export class KohraStack extends Stack {
 
     new CfnOutput(this, 'Region', { value: this.region });
     new CfnOutput(this, 'StateMachineArn', { value: workflow.machine.stateMachineArn });
-    new CfnOutput(this, 'PolicyStoreId', { value: policy.store.attrPolicyStoreId });
-    new CfnOutput(this, 'PolicyIds', { value: policy.policyNames, description: 'Verified Permissions policy id -> F-... name' });
+    new CfnOutput(this, 'PolicyEngine', { value: policyEngine });
+    if (policy) {
+      new CfnOutput(this, 'PolicyStoreId', { value: policy.store.attrPolicyStoreId });
+      new CfnOutput(this, 'PolicyIds', { value: policy.policyNames, description: 'Verified Permissions policy id -> F-... name' });
+    }
   }
 }
