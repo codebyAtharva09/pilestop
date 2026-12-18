@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node / CDK
+node_modules/
+cdk.out/
+infra/**/*.js
+infra/**/*.d.ts
+!infra/jest.config.js
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+
+# Local and secret material
+.env
+.env.*
+*.pem
+*.key
+cdk.context.json
+.idea/
+.vscode/
+.DS_Store
