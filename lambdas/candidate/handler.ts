@@ -5,6 +5,7 @@ import { F_UNAVAILABLE } from '../shared/decisions';
 import type { Deps } from '../shared/ports';
 import { realDeps } from '../shared/aws';
 import { haversineM } from '../shared/geo';
+import { logEvent } from '../shared/log';
 import type { Decision, Dir, Incident, StopEvent } from '../shared/types';
 import { runTargets } from '../targets/handler';
 
@@ -49,6 +50,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
       expiresAt: Math.floor(t1 / 1000) + INCIDENT_TTL_S,
     };
     await deps.repo.putDecision(d);
+    logEvent('stop_refused', { reason, type: ev?.type, deviceId: ev?.deviceId, replay: ev?.replay });
     return { status: 'refused', reason };
   };
 
@@ -101,11 +103,13 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
         ).sort((a, b) => a.createdAt - b.createdAt || a.incidentId.localeCompare(b.incidentId))[0];
         if (rival) {
           await deps.repo.updateIncident({ ...inc, status: 'CLOSED', version: inc.version + 1 });
+          logEvent('incident_merged', { incidentId: inc.incidentId, into: rival.incidentId });
           join = rival;
           continue;
         }
         inc.executionArn = await deps.workflow.start(inc.incidentId);
         if (inc.executionArn) await deps.repo.updateIncident({ ...inc, version: inc.version + 1 });
+        logEvent('incident_created', { incidentId: inc.incidentId, level: inc.level, corridorDir, chainageM: Math.round(chainageM), replay: ev.replay, deviceId: ev.deviceId });
         await (deps.runTargets ?? ((id) => runTargets(deps, id)))(inc.incidentId);
         return { status: 'incident', incidentId: inc.incidentId, level: inc.level, created: true };
       }
@@ -124,6 +128,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
       t1: confirms ? t1 : join.t1, t2: confirms ? deps.now() : join.t2,
     };
     if (await deps.repo.updateIncident(next)) {
+      logEvent('incident_updated', { incidentId: next.incidentId, level: next.level, confirmed: confirms, devices: next.stoppedDevices.length, sos: next.sos, deviceId: ev.deviceId });
       await (deps.runTargets ?? ((id) => runTargets(deps, id)))(next.incidentId);
       return { status: 'incident', incidentId: next.incidentId, level: next.level, created: false };
     }
