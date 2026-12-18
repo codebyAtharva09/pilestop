@@ -109,6 +109,7 @@ export function realDeps(): Deps {
     now: () => Date.now(),
     newId: () => randomUUID(),
     snapMode: process.env.SNAP_MODE === 'off' ? 'off' : 'required',
+    requireRecentPosition: process.env.REQUIRE_RECENT_POSITION !== 'off',
   };
   return cached;
 }
