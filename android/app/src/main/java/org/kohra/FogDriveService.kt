@@ -199,7 +199,7 @@ class FogDriveService : Service() {
         FogDriveState.showAlert(FogDriveState.AlertShown(a, System.currentTimeMillis()))
         showAlertOnMap(a)
         showAlertNotification(a)
-        player.play(handler.clipFor(a), handler.hasVoice(a)) {
+        player.play(handler.clipFor(a, prefs.voice), handler.hasVoice(a)) {
             val device = identity?.identityId ?: return@play
             val t4 = networkNow()                                    // already phone clock + offset
             mqtt?.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live"), 1)   // "live": the Trials table needs a key

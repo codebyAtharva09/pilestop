@@ -60,6 +60,24 @@ class AlertHandlerTest {
     }
 
     @Test fun `the clip list matches the Polly script`() {
-        assertEquals(listOf("possible_chime", "confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000"), AlertHandler.CLIPS)
+        assertEquals(listOf("possible_chime", "confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000", "confirmed_500_hi", "confirmed_1000_hi", "confirmed_2000_hi", "confirmed_3000_hi"), AlertHandler.CLIPS)
+    }
+
+    @Test fun `the Hindi voice uses its own clips, and the chime has no language`() {
+        val h = AlertHandler()
+        for (b in listOf(500, 1000, 2000, 3000)) {
+            assertEquals("confirmed_$b", h.clipFor(base.copy(distanceBucketM = b)))                       // English is the default
+            assertEquals("confirmed_$b", h.clipFor(base.copy(distanceBucketM = b), "en"))
+            assertEquals("confirmed_${b}_hi", h.clipFor(base.copy(distanceBucketM = b), "hi"))
+        }
+        assertEquals("possible_chime", h.clipFor(base.copy(level = "POSSIBLE"), "hi"))
+        assertEquals("confirmed_2000", h.clipFor(base.copy(distanceBucketM = 2000), "anything else"))    // an unknown language falls back to English
+    }
+
+    @Test fun `every clip the app can ask for is listed, in both languages`() {
+        for (b in AlertHandler.BUCKETS) {
+            assertEquals(true, "confirmed_$b" in AlertHandler.CLIPS)
+            assertEquals(true, "confirmed_${b}_hi" in AlertHandler.CLIPS)
+        }
     }
 }

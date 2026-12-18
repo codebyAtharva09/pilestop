@@ -3,6 +3,7 @@ package org.kohra.ui
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,6 +65,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val position by FogDriveState.position.collectAsState()
     val ahead by FogDriveState.ahead.collectAsState()
 
+    var voice by remember { mutableStateOf(prefs.voice) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var navigating by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
@@ -94,6 +97,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("KOHRA ALERT", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
                 if (replay) Pill("REPLAY", KohraColors.Warn, Color.Black)
+                // the language of the spoken warning; English is the default
+                Pill(if (voice == "hi") "VOICE: हिन्दी" else "VOICE: ENGLISH", KohraColors.CardRaised, KohraColors.Text,
+                    Modifier.clickable { voice = if (voice == "hi") "en" else "hi"; prefs.voice = voice })
                 if (running) Pill("FOG DRIVE ON", KohraColors.Good, Color(0xFF04281B)) else Pill("FOG DRIVE OFF", KohraColors.CardRaised, KohraColors.TextMuted)
             }
 
