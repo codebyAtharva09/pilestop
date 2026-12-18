@@ -12,9 +12,14 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Thresholds:
     # Step 1: sudden-stop detection (phone side, mirrored in the Android app)
-    stop_from_speed_kmh: float = 40.0     # speed at or above this...
+    # Tightened after the team's research pass: 40 -> 5 km/h in 6 s is only ~1.6 m/s^2,
+    # ordinary slowing for traffic. The rule now needs >= 50 km/h, a real braking rate,
+    # and a short dwell at standstill.
+    stop_from_speed_kmh: float = 50.0     # speed at or above this...
     stop_to_speed_kmh: float = 5.0        # ...falling to this or less...
-    stop_window_s: float = 6.0            # ...within this many seconds = sudden stop
+    stop_window_s: float = 6.0            # ...within this many seconds...
+    min_avg_decel_ms2: float = 2.0        # ...at an average deceleration of at least this...
+    stop_dwell_s: float = 2.0             # ...and staying that slow for this long = sudden stop
     decel_peak_ms2: float = 3.0           # accelerometer peak that raises confidence
 
     # Step 2: incident confirmation (backend)
@@ -27,7 +32,8 @@ class Thresholds:
     close_after_s: float = 1200.0         # or this many seconds pass
 
     # Step 3: targeting
-    target_min_speed_kmh: float = 20.0    # only warn vehicles still moving faster than this
+    target_min_speed_kmh: float = 10.0    # only warn vehicles still moving faster than this
+    lead_time_s: float = 60.0             # warn at least this many seconds ahead at the vehicle's speed
 
     # Fog gate
     fog_visibility_m: float = 1000.0      # armed when forecast visibility is below this
