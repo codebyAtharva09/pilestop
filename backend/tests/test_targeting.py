@@ -41,8 +41,20 @@ class TargetingTests(unittest.TestCase):
         confirmed = add_sos(self.inc)
         self.assertIsInstance(self.assess(far, confirmed), Target)
 
+    def test_fast_vehicles_get_at_least_the_lead_time(self):
+        # 1.4 km behind: outside the 1 km POSSIBLE radius, but at 100 km/h that is only 50 s
+        fast = vehicle("fast", 3600, speed=100)
+        self.assertIsInstance(self.assess(fast), Target)
+        self.assertEqual(self.assess(vehicle("slow", 3600, speed=50)).reason, OUT_OF_RADIUS)
+
+    def test_lead_time_never_exceeds_the_confirmed_radius(self):
+        from kohra.targeting import effective_radius_m
+        self.assertEqual(effective_radius_m(self.inc, 200), 3000)
+        self.assertEqual(effective_radius_m(self.inc, 40), 1000)
+
     def test_slow_vehicle_is_skipped(self):
-        self.assertEqual(self.assess(vehicle("v5", 4500, speed=15)).reason, TOO_SLOW)
+        self.assertEqual(self.assess(vehicle("v5", 4500, speed=8)).reason, TOO_SLOW)
+        self.assertIsInstance(self.assess(vehicle("v5b", 4500, speed=12)), Target)   # crawling but closing in
 
     def test_refusal_gate_runs_first(self):
         self.assertEqual(self.assess(vehicle("v6", 4500, acc=60)).reason, GPS_ACCURACY)
