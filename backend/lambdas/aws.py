@@ -240,7 +240,7 @@ def build_context() -> Context:
         store=DynamoStore(boto3.client("dynamodb", region_name=region), tables),
         publisher=AwsPublisher(iot, boto3.client("sns", region_name=region), env["PATROL_TOPIC_ARN"]),
         snapper=LocationSnapper(boto3.client("geo-routes", region_name=region)),
-        workflow=SfnWorkflow(boto3.client("stepfunctions", region_name=region), env["STATE_MACHINE_ARN"]),
+        workflow=SfnWorkflow(boto3.client("stepfunctions", region_name=region), env.get("STATE_MACHINE_ARN", "")),
         policy=AvpPolicy(boto3.client("verifiedpermissions", region_name=region), env["POLICY_STORE_ID"]),
         corridor=load_corridor_file())
 
