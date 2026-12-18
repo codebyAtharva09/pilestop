@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
@@ -53,7 +54,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val shown by FogDriveState.alert.collectAsState()
     val message by FogDriveState.message.collectAsState()
 
-    var now by mutableLongStateOf(System.currentTimeMillis())
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
 
     fun send(action: String?, vararg extras: Pair<String, String>) {
@@ -81,7 +82,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             Text("Speed ${speed.toInt()} km/h", style = MaterialTheme.typography.bodyMedium)
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-            if (running && UiRules.offlineBanner(lastConnected, now)) {
+            if (running && UiRules.offlineBanner(connected, lastConnected, now)) {
                 Text("Offline: you will not get alerts", Modifier.fillMaxWidth().background(Color(0xFF5C1A1A), RoundedCornerShape(8.dp)).padding(12.dp), color = Color.White, fontWeight = FontWeight.Bold)
             }
 

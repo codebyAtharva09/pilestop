@@ -39,12 +39,16 @@ class UiRulesTest {
 
     @Test fun `offline banner appears after 5 s without a connection`() {
         val now = 1_000_000L
-        assertTrue(UiRules.offlineBanner(now - 5_001, now))
-        assertFalse(UiRules.offlineBanner(now - 4_000, now))
-        assertFalse(UiRules.offlineBanner(now - 5_000, now))
+        assertTrue(UiRules.offlineBanner(false, now - 5_001, now))
+        assertFalse(UiRules.offlineBanner(false, now - 4_000, now))
+        assertFalse(UiRules.offlineBanner(false, now - 5_000, now))
     }
 
     @Test fun `never connected counts as offline`() {
-        assertTrue(UiRules.offlineBanner(null, 1_000_000L))
+        assertTrue(UiRules.offlineBanner(false, null, 1_000_000L))
+    }
+
+    @Test fun `no offline banner while connected, however long ago the connection was made`() {
+        assertFalse(UiRules.offlineBanner(true, 1_000L, 10_000_000L))
     }
 }

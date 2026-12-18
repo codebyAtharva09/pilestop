@@ -5,9 +5,12 @@ object UiRules {
     /** SOS is only enabled when the vehicle has stopped (under 5 km/h), so nobody presses it while driving. */
     fun sosEnabled(speedKmh: Float): Boolean = speedKmh < 5.0f
 
-    /** Show "Offline: you will not get alerts" when MQTT has been down for more than 5 s (or never connected). */
-    fun offlineBanner(lastConnectedMs: Long?, nowMs: Long): Boolean =
-        lastConnectedMs == null || nowMs - lastConnectedMs > 5_000
+    /**
+     * Show "Offline: you will not get alerts" when MQTT has been down for more than 5 s (or never connected).
+     * Never while connected: the connection time alone says nothing about how long ago it was last up.
+     */
+    fun offlineBanner(connected: Boolean, lastConnectedMs: Long?, nowMs: Long): Boolean =
+        !connected && (lastConnectedMs == null || nowMs - lastConnectedMs > 5_000)
 
     /**
      * Brand-specific battery steps. Indian OEM battery managers (Xiaomi, Vivo, Oppo, Realme, Samsung)
