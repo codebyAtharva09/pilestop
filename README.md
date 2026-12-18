@@ -142,6 +142,7 @@ model forecast output, not an observation.
 | Every decision says whether it came from a replayed drive. | Unit test; the public `/decisions` page |
 | Errors or throttling in any alert-path function raise a CloudWatch alarm (and an email if one is given at deploy time). | CDK test on the template |
 | The public API and the archive can only read the tables; the API shows no coordinates and no full device ids. | CDK test on the IAM policies; unit tests on the output; checked on the live API |
+| The production dependencies of the backend have no known vulnerabilities. | `npm audit --omit=dev` on 18 Dec 2026: 0 vulnerabilities (re-run before relying on it) |
 | Lambda concurrency is capped by the account at 10, so a flood cannot run up a large Lambda bill. | `aws lambda get-account-settings` |
 
 Not yet covered: a sustained flood of messages (IoT Core rate limits apply but are not tuned), and a vehicle that sends

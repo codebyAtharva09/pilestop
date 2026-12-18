@@ -19,8 +19,8 @@ stopped vehicles, at the moments the traces expect, and then reports which alert
 should show the warning and speak it about 80 s after the button press.
 
 Everything it publishes is labelled replay=true with ids starting "smoke-". It prints the decision log and the cloud
-time from publishing the confirming stop to the alert being written (laptop clock; not the phone-to-phone latency,
-which only the two-phone run measures).
+time from the backend receiving the confirming stop to the alert being written (not the phone-to-phone latency,
+which only the two-phone run measures). It uses server timestamps, so a wrong laptop clock cannot distort it.
 """
 import argparse
 import csv
@@ -118,7 +118,7 @@ def main() -> int:
     cf = boto3.client("cloudformation", region_name=args.region)
     res = cf.describe_stack_resources(StackName=args.stack)["StackResources"]
     table = lambda name: next(r["PhysicalResourceId"] for r in res if r["ResourceType"] == "AWS::DynamoDB::Table" and r["LogicalResourceId"].startswith(f"Data{name}"))
-    t_alerts, t_dec = table("AlertsSent"), table("Decisions")
+    t_alerts, t_dec, t_inc = table("AlertsSent"), table("Decisions"), table("Incidents")
     endpoint = boto3.client("iot", region_name=args.region).describe_endpoint(endpointType="iot:Data-ATS")["endpointAddress"]
     iot = boto3.client("iot-data", region_name=args.region, endpoint_url=f"https://{endpoint}")
     ddb = boto3.resource("dynamodb", region_name=args.region)
@@ -165,7 +165,9 @@ def main() -> int:
         print(f"  phone {who:3} {d['decision']:5} {', '.join(d['determiningPolicies']) or '(no permit matched)'}")
     ok = True
     if alert:
-        print(f"\nOK   B alerted: level {alert['level']}, {alert.get('alertId', '')[:8]}...; alert written {int(alert['t3']) - t_pub} ms after the confirming stop was published")
+        inc = ddb.Table(t_inc).get_item(Key={"incidentId": alert["incidentId"]}).get("Item", {})
+        took = f"{int(alert['t3']) - int(inc['t1'])} ms after the backend received the confirming stop (server clock)" if "t1" in inc else "time not available"
+        print(f"\nOK   B alerted: level {alert['level']}, {alert.get('alertId', '')[:8]}...; alert written {took}")
     else:
         print("\nFAIL no alert for B within 20 s"); ok = False
     c_dec = [d for d in decisions if d["tsDevice"].endswith(C)]
