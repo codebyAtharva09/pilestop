@@ -41,7 +41,10 @@ export class KohraStack extends Stack {
     for (const f of [fns.candidate, fns.targets]) {
       policy.grantCheck(f);
       f.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:SnapToRoads'], resources: ['*'] }));
-      f.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/alert/*`] }));
+      f.addToRolePolicy(new iam.PolicyStatement({
+        actions: ['iot:Publish'],
+        resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/alert/*`, `arn:aws:iot:${this.region}:${this.account}:topic/kohra/dash/*`],
+      }));
     }
     fns.fogGate.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/fog/*`] }));
     fns.dashPublisher.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/dash/*`] }));
