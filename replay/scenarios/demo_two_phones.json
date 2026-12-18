@@ -1,6 +1,6 @@
 {
   "name": "Two-phone demo: phone A stops, phone B is behind it, one vehicle is on the other carriageway",
-  "corridor": "../../data/demo_corridor.json",
+  "corridor": "../../backend/kohra/data/demo_corridor.json",
   "road_id": "agra-bound",
   "tail_chainage_m": 6000,
   "fog": { "visibility_m": 350 },
