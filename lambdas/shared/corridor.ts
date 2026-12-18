@@ -57,6 +57,11 @@ export function corridorFromGeoJson(id: string, corridor: { features: Feature[] 
 
 const cache = new Map<string, Corridor>();
 
+/** Test hook: use a prepared corridor instead of reading the GeoJSON files. */
+export function registerCorridor(id: string, c: Corridor): void {
+  cache.set(id, c);
+}
+
 /** Load data/corridors/{id}.geojson and {id}.exclusions.geojson (bundled with the Lambda as an asset). */
 export function loadCorridor(id: string): Corridor {
   const hit = cache.get(id);
