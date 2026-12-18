@@ -10,3 +10,5 @@ const names = Object.fromEntries(
   }),
 );
 process.env.POLICY_NAMES = JSON.stringify(names);
+// the functions log one JSON line per event; keep the test output clean (the logging tests turn it back on)
+process.env.KOHRA_QUIET = '1';

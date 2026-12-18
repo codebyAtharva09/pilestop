@@ -5,6 +5,7 @@ import type { Deps } from '../shared/ports';
 import { realDeps } from '../shared/aws';
 import { cellAndNeighbours } from '../shared/geohash';
 import { haversineM } from '../shared/geo';
+import { logEvent } from '../shared/log';
 import { clipIdFor, distanceBucketM, timeToHazardS } from '../shared/targeting';
 import type { Alert, Decision, Fix, Incident, Position } from '../shared/types';
 
@@ -28,7 +29,8 @@ export function isWellFormedPosition(p: unknown): p is Position {
 
 export type TargetsResult = { status: 'OPEN' | 'CLOSED'; sent: number; denied: number };
 
-async function close(deps: Deps, inc: Incident, now: number): Promise<TargetsResult> {
+async function close(deps: Deps, inc: Incident, now: number, why: string): Promise<TargetsResult> {
+  logEvent('incident_closed', { incidentId: inc.incidentId, level: inc.level, why, ageS: Math.round((now - inc.createdAt) / 1000) });
   const closed: Incident = { ...inc, status: 'CLOSED', version: inc.version + 1, t2: now };
   await deps.repo.updateIncident(closed);
   return { status: 'CLOSED', sent: 0, denied: 0 };
@@ -45,11 +47,11 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
 
   // 2. close checks
   const ageS = (now - inc.createdAt) / 1000;
-  if (inc.level === 'POSSIBLE' && ageS > DEFAULTS.possibleTimeoutS) return close(deps, inc, now);
-  if (ageS > DEFAULTS.maxIncidentS) return close(deps, inc, now);
+  if (inc.level === 'POSSIBLE' && ageS > DEFAULTS.possibleTimeoutS) return close(deps, inc, now, 'POSSIBLE_TIMEOUT');
+  if (ageS > DEFAULTS.maxIncidentS) return close(deps, inc, now, 'MAX_AGE');
   if (inc.level === 'CONFIRMED') {
     const latest = await Promise.all(inc.stoppedDevices.map((d) => deps.repo.latestPosition(d)));
-    if (latest.length > 0 && latest.every((p) => p && p.speedKmh > DEFAULTS.closeSpeedKmh)) return close(deps, inc, now);
+    if (latest.length > 0 && latest.every((p) => p && p.speedKmh > DEFAULTS.closeSpeedKmh)) return close(deps, inc, now, 'VEHICLES_MOVING_AGAIN');
   }
 
   const [corridorId, dirStr] = inc.corridorDir.split('#');
@@ -144,6 +146,7 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
 
   // 9. every decision is written, ALLOW or DENY, with its reason
   await Promise.all(decisions.map((d) => deps.repo.putDecision(d)));
+  logEvent('targets_run', { incidentId, level: inc.level, candidates: fresh.length, sent, denied });
   return { status: 'OPEN', sent, denied };
 }
 
