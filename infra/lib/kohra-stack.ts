@@ -38,7 +38,7 @@ export class KohraStack extends Stack {
     });
     const workflow = new IncidentWorkflow(this, 'Workflow', fns.targets);
     const iot = new Iot(this, 'Iot', data, fns.candidate);
-    new Ops(this, 'Ops', fns);
+    new Ops(this, 'Ops', fns, this.node.tryGetContext('alertEmail') || undefined);
     new PublicView(this, 'View', fns);
 
     // ---- permissions that cross constructs
