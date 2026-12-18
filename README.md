@@ -220,7 +220,7 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 |---|---|
 | The AWS stack is deployed in ap-south-1 and was driven end to end. | SnapToRoads is off and Cedar runs in the Lambdas, not in Verified Permissions (reasons above). |
 | The Android app runs on a tablet and played the warning it got from that stack. | One physical device only; no phone-to-phone run and nothing on a moving vehicle. |
-| Sudden-stop rules, exclusion zones, clock sync, road projection, targeting and the refusal policies, all unit-tested. | **Only two ~10.7 km stretches work** (Delhi-Mumbai Expressway near Nuh, Yamuna Expressway near Mathura). The carriageways are the real roads from OpenStreetMap; the service road and the toll, fuel and rest points are synthetic placeholders. Anywhere else the app does nothing. |
+| Sudden-stop rules, exclusion zones, clock sync, road projection, targeting and the refusal policies, all unit-tested. | **Only two ~10.7 km stretches work** (a Delhi-Mumbai Expressway stretch about 14 km from Nuh town, and a Yamuna Expressway stretch about 16 km from Mathura city; they are **not** the 2025 crash sites). The carriageways are the real roads from OpenStreetMap; the service road and the toll, fuel and rest points are synthetic placeholders. Anywhere else the app does nothing. |
 | Fog forecasts come from Open-Meteo (model output, not observations). | **Replay data is synthetic:** the drives and the extra vehicles are simulated. |
 | English voice clips rendered with Amazon Polly (Kajal). | **The patrol receiver is simulated:** we found no public NHAI / 1033 / Dial 112 patrol API. |
 
@@ -231,7 +231,7 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 - Poor GPS (`> 30 m` accuracy or `> 10 s` old) or ambiguous road matching (such as flyovers or parallel service roads) makes the Cedar policy gate withhold the alert.
 - Mobile network gaps and aggressive OEM battery managers can interrupt background location and alerts unless the app is whitelisted.
 - Android-only (no iPhone app).
-- Fog forecasts are unreliable (the Open-Meteo backtest misses the Mathura morning). So the fog gate also reads the nearest airport's real visibility report (Delhi for the Nuh road, Agra for the Mathura road; free public METAR data, ignored when older than two hours) and arms on either. The airports are tens of kilometres from the roads, and the gate only suggests Fog Drive: the driver's manual switch always works.
+- Fog forecasts are unreliable (the Open-Meteo backtest misses the Mathura morning). So the fog gate also reads the nearest airport's real visibility report (Delhi for the Nuh road, Agra for the Mathura road; free public METAR data, ignored when older than two hours) and arms on either. The airports are 56 to 57 km from the two stretches, and the gate only suggests Fog Drive: the driver's manual switch always works.
 - **A false pile-up can still be forged.** Phones use anonymous Cognito identities, so anyone who has the app can make identities. A stop or SOS is now refused unless the sending phone has recently reported a position near it (a forged lone message fails, checked live), but an attacker who also forges positions with two identities can still create a confirmed incident. Closing that needs device attestation (Play Integrity) or signed-in fleet accounts, which this prototype does not have.
 
 ## Try it
@@ -273,4 +273,4 @@ TODO(story, task T6): the hackathon rules require every AI coding tool the team 
 ## Credits and licence
 
 Geohash and Cedar are used as published; the SigV4/MQTT connection is the AWS IoT Device SDK for Java v2. The maps are
-MapLibre with Esri imagery and street tiles (credited on screen). Fog forecasts are from Open-Meteo and airport reports from aviationweather.gov. Road shapes are © OpenStreetMap contributors, available under the Open Database Licence (ODbL, https://www.openstreetmap.org/copyright); `replay/build_corridors_osm.py` rebuilds them. MIT licence for our own code, see LICENSE.
+MapLibre with Esri imagery and street tiles (credited on screen). Fog forecasts are from Open-Meteo and airport reports from aviationweather.gov. Road shapes are © OpenStreetMap contributors, available under the Open Database Licence (ODbL, https://www.openstreetmap.org/copyright), and `data/NOTICE.md` says which files carry that licence; `replay/build_corridors_osm.py` rebuilds them. MIT licence for our own code, see LICENSE.
