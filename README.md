@@ -178,6 +178,7 @@ model forecast output, not an observation.
 | Two vehicles that stop at the same moment make one confirmed incident, not two weak ones. | Found by `scripts/load_test.py` (50 vehicles), fixed, unit test added, load test rerun |
 | An SOS from a car that is standing still is accepted (GPS wobble does not hide its heading). | Found on two real devices, fixed, unit tests added, then re-checked on the devices |
 | A malformed or oversized stop event, or one bad stored position, is refused or skipped and logged; it cannot crash the function or stop other phones being warned. | Unit tests that fail without the fix; smoke test and a real phone run after deploying |
+| The fog line shows what an airport really measured, and a missing or old report changes nothing. | Unit tests on the METAR reader and the gate; the live function was run and the phone showed `airport VIAG sees 1800 m` |
 | Every decision says whether it came from a replayed drive. | Unit test; the public `/decisions` page |
 | Errors or throttling in any alert-path function raise a CloudWatch alarm (and an email if one is given at deploy time). | CDK test on the template |
 | The public API and the archive can only read the tables; the API shows no coordinates and no full device ids. | CDK test on the IAM policies; unit tests on the output; checked on the live API |
@@ -204,7 +205,7 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 - Poor GPS (`> 30 m` accuracy or `> 10 s` old) or ambiguous road matching (such as flyovers or parallel service roads) makes the Cedar policy gate withhold the alert.
 - Mobile network gaps and aggressive OEM battery managers can interrupt background location and alerts unless the app is whitelisted.
 - Android-only (no iPhone app).
-- Fog forecasts are unreliable (the Open-Meteo backtest misses the Mathura morning), so the fog gate only suggests Fog Drive and the driver's manual switch always works.
+- Fog forecasts are unreliable (the Open-Meteo backtest misses the Mathura morning). So the fog gate also reads the nearest airport's real visibility report (Delhi for the Nuh road, Agra for the Mathura road; free public METAR data, ignored when older than two hours) and arms on either. The airports are tens of kilometres from the roads, and the gate only suggests Fog Drive: the driver's manual switch always works.
 - Demo-grade auth: unauthenticated Cognito identities are used for the prototype; production requires signed-in fleet accounts and rate limits.
 
 ## Try it
