@@ -54,6 +54,14 @@ def incident_from_item(item: dict[str, Any]) -> Incident:
         closed_at=d.get("closed_at"), close_reason=d.get("close_reason"))
 
 
+def position_to_item(r: Report, cell: str, now: float, ttl_s: float = 120.0) -> dict[str, Any]:
+    """A Positions row: partition = geohash cell, sort = device. Expires by TTL."""
+    return to_ddb({"cell": cell, "device_id": r.device_id, "lat": r.lat, "lon": r.lon,
+                   "speed_kmh": r.speed_kmh, "heading_deg": r.heading_deg,
+                   "accuracy_m": r.accuracy_m, "fix_time": r.fix_time, "fog_drive": r.fog_drive,
+                   "expires_at": int(now + ttl_s)})
+
+
 def report_from_item(item: dict[str, Any]) -> Optional[Report]:
     """A Positions row back into a Report; None if it is malformed (never guess)."""
     try:
