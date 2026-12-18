@@ -52,22 +52,53 @@ class MapTest {
         assertTrue(ahead.path.size < 100)
     }
 
-    private fun visible(json: String): List<String> {
-        val layers = JSONObject(json).getJSONArray("layers")
-        return (0 until layers.length()).map { layers.getJSONObject(it) }
-            .filter { it.getString("type") == "raster" && it.getJSONObject("layout").getString("visibility") == "visible" }
-            .map { it.getString("id") }
+    private val dark = File(TestFixtures.dataDir, MapStyle.BASE_ASSET).readText()
+    private val darkStyle = File(TestFixtures.dataDir, "map/kohra-dark.json").readText()
+
+    private fun layers(json: String) = JSONObject(json).getJSONArray("layers").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+
+    @Test fun `satellite is imagery with names, and the default map is the vector street map`() {
+        assertEquals(listOf("imagery", "labels-roads", "labels-places"), layers(MapStyle.json(true, dark)).filter { it.getString("type") == "raster" }.map { it.getString("id") })
+        val base = layers(MapStyle.json(false, dark))
+        assertTrue(base.none { it.getString("type") == "raster" }, "the street map has no satellite layers")
+        assertTrue(base.any { it.getString("id") == "highway_motorway_inner" })
     }
 
-    @Test fun `satellite has imagery with names, street view has only the street map`() {
-        assertEquals(listOf("imagery", "labels-roads", "labels-places"), visible(MapStyle.json(true)))
-        assertEquals(listOf("streets"), visible(MapStyle.json(false)))
+    @Test fun `both maps carry the app's own overlays on top`() {
+        for (satellite in listOf(true, false)) {
+            val style = MapStyle.json(satellite, dark)
+            val ids = layers(style).map { it.getString("id") }
+            assertEquals(listOf("roads", "ahead", "stop", "me"), ids.takeLast(4))
+            val sources = JSONObject(style).getJSONObject("sources")
+            for (s in listOf(MapStyle.SRC_ROADS, MapStyle.SRC_AHEAD, MapStyle.SRC_STOP, MapStyle.SRC_ME)) assertTrue(sources.has(s), s)
+        }
     }
 
-    @Test fun `no tile address carries a key or token`() {
-        val style = MapStyle.json(true)
-        assertTrue(!Regex("[?&](key|token|apikey|access_token)=").containsMatchIn(style))
-        assertTrue(style.contains(MapStyle.CREDIT) || JSONObject(style).getJSONObject("sources").getJSONObject("imagery").getString("attribution") == MapStyle.CREDIT)
+    @Test fun `every layer's source exists and fonts are present, in both street styles`() {
+        for (base in listOf(dark, darkStyle)) {
+            val style = JSONObject(MapStyle.json(false, base))
+            val sources = style.getJSONObject("sources")
+            for (l in layers(style.toString())) if (l.has("source")) assertTrue(sources.has(l.getString("source")), l.getString("id"))
+            assertTrue(style.has("glyphs"), "labels need fonts")
+        }
+    }
+
+    @Test fun `the dark style's ground is dark and the shipped one's is light`() {
+        fun ground(base: String) = layers(MapStyle.json(false, base)).first { it.getString("id") == "background" }.getJSONObject("paint").getString("background-color")
+        val darkRgb = ground(darkStyle).removePrefix("#").chunked(2).map { it.toInt(16) }
+        assertTrue(darkRgb.all { it < 0x30 }, "dark ground ${ground(darkStyle)}")
+        val light = Regex("\\d+").findAll(ground(dark)).map { it.value.toInt() }.take(3).toList()
+        assertTrue(light.all { it > 200 }, "the shipped map should be light, got ${ground(dark)}")
+    }
+
+    @Test fun `no tile address carries a key or token, and each map names its source`() {
+        for (satellite in listOf(true, false)) {
+            val style = MapStyle.json(satellite, dark)
+            assertTrue(!Regex("[?&](key|token|apikey|access_token)=").containsMatchIn(style))
+        }
+        assertTrue(JSONObject(MapStyle.json(true, dark)).getJSONObject("sources").getJSONObject("imagery").getString("attribution") == MapStyle.CREDIT)
+        assertEquals(MapStyle.CREDIT, MapStyle.credit(true))
+        assertEquals(MapStyle.BASE_CREDIT, MapStyle.credit(false))
     }
 
     @Test fun `points are written longitude first`() {
