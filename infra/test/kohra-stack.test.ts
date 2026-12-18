@@ -113,6 +113,22 @@ describe('asynchronous invocation limits', () => {
   });
 });
 
+describe('the operations dashboard', () => {
+  test('one CloudWatch dashboard shows the alarms, the functions, the stop-to-sound latency and the incident log', () => {
+    const dashboards = Object.values(t.findResources('AWS::CloudWatch::Dashboard')) as any[];
+    expect(dashboards).toHaveLength(1);
+    expect(dashboards[0].Properties.DashboardName).toBe('KohraAlert');
+    const body = JSON.stringify(dashboards[0].Properties.DashboardBody);
+    for (const part of ['E2ELatencyMs', 'CloudLatencyMs', 'AWS/Lambda', 'Invocations', 'Errors', 'kohra_stop', 'incident_closed', 'targets_run']) expect(body).toContain(part);
+    expect(body).toContain('alarm');                                      // the alarm status widget
+  });
+
+  test('it stays inside the free dashboard allowance: one dashboard, well under 50 metrics', () => {
+    const body = JSON.stringify((Object.values(t.findResources('AWS::CloudWatch::Dashboard')) as any[])[0].Properties.DashboardBody);
+    expect((body.match(/\\"AWS\/Lambda\\"/g) ?? []).length + (body.match(/\\"Kohra\\"/g) ?? []).length).toBeLessThan(40);
+  });
+});
+
 describe('alarms on the alert path', () => {
   test('each alert-path function has an errors alarm and a throttles alarm, and a missing value is not a breach', () => {
     for (const metric of ['Errors', 'Throttles']) {
