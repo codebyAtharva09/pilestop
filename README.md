@@ -58,7 +58,6 @@ that happened seconds ago. See the research notes in docs/SOURCES.md.
  $aws/rules/kohra_ack/v1/{id} -> Trials + CloudWatch metrics (E2E and cloud latency)
                                               Step Functions (Standard): wait 5 s -> targets -> loop until CLOSED
                                               EventBridge Scheduler (15 min) -> fog-gate Lambda -> kohra/fog/{corridor}
-                                              EventBridge bus "kohra" -> dash-publisher -> kohra/dash/incidents
                                               Cognito, CDK (everything above)
 ```
 
@@ -73,13 +72,12 @@ they are charged per position update (the cost trap at 1 Hz); a CDK test enforce
 | Path | What |
 |---|---|
 | `android/` | Kotlin app. `core/` is plain Kotlin (stop detector, messages, clock sync, replay), unit-tested on any JDK. `app/` is the Android module (needs the SDK). |
-| `lambdas/` | TypeScript (Node 22) Lambdas: `candidate`, `targets`, `fog-gate`, `dash-publisher`, plus corridor maths. Jest tests. |
+| `lambdas/` | TypeScript (Node 22) Lambdas: `candidate`, `targets`, `fog-gate`, plus corridor maths. Jest tests. |
 | `policies/` | Cedar: one permit, seven forbids, schema. Tested with the real Cedar engine. |
 | `infra/` | AWS CDK (TypeScript), one stack. Jest assertions on the template. |
 | `shared/` | JSON Schemas, fixtures and `config/defaults.json` (every threshold) used by all components. |
 | `data/` | Corridors (`dme-nuh`, `yew-mathura`) with exclusions, and replay traces. **Synthetic**, see below. |
 | `replay/` | Corridor and trace builders, and `replay.py`, the trial runner for the two phones. |
-| `dashboard/` | An unused web view. The product and this submission are the Android app. |
 | `scripts/` | Polly clips, latency report, fog backtest, config writer, cloud test and timing. |
 
 ## Run the tests (no AWS account needed)
