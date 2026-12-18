@@ -20,6 +20,20 @@ describe('each fixture validates against its schema', () => {
   });
 });
 
+describe('fog message with an airport observation', () => {
+  test('the example validates, and the field stays optional', () => {
+    expect(validators.fog(fixture('fog-observed'))).toBe(true);
+    expect(validators.fog(fixture('fog'))).toBe(true);
+  });
+  test('an observation needs its station, a visibility within 0 to 10 km, and a time', () => {
+    for (const bad of [{ visibilityM: 100, observedAt: '2026-12-18T16:30:00Z' }, { station: 'VIAG', visibilityM: 99999, observedAt: '2026-12-18T16:30:00Z' }, { station: 'viag', visibilityM: 10, observedAt: '2026-12-18T16:30:00Z' }, { station: 'VIAG', visibilityM: 10 }]) {
+      const m = fixture('fog-observed');
+      m.observed = bad;
+      expect(validators.fog(m)).toBe(false);
+    }
+  });
+});
+
 describe('invalid messages are rejected', () => {
   test('position without deviceId fails', () => {
     const p = fixture('position');

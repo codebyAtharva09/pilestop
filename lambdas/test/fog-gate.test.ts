@@ -1,4 +1,4 @@
-import { currentHourVisibility, forecastUrl, isArmed, refreshFog } from '../fog-gate/handler';
+import { currentHourVisibility, forecastUrl, isArmed, parseMetarVisibility, refreshFog } from '../fog-gate/handler';
 import { registerCorridor } from '../shared/corridor';
 import { testCorridor } from './fixtures';
 
@@ -26,6 +26,42 @@ describe('isArmed', () => {
   });
 });
 
+describe('parseMetarVisibility: what an airport actually measured', () => {
+  const NOW = Date.parse('2026-12-18T16:50:00Z');
+  const lines = (...l: string[]) => l.join('\n');
+
+  test('reads the newest report: visibility in metres, station, and when it was observed', () => {
+    const raw = lines('METAR VIAG 181630Z VRB01KT 1800 R05/P2000 BR FEW250 11/09 Q1020 BECMG 1500', 'METAR VIAG 181530Z 00000KT 2000 BR FEW250 12/08 Q1020 NOSIG');
+    expect(parseMetarVisibility(raw, NOW)).toEqual({ station: 'VIAG', visibilityM: 1800, observedAt: '2026-12-18T16:30:00.000Z' });
+  });
+
+  test('CAVOK and 9999 both mean 10 km or more', () => {
+    expect(parseMetarVisibility('METAR VIDP 181630Z 24003KT CAVOK 14/06 Q1020 NOSIG', NOW)?.visibilityM).toBe(10_000);
+    expect(parseMetarVisibility('METAR VIDP 181630Z 24003KT 9999 FEW030 14/06 Q1020', NOW)?.visibilityM).toBe(10_000);
+  });
+
+  test('a wind-variation group between the wind and the visibility is skipped', () => {
+    expect(parseMetarVisibility('METAR VIDP 181630Z 35003KT 260V040 0400 FG VV001 10/10 Q1020', NOW)?.visibilityM).toBe(400);
+  });
+
+  test('a SPECI report counts, and the newest of several is chosen whatever their order', () => {
+    const raw = lines('METAR VIDP 181530Z 24003KT 4000 HZ NSC 14/06 Q1020', 'SPECI VIDP 181645Z 24003KT 0700 FG NSC 14/06 Q1020');
+    expect(parseMetarVisibility(raw, NOW)).toMatchObject({ visibilityM: 700, observedAt: '2026-12-18T16:45:00.000Z' });
+  });
+
+  test('a report older than two hours is not used: stale fog must not arm the gate', () => {
+    expect(parseMetarVisibility('METAR VIDP 181330Z 24003KT 300 FG 14/06 Q1020', NOW)).toBeUndefined();
+  });
+
+  test('nothing usable gives undefined, never a guess', () => {
+    for (const raw of ['', 'no data', 'METAR VIDP 181630Z AUTO NIL', 'METAR VIDP 181630Z 24003KT XXXX 14/06']) expect(parseMetarVisibility(raw, NOW)).toBeUndefined();
+  });
+
+  test('a report from the end of last month is read in the right month', () => {
+    expect(parseMetarVisibility('METAR VIDP 302350Z 24003KT 0500 FG 14/06', Date.parse('2026-12-01T00:10:00Z'))?.observedAt).toBe('2026-11-30T23:50:00.000Z');
+  });
+});
+
 describe('refreshFog', () => {
   const NOW = ist('2026-12-19T05:20:00').getTime();
   const payload = (vis: number) => ({ hourly: { time: ['2026-12-19T04:00', '2026-12-19T05:00', '2026-12-19T06:00'], visibility: [9000, vis, 9000] } });
@@ -41,6 +77,52 @@ describe('refreshFog', () => {
     expect(out).toEqual([{ corridorId: 'dme-nuh', visibilityM: 120, armed: true, source: 'open-meteo', validAt: '2026-12-19T05:00:00+05:30' }]);
     expect(published).toEqual([{ topic: 'kohra/fog/dme-nuh', body: out[0], opts: { qos: 1, retain: true } }]);
     expect(written).toEqual(out);
+  });
+
+  describe('with an airport observation', () => {
+    const asked: string[] = [];
+    const run = async (forecastVis: number, metar: string | Error, ids = ['dme-nuh']) => {
+      registerCorridor('dme-nuh', testCorridor('dme-nuh'));
+      const written: Record<string, unknown>[] = [];
+      const out = await refreshFog({
+        fetchJson: async () => payload(forecastVis), putFog: async (i) => { written.push(i as never); }, now: () => NOW,
+        fetchText: async (url) => { asked.push(url); if (metar instanceof Error) throw metar; return metar; },
+        iot: { publish: async () => undefined },
+      }, ids);
+      return out;
+    };
+    const metarAt = (vis: string) => `METAR VIDP 182300Z 24003KT ${vis} NSC 14/06 Q1020`;                // 23:00Z is 04:30 IST, 50 minutes before NOW
+
+    test('fog seen at the airport arms the gate even when the forecast says clear, and the lower visibility is shown', async () => {
+      const [m] = await run(8000, metarAt('0600'));
+      expect(m).toMatchObject({ armed: true, visibilityM: 600, observed: { station: 'VIDP', visibilityM: 600 } });
+    });
+
+    test('clear at the airport and clear in the forecast stays not armed, and the observation is still reported', async () => {
+      const [m] = await run(8000, metarAt('3500'));
+      expect(m).toMatchObject({ armed: false, visibilityM: 3500, observed: { station: 'VIDP', visibilityM: 3500 } });
+    });
+
+    test('the forecast alone can still arm it', async () => {
+      const [m] = await run(300, metarAt('9999'));
+      expect(m).toMatchObject({ armed: true, visibilityM: 300 });
+    });
+
+    test('an airport feed that fails or has no data changes nothing', async () => {
+      const [a] = await run(120, new Error('offline'));
+      const [b] = await run(120, 'no data');
+      for (const m of [a, b]) {
+        expect(m).toMatchObject({ armed: true, visibilityM: 120 });
+        expect(m.observed).toBeUndefined();
+      }
+    });
+
+    test('each corridor has its own nearest airport (Agra for the Mathura road)', async () => {
+      registerCorridor('yew-mathura', testCorridor('yew-mathura'));
+      await run(8000, metarAt('0300'), ['yew-mathura']);
+      await run(8000, metarAt('0300'), ['dme-nuh']);
+      expect(asked.map((u) => /ids=(\w+)/.exec(u)![1]).slice(-2)).toEqual(['VIAG', 'VIDP']);   // Agra for the Mathura road, Delhi for Nuh
+    });
   });
 
   test('a failed fetch publishes nothing instead of a made-up value', async () => {
