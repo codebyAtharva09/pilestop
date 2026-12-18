@@ -32,6 +32,24 @@ describe('candidate: refusals (nobody is warned, and the reason is logged)', () 
     }
   });
 
+  test('a stop that reaches the function long after it happened is refused, so a retried message cannot open a ghost incident', async () => {
+    for (const lateByMs of [6 * 60_000, 3 * 3_600_000]) {
+      const { deps, repo, started } = makeDeps();
+      const r = await processStop(deps, stopEvent('a', CH, T0 - lateByMs));
+      expect(r).toEqual({ status: 'refused', reason: 'STALE' });
+      expect(repo.incidents.size).toBe(0);
+      expect(started).toEqual([]);
+      expect(repo.decisions[0].determiningPolicies).toEqual(['STALE']);
+    }
+  });
+
+  test('a stop a few seconds late, or with a slightly fast clock, is still taken', async () => {
+    const { deps } = makeDeps({ runTargets: async () => undefined });
+    expect((await processStop(deps, stopEvent('a', CH, T0 - 20_000))).status).toBe('incident');
+    const { deps: d2 } = makeDeps({ runTargets: async () => undefined });
+    expect((await processStop(d2, stopEvent('b', CH, T0 + 20_000))).status).toBe('incident');
+  });
+
   test('a fix older than 10 s is refused too', async () => {
     const { deps, repo } = makeDeps();
     expect((await processStop(deps, stopEvent('a', CH, T0, { fixAgeMs: 11_000 }))).status).toBe('refused');
