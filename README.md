@@ -4,9 +4,12 @@
 
 *Kohra* is the Hindi word for fog. Built for the WeMakeDevs x AWS **Winter Hacks**, December 2026.
 
-> Status (18 Dec 2026): the code and tests are in this repo. **Nothing has been deployed to AWS yet and no
-> latency has been measured**, so this README quotes no latency number. The numbers table below is filled in
-> only after the 50-trial run. Advisory only: Kohra Alert does not replace safe driving and can miss stops.
+> Status (18 Dec 2026): **deployed and tested on real AWS (Mumbai, ap-south-1).** A real tablet's replayed stop
+> reached the cloud and opened an incident; a laptop-driven run of scenario I1 got the alert to the phone behind
+> and refused the other carriageway. **No phone-to-phone latency has been measured yet**, so this README quotes no
+> latency number. Advisory only: Kohra Alert does not replace safe driving and can miss stops.
+
+![tests](https://github.com/codebyAtharva09/pilestop/actions/workflows/tests.yml/badge.svg)
 
 ## The problem
 
@@ -88,13 +91,20 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
 
 ## What is built, and what is not (honest status)
 
-- Tested here: all of the above suites. The Cedar policies are evaluated with the real Cedar engine; the Lambdas'
-  AWS calls are type-checked against the AWS SDK v3 and exercised through fakes.
-- **Not run against a real AWS account yet** (deploy, IoT round trip, SnapToRoads on the corridors, Polly in the
-  account, Verified Permissions in the account).
-- **The Android `app` module has not been compiled or run on a phone.** The pure logic in `android/core` is tested; the
-  service, MQTT wiring, audio and screens still need the go/no-go tests below.
-- No latency, battery or false-alert measurement exists yet.
+- **Deployed to AWS ap-south-1** (CDK): IoT Core, Lambda, DynamoDB, Step Functions, EventBridge, Cognito, Amplify app,
+  CloudWatch. `python scripts/cloud_smoke.py` drives the deployed stack and checks the decisions.
+- **Verified so far on the deployed stack:** the alert reaches the phone behind on the same carriageway
+  (`confirmed_2000`), the phone on the other carriageway is refused with `F-WRONG-CARRIAGEWAY`, a tablet's replayed
+  stop opened a POSSIBLE incident and its SOS made one CONFIRMED.
+- **Cedar runs with the open-source Cedar engine inside the Lambdas** (`policyEngine=local`), the same 8 policy files,
+  because a new Free-plan AWS account has no Amazon Verified Permissions subscription. With a subscription, deploy
+  without that flag and it uses Verified Permissions.
+- **SnapToRoads is switched OFF in the demo** (`snapMode=off`): the corridor geometry is synthetic, so snapping to the
+  real road network would put the stop on a different road. Our own corridor projection (12 m, 30 degrees) and
+  the refusal gate still run.
+- **The Android app** builds (debug APK), runs on a tablet (GPS, clock sync, MQTT connect, stop detection, replay)
+  and publishes to the cloud. It has not been run on a moving vehicle.
+- Not done yet: the 50-trial latency run, the operator dashboard, the Hindi clip wording check by a native speaker.
 
 ### Go/no-go tests (first two hours of the build)
 
