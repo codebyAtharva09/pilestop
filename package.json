@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "Kohra Alert: when a vehicle stops suddenly in fog, every phone behind it hears a Hindi warning within seconds",
-  "workspaces": ["shared"],
+  "workspaces": [
+    "shared",
+    "lambdas",
+    "infra"
+  ],
   "license": "MIT"
 }
