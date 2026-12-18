@@ -24,7 +24,7 @@ The part we like best is that the system is built to say nothing when it is unsu
 
 In the cloud, 50 trials: **113 ms median, 283 ms at the 95th percentile** from the backend receiving the confirming stop
 to publishing the warning. On two real devices over Wi-Fi, a tablet's stop and SOS reached a second phone as a spoken
-warning in **1.1 s at the median** (8 runs, 0.9 to 2.4 s). The drives were replayed and the network was Wi-Fi, so treat these
+warning in **1.0 s at the median and 1.6 s at the 95th percentile** (20 runs, 0.7 to 2.4 s). The drives were replayed and the network was Wi-Fi, so treat these
 as best cases.
 
 ## What went wrong, and what we learned
