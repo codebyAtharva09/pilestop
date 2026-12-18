@@ -205,6 +205,7 @@ model forecast output, not an observation.
 | Every decision says whether it came from a replayed drive. | Unit test; the public `/decisions` page |
 | Errors or throttling in any alert-path function raise a CloudWatch alarm (and an email if one is given at deploy time). | CDK test on the template |
 | The public API and the archive can only read the tables; the API shows no coordinates and no full device ids. | CDK test on the IAM policies; unit tests on the output; checked on the live API |
+| A pile-up that grows over several minutes stays ONE incident, so the cars behind are not warned twice (real drives only; replayed demo takes stay separate). | Unit tests, one of which fails on the old code; live smoke test after deploying |
 | A stop that reaches the function late (AWS retries a throttled call for hours) is refused as STALE, and the function's retry window is capped at 2 minutes. | Unit tests that fail without the fix; the live function refused a 3-hour-old stop; `get-function-event-invoke-config` |
 | The production dependencies of the backend have no known vulnerabilities. | `npm audit --omit=dev` on 18 Dec 2026: 0 vulnerabilities (re-run before relying on it) |
 | Lambda concurrency is capped by the account at 10, so a flood cannot run up a large Lambda bill. | `aws lambda get-account-settings` |
