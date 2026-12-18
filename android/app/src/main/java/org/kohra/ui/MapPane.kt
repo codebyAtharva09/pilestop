@@ -41,7 +41,7 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
 
 /**
- * The world map (satellite or street) with the vehicle's position, the supported corridors and, after a
+ * The world map (street, or satellite) with the vehicle's position, the supported corridors and, after a
  * warning, the stretch up to the stopped vehicle. It follows the position by itself so nothing needs a
  * touch while driving; dragging it pauses following until "My position" is pressed.
  */
@@ -49,7 +49,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 fun MapPane(position: RoadAhead.Point?, ahead: RoadAhead.Ahead?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    var satellite by remember { mutableStateOf(true) }
+    var satellite by remember { mutableStateOf(false) }
     var follow by remember { mutableStateOf(true) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
@@ -91,7 +91,8 @@ fun MapPane(position: RoadAhead.Point?, ahead: RoadAhead.Ahead?, modifier: Modif
     LaunchedEffect(map, satellite) {
         val m = map ?: return@LaunchedEffect
         style = null
-        m.setStyle(Style.Builder().fromJson(MapStyle.json(satellite))) { s ->
+        val base = context.assets.open(MapStyle.BASE_ASSET).bufferedReader().use { it.readText() }
+        m.setStyle(Style.Builder().fromJson(MapStyle.json(satellite, base))) { s ->
             val corridors = (context.assets.list("corridors") ?: emptyArray())
                 .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
                 .map { context.assets.open("corridors/$it").bufferedReader().readText() }
@@ -147,7 +148,7 @@ fun MapPane(position: RoadAhead.Point?, ahead: RoadAhead.Ahead?, modifier: Modif
             )
         }
         Text(
-            MapStyle.CREDIT,
+            MapStyle.credit(satellite),
             Modifier.align(Alignment.BottomEnd).background(Color(0xAA000000)).padding(horizontal = 6.dp, vertical = 2.dp),
             color = Color.White,
             fontSize = 10.sp,

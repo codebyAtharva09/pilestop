@@ -4,12 +4,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The map style used by the app (MapLibre style JSON). Base maps are free with no key, no account and no
- * card: Esri satellite imagery with road and place names, or Esri's street map (English labels). Both need
- * the on-screen credit. The overlay sources start empty and are filled by the screen.
+ * The map style used by the app (MapLibre style JSON). Two base maps, both free with no key, no account and no
+ * card: Esri satellite imagery with road and place names, or the vector street map (data/map/, OpenFreeMap
+ * tiles; scripts/make_dark_map.py makes the light and dark styles). Each needs its on-screen credit. The overlay
+ * sources start empty and are filled by the screen.
  */
 object MapStyle {
     const val CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics"
+    const val BASE_CREDIT = "© OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
+
+    /** The street map the app shows, bundled into the APK's assets from data/map/. Use kohra-dark.json for the dark one. */
+    const val BASE_ASSET = "map/kohra-light.json"
     const val SRC_ROADS = "kohra-roads"
     const val SRC_AHEAD = "kohra-ahead"
     const val SRC_STOP = "kohra-stop"
@@ -22,31 +27,36 @@ object MapStyle {
         "labels-roads" to "Reference/World_Transportation",
         "labels-places" to "Reference/World_Boundaries_and_Places",
     )
-    private val STREET = mapOf("streets" to "World_Street_Map")
 
-    fun json(satellite: Boolean): String {
+    fun credit(satellite: Boolean): String = if (satellite) CREDIT else BASE_CREDIT
+
+    /** [base] is the text of the [BASE_ASSET] style; it is the map unless [satellite] is asked for. */
+    fun json(satellite: Boolean, base: String): String {
+        val style = if (satellite) satelliteBase() else JSONObject(base)
+        val sources = style.getJSONObject("sources")
+        val layers = style.getJSONArray("layers")
+        for (id in listOf(SRC_ROADS, SRC_AHEAD, SRC_STOP, SRC_ME)) {
+            sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(EMPTY)))
+        }
+        layers.put(line("roads", SRC_ROADS, "#00897b", 4.0))
+        layers.put(line("ahead", SRC_AHEAD, "#ff6b5e", 9.0))
+        layers.put(circle("stop", SRC_STOP, "#ff3b30", 14.0))
+        layers.put(circle("me", SRC_ME, "#2f80ed", 10.0))
+        return style.toString()
+    }
+
+    private fun satelliteBase(): JSONObject {
         val sources = JSONObject()
         val layers = JSONArray()
-        for ((id, service) in SATELLITE + STREET) {
+        for ((id, service) in SATELLITE) {
             sources.put(
                 id,
                 JSONObject().put("type", "raster").put("tileSize", 256).put("maxzoom", 18).put("attribution", CREDIT)
                     .put("tiles", JSONArray().put("$ESRI/$service/MapServer/tile/{z}/{y}/{x}")),
             )
-            val visible = if (id in STREET) !satellite else satellite
-            layers.put(
-                JSONObject().put("id", id).put("type", "raster").put("source", id)
-                    .put("layout", JSONObject().put("visibility", if (visible) "visible" else "none")),
-            )
+            layers.put(JSONObject().put("id", id).put("type", "raster").put("source", id))
         }
-        for (id in listOf(SRC_ROADS, SRC_AHEAD, SRC_STOP, SRC_ME)) {
-            sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(EMPTY)))
-        }
-        layers.put(line("roads", SRC_ROADS, "#4fc3f7", 4.0))
-        layers.put(line("ahead", SRC_AHEAD, "#ff6b5e", 9.0))
-        layers.put(circle("stop", SRC_STOP, "#ff3b30", 14.0))
-        layers.put(circle("me", SRC_ME, "#2f80ed", 10.0))
-        return JSONObject().put("version", 8).put("sources", sources).put("layers", layers).toString()
+        return JSONObject().put("version", 8).put("sources", sources).put("layers", layers)
     }
 
     private fun line(id: String, source: String, colour: String, width: Double) =
