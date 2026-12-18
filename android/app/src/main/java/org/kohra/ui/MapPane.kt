@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -130,8 +132,10 @@ fun MapPane(position: RoadAhead.Point?, ahead: RoadAhead.Ahead?, modifier: Modif
     Box(modifier) {
         AndroidView(factory = { view })
         Row(Modifier.align(Alignment.TopStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { satellite = !satellite }) { Text(if (satellite) "Street map" else "Satellite") }
-            Button(onClick = { follow = true; centred = false }) { Text("My position") }
+            val chip = ButtonDefaults.buttonColors(containerColor = Color(0xD90A131A), contentColor = Color(0xFFEAF1F5))
+            val pad = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+            Button(onClick = { satellite = !satellite }, colors = chip, contentPadding = pad) { Text(if (satellite) "Street map" else "Satellite", fontSize = 13.sp) }
+            Button(onClick = { follow = true; centred = false }, colors = chip, contentPadding = pad) { Text("My position", fontSize = 13.sp) }
         }
         if (ahead != null) {
             Text(

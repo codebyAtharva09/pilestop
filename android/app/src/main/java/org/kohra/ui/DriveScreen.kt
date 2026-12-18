@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -70,50 +72,65 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
 
     // status and buttons; the map sits beside them on a wide screen and above them on a phone
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (running) "● FOG DRIVE ON" else "Fog Drive off", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                if (replay) Text(" REPLAY ", Modifier.background(Color(0xFFF2B84B), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp), color = Color.Black, fontWeight = FontWeight.Bold)
+        val gpsTone = when { acc == null -> Tone.Neutral; acc!! > 30f -> Tone.Warn; else -> Tone.Good }
+        val gps = when { acc == null -> "Waiting"; acc!! > 30f -> "Weak, ${acc!!.toInt()} m: alerts paused"; else -> "Good, ${acc!!.toInt()} m" }
+        val online = running && connected
+        val fogTone = when { fogRisk == null -> Tone.Neutral; fogRisk!!.startsWith("Fog risk HIGH") -> Tone.Bad; else -> Tone.Good }
+        val fogText = fogRisk?.removePrefix("Fog risk")?.trim()?.trimStart(':')?.trim()?.replaceFirstChar { it.uppercase() } ?: "Waiting for forecast"
+
+        Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("KOHRA ALERT", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
+                if (replay) Pill("REPLAY", KohraColors.Warn, Color.Black)
+                if (running) Pill("FOG DRIVE ON", KohraColors.Good, Color(0xFF04281B)) else Pill("FOG DRIVE OFF", KohraColors.CardRaised, KohraColors.TextMuted)
             }
 
-            // GPS, connection, clock, fog: state only
-            val gps = when {
-                acc == null -> "GPS: waiting"
-                acc!! > 30f -> "GPS weak (${acc!!.toInt()} m): alerts paused"
-                else -> "GPS good (${acc!!.toInt()} m)"
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("${speed.toInt()}", fontSize = 76.sp, lineHeight = 80.sp, fontWeight = FontWeight.Bold)
+                Text(" km/h", Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(gps, style = MaterialTheme.typography.titleMedium)
-            Text(fogRisk ?: "Fog risk: waiting for forecast", style = MaterialTheme.typography.titleMedium)
-            Text(if (running && connected) "Connected" else "Not connected", style = MaterialTheme.typography.titleMedium)
-            Text(if (offset == null) "Clock: not synced (trials will not be measured)" else "Clock offset ${offset} ms", style = MaterialTheme.typography.bodyMedium)
-            Text("Speed ${speed.toInt()} km/h", style = MaterialTheme.typography.bodyMedium)
-            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-            if (running && UiRules.offlineBanner(connected, lastConnected, now)) {
-                Text("Offline: you will not get alerts", Modifier.fillMaxWidth().background(Color(0xFF5C1A1A), RoundedCornerShape(8.dp)).padding(12.dp), color = Color.White, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatusCard("GPS", gps, gpsTone, Modifier.weight(1f))
+                StatusCard("NETWORK", if (online) "Connected" else "Not connected", if (online) Tone.Good else if (running) Tone.Bad else Tone.Neutral, Modifier.weight(1f))
             }
+            StatusCard("FOG RISK", fogText, fogTone, Modifier.fillMaxWidth())
+
+            message?.let { Banner(it, KohraColors.DangerDeep) }
+            if (running && UiRules.offlineBanner(connected, lastConnected, now)) Banner("Offline: you will not get alerts", KohraColors.DangerDeep)
 
             Button(
                 onClick = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
-                modifier = Modifier.fillMaxWidth().height(72.dp),
-            ) { Text(if (running) "STOP" else "START FOG DRIVE", fontSize = 22.sp) }
+                colors = if (running) ButtonDefaults.buttonColors(containerColor = KohraColors.CardRaised, contentColor = KohraColors.Text) else ButtonDefaults.buttonColors(),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(68.dp),
+            ) { Text(if (running) "STOP" else "START FOG DRIVE", fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
 
             Button(
                 onClick = { send(FogDriveService.ACTION_SOS) },
                 enabled = running && UiRules.sosEnabled(speed),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth().height(72.dp),
-            ) { Text("SOS (only when stopped)", fontSize = 20.sp) }
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = KohraColors.Bad, contentColor = Color(0xFF2B0602),
+                    disabledContainerColor = KohraColors.Card, disabledContentColor = Color(0xFF5E7080),
+                ),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(60.dp),
+            ) { Text("SOS (only when stopped)", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 
             if (running) {
-                OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/A_stop") }, modifier = Modifier.fillMaxWidth()) {
+                Text("TESTING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
+                OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/A_stop") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Text("Replay stop trace (testing)")
                 }
-                OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/B_approach") }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Text("Replay as approaching vehicle (second device)")
                 }
             }
-            Text("Advisory only. Not a substitute for safe driving.", style = MaterialTheme.typography.bodySmall)
+            Text(
+                if (offset == null) "Clock not synced: trials will not be measured" else "Clock offset $offset ms",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("Advisory only. Not a substitute for safe driving.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -136,16 +153,23 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
         shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
             val confirmed = s.alert.level == "CONFIRMED"
             Column(
-                Modifier.fillMaxSize().background(if (confirmed) Color(0xFFB3261E) else Color(0xFF8A6A12)).padding(28.dp),
+                Modifier.fillMaxSize().background(if (confirmed) KohraColors.Danger else KohraColors.CautionDeep).padding(28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("⚠ CAREFUL", fontSize = 44.sp, lineHeight = 52.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(
-                    if (confirmed) "Vehicles stopped about ${s.alert.distanceBucketM} m ahead" else "Traffic ahead may be slow",
-                    fontSize = 34.sp, lineHeight = 44.sp, color = Color.White, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-                if (confirmed) Text("Reduce speed", fontSize = 40.sp, lineHeight = 48.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Box(Modifier.size(112.dp).background(Color.White.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text("!", fontSize = 72.sp, lineHeight = 76.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                Text("CAREFUL", Modifier.padding(top = 20.dp), fontSize = 30.sp, lineHeight = 36.sp, color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, textAlign = TextAlign.Center)
+                if (confirmed) {
+                    Text("${s.alert.distanceBucketM} m", Modifier.padding(top = 8.dp), fontSize = 96.sp, lineHeight = 104.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Text("Vehicles stopped about ${s.alert.distanceBucketM} m ahead", fontSize = 24.sp, lineHeight = 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
+                    Text(
+                        "Reduce speed", Modifier.padding(top = 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
+                        fontSize = 28.sp, lineHeight = 34.sp, color = KohraColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    )
+                } else {
+                    Text("Traffic ahead may be slow", Modifier.padding(top = 16.dp), fontSize = 32.sp, lineHeight = 40.sp, color = Color.White, textAlign = TextAlign.Center)
+                }
             }
         }
     }
