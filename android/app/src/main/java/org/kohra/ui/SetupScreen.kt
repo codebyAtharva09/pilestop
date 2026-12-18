@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +62,8 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
                 "Mount the phone; nothing needs a touch while you drive.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // the whole row toggles, so tapping the words works as well as tapping the box
+        Row(Modifier.clickable { agreed = !agreed }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = agreed, onCheckedChange = { agreed = it })
             Text("I agree, and I am 18 or over")
         }
