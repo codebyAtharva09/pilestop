@@ -14,6 +14,18 @@ const MAX_POSITION_AGE_MS = 10_000;
 /** The Verified Permissions timeout: 800 ms by default; AVP_TIMEOUT_MS can raise it if the measured p95 needs it. Still fails closed. */
 export const avpTimeoutMs = () => Number(process.env.AVP_TIMEOUT_MS) || DEFAULTS.avpTimeoutMs;
 
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+/** Positions go straight from the IoT rule into the table, so what is read back is checked before use. */
+export function isWellFormedPosition(p: unknown): p is Position {
+  const x = p as Partial<Position> | null;
+  if (!x || typeof x !== 'object' || typeof x.deviceId !== 'string') return false;
+  if (!num(x.lat) || !num(x.lon) || !num(x.accM) || !num(x.speedKmh) || !num(x.ts)) return false;
+  if (x.headingDeg !== null && x.headingDeg !== undefined && !num(x.headingDeg)) return false;
+  if (!Array.isArray(x.recent) || x.recent.length > 20) return false;
+  return x.recent.every((f) => f && num(f.ts) && num(f.lat) && num(f.lon));
+}
+
 export type TargetsResult = { status: 'OPEN' | 'CLOSED'; sent: number; denied: number };
 
 async function close(deps: Deps, inc: Incident, now: number): Promise<TargetsResult> {
@@ -57,6 +69,9 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
   const candidates: Candidate[] = [];
 
   for (const p of fresh) {
+    // 3b. a stored position that is not what a phone sends is skipped and logged: one bad record must not stop the others being warned
+    if (!isWellFormedPosition(p)) { log(String((p as { deviceId?: unknown }).deviceId ?? 'unknown'), 'DENY', ['MALFORMED'], {}); continue; }
+
     // 4. cheap projection of the last fix (no AWS call)
     const quick = project(corridor, { lat: p.lat, lon: p.lon, headingDeg: p.headingDeg, recent: p.recent });
     if (quick.status === 'OUTSIDE') { log(p.deviceId, 'DENY', ['F-OUTSIDE-CORRIDOR'], { status: 'OUTSIDE' }); continue; }

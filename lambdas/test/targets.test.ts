@@ -33,6 +33,23 @@ describe('decision log', () => {
   });
 });
 
+describe('a malformed stored position', () => {
+  test('is skipped and logged; it neither crashes targeting nor stops the good phones being warned', async () => {
+    const ctx = await setup('CONFIRMED');
+    const now = ctx.deps.now();
+    ctx.repo.putPosition(phone('good-phone', CH, 1000, now));
+    const poison = { ...phone('poison-1', CH, 900, now) } as Record<string, unknown>;
+    ctx.repo.putPosition({ ...poison, deviceId: 'poison-1', recent: 'not a list' } as never);
+    ctx.repo.putPosition({ ...poison, deviceId: 'poison-2', lat: 'x' } as never);
+    ctx.repo.putPosition({ ...poison, deviceId: 'poison-3', speedKmh: undefined, headingDeg: 'north' } as never);
+    const r = await runTargets(ctx.deps, ctx.id);
+    expect(r.sent).toBe(1);                                                    // the good phone was still warned
+    const bad = ctx.repo.decisions.filter((d) => d.tsDevice.includes('poison'));
+    expect(bad.map((d) => d.tsDevice.split('#')[1]).sort()).toEqual(['poison-1', 'poison-3']);   // poison-2 (text latitude) never gets past the distance filter
+    expect(bad.every((d) => d.decision === 'DENY' && d.determiningPolicies.includes('MALFORMED'))).toBe(true);
+  });
+});
+
 describe('closing', () => {
   test('POSSIBLE at 121 s is CLOSED', async () => {
     const { deps, repo, id } = await setup();
