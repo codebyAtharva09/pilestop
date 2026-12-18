@@ -49,14 +49,13 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
         Text("Kohra Alert", style = MaterialTheme.typography.headlineLarge)
         Text("Kohra Alert warns drivers behind a vehicle that has stopped suddenly in fog.", style = MaterialTheme.typography.bodyLarge)
 
+        Text("Setup takes about a minute: 1. agree, 2. allow location, 3. battery step, then Done. Do it while parked.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+
         Text("What we collect and why", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "While Fog Drive is on we send your phone's location, speed and a random device ID, about once a second. " +
-                "We use them only to warn drivers behind a stopped vehicle. Nothing is collected when Fog Drive is off. " +
-                "Positions expire after 5 minutes, incident and decision logs after 7 days. " +
-                "AWS then erases them automatically, which can take a few days. " +
-                "We store no names or phone numbers. Use the app only if you are 18 or over.",
-        )
+        Text("While Fog Drive is on we send your phone's location, speed and a random device ID, about once a second. Nothing is collected when it is off.", style = MaterialTheme.typography.bodyMedium)
+        Text("We use them only to warn drivers behind a stopped vehicle.", style = MaterialTheme.typography.bodyMedium)
+        Text("Positions expire after 5 minutes; incident and decision logs after 7 days. AWS then erases them automatically, which can take a few days.", style = MaterialTheme.typography.bodyMedium)
+        Text("We store no names or phone numbers. Use the app only if you are 18 or over.", style = MaterialTheme.typography.bodyMedium)
         Text(
             "Advisory only. Kohra Alert does not replace safe driving and can miss stops. " +
                 "Mount the phone; nothing needs a touch while you drive.",
@@ -73,6 +72,7 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
             permissions.launch(wanted.toTypedArray())
         }, enabled = agreed) { Text(if (locationGranted) "Location allowed" else "Allow location and notifications") }
+        if (!agreed) Text("Tick the box above first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         val brand = Build.MANUFACTURER
         Text("Battery setup ($brand)", style = MaterialTheme.typography.titleMedium)
@@ -89,6 +89,7 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             }
         }
 
+        if (!(agreed && locationGranted)) Text("Done turns on once you have agreed and allowed location.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
             onClick = { prefs.vehicleType = vehicle; prefs.setupDone = true; onDone() },
             enabled = agreed && locationGranted,
