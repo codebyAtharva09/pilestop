@@ -10,6 +10,14 @@ the phones use, then reads DynamoDB to see what the real backend decided:
   2. vehicle A stops (DROP_4S): incident POSSIBLE; B is 86 s away, too far for a POSSIBLE chime
   3. vehicle S1 stops 100 m behind A: incident CONFIRMED; B must get confirmed_2000, C must be refused
 
+With a real tablet or phone as the approaching vehicle:
+
+    python scripts/cloud_smoke.py --drive-device
+
+press "Replay as approaching vehicle" on the device, then start this within a few seconds. It publishes only the two
+stopped vehicles, at the moments the traces expect, and then reports which alerts the backend wrote. The device
+should show the warning and speak it about 80 s after the button press.
+
 Everything it publishes is labelled replay=true with ids starting "smoke-". It prints the decision log and the cloud
 time from publishing the confirming stop to the alert being written (laptop clock; not the phone-to-phone latency,
 which only the two-phone run measures).
@@ -69,12 +77,42 @@ def stop(device: str, rows: list[dict], now_ms: int) -> dict:
             "accM": r["accM"], "fixAgeMs": 500, "trace": tr, "rule": "DROP_4S", "replay": True}
 
 
+def first_stop_s(rows: list[dict]) -> float:
+    return next(r["t"] for r in rows if r["speedKmh"] < 5) / 1000
+
+
+def drive_device(pub, ddb, t_alerts: str, delay_s: float) -> int:
+    """The device replays B_approach (starting 5 s after its button press); publish A and S1 to match."""
+    a_rows, s1_rows = trace("A_stop"), trace("S1_second_stop")
+    run = uuid.uuid4().hex[:6]
+    start = time.time() + delay_s
+    began = int(time.time() * 1000)
+    for name, rows, label in (("A", a_rows, "vehicle A stops (incident POSSIBLE)"), ("S1", s1_rows, "vehicle S1 stops (CONFIRMED)")):
+        wait = start + first_stop_s(rows) - time.time()
+        print(f"  in {wait:4.0f} s: {label}", flush=True)
+        time.sleep(max(0, wait))
+        pub(f"$aws/rules/kohra_stop/v1/smoke-{run}-{name}", stop(f"smoke-{run}-{name}", rows, int(time.time() * 1000)))
+        print(f"  sent: {label}", flush=True)
+    for _ in range(30):
+        time.sleep(1)
+        items = ddb.Table(t_alerts).scan().get("Items", [])
+        new = [i for i in items if int(i["t3"]) >= began and not i["deviceId"].startswith("smoke-")]
+        if new:
+            for i in new:
+                print(f"OK   alert written for device ...{i['deviceId'][-6:]}: level {i['level']}")
+            return 0
+    print("FAIL no alert for a real device within 30 s of the confirming stop")
+    return 1
+
+
 def main() -> int:
     import boto3
     from boto3.dynamodb.conditions import Attr
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stack", default="KohraAlert")
     ap.add_argument("--region", default="ap-south-1")
+    ap.add_argument("--drive-device", action="store_true", help="a real device is the approaching vehicle")
+    ap.add_argument("--delay", type=float, default=5.0, help="seconds until the device's replay starts")
     args = ap.parse_args()
 
     cf = boto3.client("cloudformation", region_name=args.region)
@@ -92,6 +130,9 @@ def main() -> int:
 
     def pub(topic, payload):
         iot.publish(topic=topic, qos=1, payload=json.dumps(payload).encode())
+
+    if args.drive_device:
+        return drive_device(pub, ddb, t_alerts, args.delay)
 
     def phones():
         now = int(time.time() * 1000)
