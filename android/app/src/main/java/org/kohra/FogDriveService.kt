@@ -174,7 +174,7 @@ class FogDriveService : Service() {
         player.play(handler.clipFor(a), handler.hasVoice(a)) {
             val device = identity?.identityId ?: return@play
             val t4 = networkNow()                                    // already phone clock + offset
-            mqtt?.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId), 1)
+            mqtt?.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live")   // the Trials table needs a key, 1)
         }
     }
 
