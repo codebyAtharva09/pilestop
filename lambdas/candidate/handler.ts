@@ -4,6 +4,7 @@ import { isExcluded, loadCorridor, project, projectAny } from '../shared/corrido
 import { F_UNAVAILABLE } from '../shared/decisions';
 import type { Deps } from '../shared/ports';
 import { realDeps } from '../shared/aws';
+import { decisionEvent, incidentEvent } from '../shared/dash';
 import { haversineM } from '../shared/geo';
 import type { Decision, Dir, Incident, StopEvent } from '../shared/types';
 import { runTargets } from '../targets/handler';
@@ -35,6 +36,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
       expiresAt: Math.floor(t1 / 1000) + INCIDENT_TTL_S,
     };
     await deps.repo.putDecision(d);
+    await deps.dash?.(decisionEvent(d, ev.replay)).catch(() => undefined);
     return { status: 'refused', reason };
   };
 
@@ -77,7 +79,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
       if (await deps.repo.createIncident(inc)) {
         inc.executionArn = await deps.workflow.start(inc.incidentId);
         if (inc.executionArn) await deps.repo.updateIncident({ ...inc, version: inc.version + 1 });
-        await deps.events.put('IncidentStateChanged', { incidentId: inc.incidentId, level: inc.level, status: inc.status, corridorDir, chainageM, replay: inc.replay });
+        await deps.events.put('IncidentStateChanged', incidentEvent(inc));
         await (deps.runTargets ?? ((id) => runTargets(deps, id)))(inc.incidentId);
         return { status: 'incident', incidentId: inc.incidentId, level: inc.level, created: true };
       }
@@ -96,7 +98,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
       t1: confirms ? t1 : join.t1, t2: confirms ? deps.now() : join.t2,
     };
     if (await deps.repo.updateIncident(next)) {
-      if (confirms) await deps.events.put('IncidentStateChanged', { incidentId: next.incidentId, level: next.level, status: next.status, corridorDir, chainageM: next.chainageM, replay: next.replay });
+      if (confirms) await deps.events.put('IncidentStateChanged', incidentEvent(next));
       await (deps.runTargets ?? ((id) => runTargets(deps, id)))(next.incidentId);
       return { status: 'incident', incidentId: next.incidentId, level: next.level, created: false };
     }

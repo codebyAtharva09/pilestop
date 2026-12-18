@@ -117,5 +117,7 @@ export function realDeps(): Deps {
     now: () => Date.now(),
     newId: () => randomUUID(),
   };
+  const iot = cached.iot;
+  cached.dash = (d) => iot.publish('kohra/dash/decisions', d, { qos: 0 });
   return cached;
 }
