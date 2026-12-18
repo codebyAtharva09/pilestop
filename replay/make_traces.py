@@ -6,8 +6,8 @@ headingDeg is empty below 5 km/h, like real GPS). Positions walk a corridor line
 profile plus 3 m of seeded Gaussian noise, so the output is identical on every run.
 
   A_stop            75 km/h for 25 s, then 75 -> 8 km/h in 3 s (6.2 m/s^2), then standing still
-  B_approach        starts 1.8 km behind A's stop, same direction, 75 km/h
-  B_far_possible    starts 700 m behind A's stop (test I2: a single stop gives the chime only)
+  B_approach        75 km/h, same direction; 1.8 km behind A's stop at the moment S1's stop confirms the incident
+  B_far_possible    75 km/h; 700 m behind A's stop at the moment A stops (test I2: a single stop gives the chime only)
   S1_second_stop    a synthetic vehicle that hard-stops 100 m behind A, 45 s after A stopped (test I1)
   N1_toll_stop      a hard stop inside the toll-plaza exclusion (negative: no incident)
   N2_opposite       approaches on the OTHER carriageway (negative: wrong carriageway)
@@ -99,12 +99,17 @@ def build(cid, negatives):
     a_start = stop_ch - a_travel
     a = stop_profile(cruise)
     write(cid, "A_stop", drive(n_line, a_start, a, 5.0, seed=1))
-    write(cid, "B_approach", drive(n_line, stop_ch - 1800, [75.0] * 100, 6.0, seed=2))
+    # Timing matters: the distance is measured at the moment the alert becomes due.
+    #   B_approach: 1.8 km behind A's stop when the incident is CONFIRMED (S1 stops), so B should get confirmed_2000
+    #   B_far_possible: 700 m behind A's stop when A stops, so a single stop gives B the chime only
+    a_stop_t = cruise + 3                     # first fix under 5 km/h
+    s1_stop_t = cruise + 4 + 45
+    s1_fix_t = s1_stop_t + 3                  # S1's first fix under 5 km/h
+    write(cid, "B_approach", drive(n_line, stop_ch - 1800 - s1_fix_t * 75.0 * KMH, [75.0] * 100, 6.0, seed=2))
     if not negatives:
         return
-    write(cid, "B_far_possible", drive(n_line, stop_ch - 700, [75.0] * 60, 6.0, seed=3))
-    # S1: arrives at 75 km/h and hard-stops 100 m behind A's stop, 45 s after A stopped (t = 25 + 4 + 45)
-    s1_stop_t = cruise + 4 + 45
+    write(cid, "B_far_possible", drive(n_line, stop_ch - 700 - a_stop_t * 75.0 * KMH, [75.0] * 60, 6.0, seed=3))
+    # S1: arrives at 75 km/h and hard-stops 100 m behind A's stop, 45 s after A stopped
     s1_travel = s1_stop_t * 75.0 * KMH
     write(cid, "S1_second_stop", drive(n_line, stop_ch - 100 - s1_travel, [75.0] * s1_stop_t + [50.0, 25.0, 8.0, 2.0] + [0.0] * 30, 6.0, seed=4))
     # N1: hard stop inside the toll plaza exclusion

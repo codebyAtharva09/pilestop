@@ -63,9 +63,15 @@ def test_A_stop_holds_75_for_20_s_then_falls_to_8_within_3_s_and_stays_under_5()
     assert all(r["speedKmh"] < 5 for r in a[last_fast + 4:])
 
 
-def test_B_approach_starts_1_8_km_behind_A_on_the_same_line_at_75():
-    a, b = trace("A_stop"), trace("B_approach")
-    gap = haversine((b[0]["lat"], b[0]["lon"]), (stop_point(a)["lat"], stop_point(a)["lon"]))
+def at_time(rows, t_ms):
+    return next(r for r in rows if r["tOffsetMs"] == t_ms)
+
+
+def test_B_approach_is_1_8_km_behind_A_when_S1_stops_and_confirms_the_incident():
+    a, b, s1 = trace("A_stop"), trace("B_approach"), trace("S1_second_stop")
+    confirm_t = stop_point(s1)["tOffsetMs"]
+    pos = at_time(b, confirm_t)
+    gap = haversine((pos["lat"], pos["lon"]), (stop_point(a)["lat"], stop_point(a)["lon"]))
     assert 1_700 <= gap <= 1_900
     assert b[0]["speedKmh"] == 75.0
     assert dist_to(b[0], line("N")) < 6
@@ -103,9 +109,10 @@ def test_N4_has_45_m_accuracy_in_the_stop_window_and_is_otherwise_A():
     assert [r["speedKmh"] for r in n4] == [r["speedKmh"] for r in a]
 
 
-def test_B_far_possible_is_700_m_behind():
+def test_B_far_possible_is_700_m_behind_when_A_stops():
     a, b = trace("A_stop"), trace("B_far_possible")
-    gap = haversine((b[0]["lat"], b[0]["lon"]), (stop_point(a)["lat"], stop_point(a)["lon"]))
+    pos = at_time(b, stop_point(a)["tOffsetMs"])
+    gap = haversine((pos["lat"], pos["lon"]), (stop_point(a)["lat"], stop_point(a)["lon"]))
     assert 600 <= gap <= 800
 
 
