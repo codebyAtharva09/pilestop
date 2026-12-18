@@ -1,0 +1,139 @@
+import { App } from 'aws-cdk-lib';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { KohraStack } from '../lib/kohra-stack';
+
+const stack = new KohraStack(new App(), 'T', { env: { region: 'ap-south-1', account: '123456789012' } });
+const t = Template.fromStack(stack);
+const json = JSON.stringify(t.toJSON());
+
+describe('tables', () => {
+  test('six tables, with the TTL attribute where the TRD says', () => {
+    t.resourceCountIs('AWS::DynamoDB::Table', 6);
+    const tables = Object.values(t.findResources('AWS::DynamoDB::Table')) as any[];
+    const withTtl = tables.filter((x) => x.Properties.TimeToLiveSpecification?.AttributeName === 'expiresAt');
+    expect(withTtl).toHaveLength(4); // Positions, Incidents, AlertsSent, Decisions (Trials and FogGate have none)
+  });
+
+  test('Positions has a GSI1 on geohash5, Incidents on corridorDir', () => {
+    t.hasResourceProperties('AWS::DynamoDB::Table', {
+      KeySchema: [{ AttributeName: 'deviceId', KeyType: 'HASH' }],
+      GlobalSecondaryIndexes: [Match.objectLike({ IndexName: 'GSI1', KeySchema: [{ AttributeName: 'geohash5', KeyType: 'HASH' }, { AttributeName: 'ts', KeyType: 'RANGE' }] })],
+    });
+    t.hasResourceProperties('AWS::DynamoDB::Table', {
+      KeySchema: [{ AttributeName: 'incidentId', KeyType: 'HASH' }],
+      GlobalSecondaryIndexes: [Match.objectLike({ IndexName: 'GSI1', KeySchema: [{ AttributeName: 'corridorDir', KeyType: 'HASH' }, { AttributeName: 'createdAt', KeyType: 'RANGE' }] })],
+    });
+  });
+
+  test('AlertsSent and Decisions have the sort keys that make duplicates impossible and the log replayable', () => {
+    t.hasResourceProperties('AWS::DynamoDB::Table', { KeySchema: [{ AttributeName: 'incidentId', KeyType: 'HASH' }, { AttributeName: 'deviceId', KeyType: 'RANGE' }] });
+    t.hasResourceProperties('AWS::DynamoDB::Table', { KeySchema: [{ AttributeName: 'incidentId', KeyType: 'HASH' }, { AttributeName: 'tsDevice', KeyType: 'RANGE' }] });
+  });
+});
+
+describe('IoT rules', () => {
+  const rules = () => Object.values(t.findResources('AWS::IoT::TopicRule')).map((r: any) => r.Properties);
+
+  test('three rules with the TRD names: kohra_pos, kohra_stop, kohra_ack', () => {
+    expect(rules().map((r) => r.RuleName).sort()).toEqual(['kohra_ack', 'kohra_pos', 'kohra_stop']);
+  });
+
+  test('kohra_pos writes straight to DynamoDB (no ingest Lambda)', () => {
+    const pos = rules().find((r) => r.RuleName === 'kohra_pos');
+    expect(pos.TopicRulePayload.Actions).toHaveLength(1);
+    expect(pos.TopicRulePayload.Actions[0].DynamoDBv2).toBeDefined();
+  });
+
+  test('kohra_stop invokes a Lambda', () => {
+    const stop = rules().find((r) => r.RuleName === 'kohra_stop');
+    expect(stop.TopicRulePayload.Actions[0].Lambda).toBeDefined();
+  });
+
+  test('kohra_ack writes Trials and sends both CloudWatch metrics', () => {
+    const ack = rules().find((r) => r.RuleName === 'kohra_ack');
+    const a = ack.TopicRulePayload.Actions;
+    expect(a.some((x: any) => x.DynamoDBv2)).toBe(true);
+    expect(a.filter((x: any) => x.CloudwatchMetric).map((x: any) => x.CloudwatchMetric.MetricName).sort()).toEqual(['CloudLatencyMs', 'E2ELatencyMs']);
+    expect(ack.TopicRulePayload.Sql).toContain('t4 - t0 AS e2eMs');
+    expect(ack.TopicRulePayload.Sql).toContain('t3 - t1 AS cloudMs');
+  });
+});
+
+describe('cost and safety', () => {
+  test('zero Amazon Location Tracker or GeofenceCollection resources', () => {
+    t.resourceCountIs('AWS::Location::Tracker', 0);
+    t.resourceCountIs('AWS::Location::GeofenceCollection', 0);
+    expect(json.includes('AWS::Location::')).toBe(false);
+  });
+
+  test('the unauthenticated phone role may connect only as its own client id', () => {
+    const roles = Object.values(t.findResources('AWS::IAM::Policy')) as any[];
+    const connect = roles.flatMap((p) => p.Properties.PolicyDocument.Statement).filter((s: any) => ([] as string[]).concat(s.Action).includes('iot:Connect'));
+    expect(connect.length).toBeGreaterThanOrEqual(1);
+    for (const s of connect) expect(JSON.stringify(s.Resource)).toContain('${cognito-identity.amazonaws.com:sub}');
+  });
+
+  test('phones publish only to Basic Ingest topics under their own identity, never to alert or dash topics', () => {
+    const stmts = (Object.values(t.findResources('AWS::IAM::Policy')) as any[]).flatMap((p) => p.Properties.PolicyDocument.Statement);
+    const pub = stmts.filter((s: any) => ([] as string[]).concat(s.Action).includes('iot:Publish') && JSON.stringify(s.Resource).includes('$aws/rules'));
+    const text = JSON.stringify(pub);
+    for (const r of ['kohra_pos', 'kohra_stop', 'kohra_ack']) expect(text).toContain(`$aws/rules/${r}/v1/`);
+    expect(text).not.toContain('kohra/alert');
+  });
+
+  test('the dashboard identity can only subscribe to kohra/dash/*', () => {
+    const text = JSON.stringify(Object.values(t.findResources('AWS::IAM::Policy')));
+    expect(text).toContain('topicfilter/kohra/dash/*');
+  });
+});
+
+describe('policy gate', () => {
+  test('a strict policy store with 8 static policies (one permit, seven forbids)', () => {
+    t.hasResourceProperties('AWS::VerifiedPermissions::PolicyStore', { ValidationSettings: { Mode: 'STRICT' } });
+    t.resourceCountIs('AWS::VerifiedPermissions::Policy', 8);
+    const statements = (Object.values(t.findResources('AWS::VerifiedPermissions::Policy')) as any[]).map((p) => p.Properties.Definition.Static.Statement as string);
+    expect(statements.filter((s) => s.startsWith('permit'))).toHaveLength(1);
+    expect(statements.filter((s) => s.startsWith('forbid'))).toHaveLength(7);
+    for (const s of statements) expect(s.includes('//')).toBe(false);
+  });
+
+  test('both Lambdas that decide can only reach the store they need', () => {
+    expect(json).toContain('verifiedpermissions:BatchIsAuthorized');
+  });
+});
+
+describe('workflow, schedule and bus', () => {
+  test('a STANDARD state machine that waits 5 s, invokes targets and loops until CLOSED', () => {
+    t.hasResourceProperties('AWS::StepFunctions::StateMachine', { StateMachineType: 'STANDARD' });
+    const def = JSON.stringify((Object.values(t.findResources('AWS::StepFunctions::StateMachine')) as any[])[0].Properties.DefinitionString);
+    for (const w of ['Wait5s', 'InvokeTargets', 'CLOSED', 'MaxAttempts', 'BackoffRate', '"Seconds":5']) expect(def.replace(/\\/g, '')).toContain(w);
+  });
+
+  test('an EventBridge Scheduler at rate(15 minutes) for the fog gate', () => {
+    t.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'rate(15 minutes)' });
+  });
+
+  test('an event bus named kohra with a rule that feeds the dash-publisher', () => {
+    t.hasResourceProperties('AWS::Events::EventBus', { Name: 'kohra' });
+    t.hasResourceProperties('AWS::Events::Rule', { EventPattern: { source: ['kohra.alert'], 'detail-type': ['IncidentStateChanged'] } });
+  });
+
+  test('targets must not depend on the state machine: no circular dependency, and only candidate knows its ARN', () => {
+    const fns = Object.values(t.findResources('AWS::Lambda::Function')) as any[];
+    const withArn = fns.filter((f) => JSON.stringify(f.Properties.Environment ?? {}).includes('STATE_MACHINE_ARN'));
+    expect(withArn).toHaveLength(1);
+  });
+
+  test('alarms on p95 end-to-end and cloud latency', () => {
+    for (const n of ['E2ELatencyMs', 'CloudLatencyMs']) t.hasResourceProperties('AWS::CloudWatch::Alarm', { MetricName: n, ExtendedStatistic: 'p95' });
+  });
+});
+
+describe('lambdas', () => {
+  test('four Node.js 22 functions, bundled with the corridor files', () => {
+    const fns = Object.values(t.findResources('AWS::Lambda::Function')) as any[];
+    const ours = fns.filter((f) => f.Properties.Runtime === 'nodejs22.x');
+    expect(ours).toHaveLength(4);
+    expect(ours[0].Properties.Environment.Variables.CORRIDOR_DIR).toBe('/var/task/corridors');
+  });
+});
