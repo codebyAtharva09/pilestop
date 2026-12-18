@@ -58,7 +58,8 @@ export class KohraStack extends Stack {
         resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/alert/*`, `arn:aws:iot:${this.region}:${this.account}:topic/kohra/dash/*`],
       }));
     }
-    fns.fogGate.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/fog/*`] }));
+    // the fog message is retained (a phone that connects later still gets it), which needs its own permission
+    fns.fogGate.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish', 'iot:RetainPublish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/fog/*`] }));
     fns.dashPublisher.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/dash/*`] }));
 
     new CfnOutput(this, 'Region', { value: this.region });
