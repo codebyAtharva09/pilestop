@@ -10,6 +10,16 @@ import { Data } from './data';
 const SUB = '${cognito-identity.amazonaws.com:sub}';
 const arn = (kind: string, name: string) => `arn:aws:iot:${Aws.REGION}:${Aws.ACCOUNT_ID}:${kind}/${name}`;
 
+import * as fs from 'fs';
+import * as path from 'path';
+
+/** How long a position is kept (shared/config/defaults.json), set by the rule so a phone cannot keep data longer. */
+const POSITION_TTL_S: number = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'shared', 'config', 'defaults.json'), 'utf-8')).positionTtlS;
+const IN_THE_EARTH = 'lat >= -90 AND lat <= 90 AND lon >= -180 AND lon <= 180';
+/** Impossible values and old or future timestamps (more than 5 minutes off) never reach a table or a function. */
+const PLAUSIBLE_POSITION = `${IN_THE_EARTH} AND speedKmh >= 0 AND speedKmh <= 400 AND accM >= 0 AND abs(ts - timestamp()) <= 300000`;
+const PLAUSIBLE_STOP = `${IN_THE_EARTH} AND (type = 'STOP' OR type = 'SOS') AND abs(t0 - timestamp()) <= 300000`;
+
 /**
  * IoT Core, Cognito and the three rules (TRD 4.1, 8).
  *
@@ -59,14 +69,16 @@ export class Iot extends Construct {
     new iot.CfnTopicRule(this, 'PosRule', {
       ruleName: 'kohra_pos',
       topicRulePayload: {
-        sql: "SELECT *, topic(2) AS deviceId FROM 'v1/+'", awsIotSqlVersion: '2016-03-23', ruleDisabled: false,
+        // the server, not the phone, decides when a position expires, and impossible or stale ones are dropped
+        sql: `SELECT *, topic(2) AS deviceId, floor(timestamp() / 1000) + ${POSITION_TTL_S} AS expiresAt FROM 'v1/+' WHERE ${PLAUSIBLE_POSITION}`,
+        awsIotSqlVersion: '2016-03-23', ruleDisabled: false,
         actions: [{ dynamoDBv2: { roleArn: writeRole.roleArn, putItem: { tableName: data.positions.tableName } } }],
       },
     });
     const stop = new iot.CfnTopicRule(this, 'StopRule', {
       ruleName: 'kohra_stop',
       topicRulePayload: {
-        sql: "SELECT *, topic(2) AS deviceId FROM 'v1/+'", awsIotSqlVersion: '2016-03-23', ruleDisabled: false,
+        sql: `SELECT *, topic(2) AS deviceId FROM 'v1/+' WHERE ${PLAUSIBLE_STOP}`, awsIotSqlVersion: '2016-03-23', ruleDisabled: false,
         actions: [{ lambda: { functionArn: candidate.functionArn } }],
       },
     });
@@ -78,7 +90,7 @@ export class Iot extends Construct {
       ruleName: 'kohra_ack',
       topicRulePayload: {
         // e2eMs = t4 - t0 and cloudMs = t3 - t1: every timestamp is already phone clock + ClockSync offset
-        sql: "SELECT *, topic(2) AS deviceId, t4 - t0 AS e2eMs, t3 - t1 AS cloudMs FROM 'v1/+'", awsIotSqlVersion: '2016-03-23', ruleDisabled: false,
+        sql: "SELECT *, topic(2) AS deviceId, t4 - t0 AS e2eMs, t3 - t1 AS cloudMs FROM 'v1/+' WHERE t4 >= t0 AND t4 - t0 < 3600000", awsIotSqlVersion: '2016-03-23', ruleDisabled: false,
         actions: [
           { dynamoDBv2: { roleArn: writeRole.roleArn, putItem: { tableName: data.trials.tableName } } },
           metric('E2ELatencyMs', '${e2eMs}'),

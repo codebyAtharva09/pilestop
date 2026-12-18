@@ -203,3 +203,15 @@ class TestCloudLatency:
             line = cloud_latency.load_line("dme-nuh", direction)
             assert cloud_latency.spots("dme-nuh", direction), direction
             assert all(1800 <= x <= (len(line) - 1) * 10 for x in cloud_latency.spots("dme-nuh", direction))
+
+
+class TestAbuseCheck:
+    def test_every_bad_case_is_really_bad_and_the_ttl_case_asks_for_the_far_future(self):
+        import abuse_check
+        plan = abuse_check.cases("t")
+        by = {label: (msg, stored) for label, msg, stored in plan}
+        assert by["latitude 999"][0]["lat"] == 999 and by["latitude 999"][1] is False
+        assert by["9,000 km/h"][0]["speedKmh"] == 9000 and by["9,000 km/h"][1] is False
+        assert by["5 minutes old"][0]["ts"] < by["latitude 999"][0]["ts"] - 5 * 60_000 and by["5 minutes old"][1] is False
+        assert by["asks to be kept until 2286"][0]["expiresAt"] == 9_999_999_999 and by["asks to be kept until 2286"][1] is True
+        assert all(m["deviceId"].startswith("abuse-") for _, m, _ in plan)
