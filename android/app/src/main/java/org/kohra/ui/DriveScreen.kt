@@ -97,6 +97,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("KOHRA ALERT", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
                 if (replay) Pill("REPLAY", KohraColors.Warn, Color.Black)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // the language of the spoken warning; English is the default
                 Pill(if (voice == "hi") "VOICE: हिन्दी" else "VOICE: ENGLISH", KohraColors.CardRaised, KohraColors.Text,
                     Modifier.clickable { voice = if (voice == "hi") "en" else "hi"; prefs.voice = voice })
