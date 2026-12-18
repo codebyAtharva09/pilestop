@@ -138,7 +138,7 @@ they are charged per position update (the cost trap at 1 Hz); a CDK test enforce
 | `policies/` | Cedar: one permit, seven forbids, schema. Tested with the real Cedar engine. |
 | `infra/` | AWS CDK (TypeScript), one stack. Jest assertions on the template. |
 | `shared/` | JSON Schemas, fixtures and `config/defaults.json` (every threshold) used by all components. |
-| `data/` | Corridors (`dme-nuh`, `yew-mathura`) with exclusions, and replay traces. **Synthetic**, see below. |
+| `data/` | Corridors (`dme-nuh`, `yew-mathura`): the real carriageways from OpenStreetMap, plus a synthetic service road and placeholder toll/fuel/rest points. Replay traces are synthetic. |
 | `replay/` | Corridor and trace builders, and `replay.py`, the trial runner for the two phones. |
 | `scripts/` | Polly clips, latency report, fog backtest, config writer, cloud test and timing. |
 
@@ -166,9 +166,8 @@ What is really running in the AWS account, read from the account itself, is in [
 - **Cedar runs with the open-source Cedar engine inside the Lambdas** (`policyEngine=local`), the same 8 policy files,
   because a new Free-plan AWS account has no Amazon Verified Permissions subscription. With a subscription, deploy
   without that flag and it uses Verified Permissions.
-- **SnapToRoads is switched OFF in the demo** (`snapMode=off`): the corridor geometry is synthetic, so snapping to the
-  real road network would put the stop on a different road. Our own corridor projection (12 m, 30 degrees) and
-  the refusal gate still run.
+- **SnapToRoads is switched OFF in the demo** (`snapMode=off`): our own corridor projection (12 m, 30 degrees) and the refusal
+  gate do the road matching instead, on the real OpenStreetMap carriageways. They still run, and refuse when unsure.
 - **The Android app** builds (debug APK) and runs on a tablet, with a world map (MapLibre, free satellite or street
   tiles) showing the vehicle and, after a warning, where the stopped vehicles are about to be. In a replayed drive the tablet, acting as the vehicle
   behind, got the full-screen warning ("2000 m ahead") from the deployed stack; the two stopped vehicles were
@@ -221,7 +220,7 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 |---|---|
 | The AWS stack is deployed in ap-south-1 and was driven end to end. | SnapToRoads is off and Cedar runs in the Lambdas, not in Verified Permissions (reasons above). |
 | The Android app runs on a tablet and played the warning it got from that stack. | One physical device only; no phone-to-phone run and nothing on a moving vehicle. |
-| Sudden-stop rules, exclusion zones, clock sync, road projection, targeting and the refusal policies, all unit-tested. | **Road shapes are synthetic:** hand-placed in `data/corridors/`, not surveyed, so on satellite imagery the drawn line does not sit exactly on the real expressway. |
+| Sudden-stop rules, exclusion zones, clock sync, road projection, targeting and the refusal policies, all unit-tested. | **Only two ~10.7 km stretches work** (Delhi-Mumbai Expressway near Nuh, Yamuna Expressway near Mathura). The carriageways are the real roads from OpenStreetMap; the service road and the toll, fuel and rest points are synthetic placeholders. Anywhere else the app does nothing. |
 | Fog forecasts come from Open-Meteo (model output, not observations). | **Replay data is synthetic:** the drives and the extra vehicles are simulated. |
 | English voice clips rendered with Amazon Polly (Kajal). | **The patrol receiver is simulated:** we found no public NHAI / 1033 / Dial 112 patrol API. |
 
@@ -274,4 +273,4 @@ TODO(story, task T6): the hackathon rules require every AI coding tool the team 
 ## Credits and licence
 
 Geohash and Cedar are used as published; the SigV4/MQTT connection is the AWS IoT Device SDK for Java v2. The maps are
-MapLibre with Esri imagery and street tiles (credited on screen). Fog forecasts are from Open-Meteo. MIT licence, see LICENSE.
+MapLibre with Esri imagery and street tiles (credited on screen). Fog forecasts are from Open-Meteo and airport reports from aviationweather.gov. Road shapes are © OpenStreetMap contributors, available under the Open Database Licence (ODbL, https://www.openstreetmap.org/copyright); `replay/build_corridors_osm.py` rebuilds them. MIT licence for our own code, see LICENSE.
