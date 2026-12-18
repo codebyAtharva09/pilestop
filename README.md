@@ -130,6 +130,22 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
 Fog gate backtest on the Nuh and Mathura mornings: run `python scripts/fog_backtest.py > docs/backtest.csv`. It is
 model forecast output, not an observation.
 
+## Reliability and security, and how each claim was checked
+
+| Claim | How it was checked |
+|---|---|
+| A phone can only use its own topics (CDK test on the IAM policy), and cannot choose how long its data is kept. | `npm test -w infra`; `python scripts/abuse_check.py` against the live stack |
+| Impossible or stale messages (latitude 999, 9,000 km/h, 6 minutes old) are dropped by the IoT rules; a stop of an unknown type creates nothing. | `scripts/abuse_check.py`: 5 of 5 attacks failed on the live stack |
+| Two vehicles that stop at the same moment make one confirmed incident, not two weak ones. | Found by `scripts/load_test.py` (50 vehicles), fixed, unit test added, load test rerun |
+| An SOS from a car that is standing still is accepted (GPS wobble does not hide its heading). | Found on two real devices, fixed, unit tests added, then re-checked on the devices |
+| Every decision says whether it came from a replayed drive. | Unit test; the public `/decisions` page |
+| Errors or throttling in any alert-path function raise a CloudWatch alarm (and an email if one is given at deploy time). | CDK test on the template |
+| The public API and the archive can only read the tables; the API shows no coordinates and no full device ids. | CDK test on the IAM policies; unit tests on the output; checked on the live API |
+| Lambda concurrency is capped by the account at 10, so a flood cannot run up a large Lambda bill. | `aws lambda get-account-settings` |
+
+Not yet covered: a sustained flood of messages (IoT Core rate limits apply but are not tuned), and a vehicle that sends
+false stops on purpose (only the two-stop confirmation and the policy gate limit its effect).
+
 ## What's real and what's simulated
 
 | Real | Simulated or limited |
