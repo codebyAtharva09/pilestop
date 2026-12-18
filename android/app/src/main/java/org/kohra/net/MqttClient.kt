@@ -3,7 +3,6 @@ package org.kohra.net
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -17,8 +16,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * MQTT over WebSocket with SigV4 and Cognito credentials, through the AWS IoT Device SDK for Java v2.
- * The client id equals the Cognito identity id (the IAM role enforces it). Reconnects with
- * exponential backoff from 1 s to 30 s and re-subscribes to its own alert and control topics.
+ * The client id equals the Cognito identity id (the IAM role enforces it). One [Reconnector] handles
+ * every drop with backoff from 1 s to 30 s and re-subscribes to the phone's own alert and control topics.
  *
  * NOTE: written against the documented SDK API but not compiled in the environment that produced
  * it. Go/no-go test G2 (phone A publishes 10 messages, phone B receives 10 of 10) is the first
@@ -38,26 +37,32 @@ class MqttClient(
 
     @Volatile private var connection: MqttClientConnection? = null
     @Volatile private var closing = false
+    @Volatile private var generation = 0             // callbacks of a replaced connection are ignored
+
+    private val reconnector = Reconnector(
+        start = { loop -> scope.launch(Dispatchers.IO) { loop.run() } },
+        pause = { Thread.sleep(it) },
+        connectOnce = { drop(); open() },
+        onFailure = { Log.w(TAG, "connect failed: ${it.message}") },
+    )
 
     fun connect() {
         closing = false
-        scope.launch(Dispatchers.IO) {
-            var backoffMs = 1_000L
-            while (!closing && !_connected.value) {
-                try {
-                    open()
-                    backoffMs = 1_000L
-                } catch (e: Exception) {
-                    Log.w(TAG, "connect failed: ${e.message}")
-                    delay(backoffMs)
-                    backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
-                }
-            }
-        }
+        reconnector.request()
+    }
+
+    /** Close the current connection completely, which also stops its own automatic reconnecting. */
+    private fun drop() {
+        val old = connection ?: return
+        connection = null
+        generation++
+        runCatching { old.disconnect().get(3, TimeUnit.SECONDS) }
+        runCatching { old.close() }
     }
 
     private fun open() {
         val c = credentials()
+        val mine = ++generation
         val provider = StaticCredentialsProvider.StaticCredentialsProviderBuilder()
             .withAccessKeyId(c.accessKeyId.toByteArray())
             .withSecretAccessKey(c.secretKey.toByteArray())
@@ -71,15 +76,30 @@ class MqttClient(
             .withWebsocketCredentialsProvider(provider)
             .withKeepAliveSecs(30)
             .withConnectionEventCallbacks(object : MqttClientConnectionEvents {
-                override fun onConnectionInterrupted(errorCode: Int) { _connected.value = false; if (!closing) connect() }
-                override fun onConnectionResumed(sessionPresent: Boolean) { _connected.value = true; lastConnectedMs = System.currentTimeMillis() }
+                override fun onConnectionInterrupted(errorCode: Int) {
+                    if (mine != generation || closing) return
+                    Log.w(TAG, "connection interrupted, code $errorCode")
+                    _connected.value = false
+                    reconnector.request()
+                }
+                override fun onConnectionResumed(sessionPresent: Boolean) {
+                    if (mine != generation) return
+                    _connected.value = true
+                    lastConnectedMs = System.currentTimeMillis()
+                }
             })
         val conn = builder.build()
         builder.close()
-        conn.connect().get(10, TimeUnit.SECONDS)
-        for ((topic, cb) in subscriptions) {
-            conn.subscribe(topic, QualityOfService.AT_LEAST_ONCE) { m: MqttMessage -> cb(String(m.payload, Charsets.UTF_8)) }
-                .get(10, TimeUnit.SECONDS)
+        try {
+            conn.connect().get(10, TimeUnit.SECONDS)
+            for ((topic, cb) in subscriptions) {
+                conn.subscribe(topic, QualityOfService.AT_LEAST_ONCE) { m: MqttMessage -> cb(String(m.payload, Charsets.UTF_8)) }
+                    .get(10, TimeUnit.SECONDS)
+            }
+        } catch (e: Exception) {
+            runCatching { conn.disconnect() }
+            runCatching { conn.close() }
+            throw e
         }
         connection = conn
         _connected.value = true
@@ -95,9 +115,9 @@ class MqttClient(
 
     fun disconnect() {
         closing = true
+        reconnector.stop()
         _connected.value = false
-        runCatching { connection?.disconnect()?.get(3, TimeUnit.SECONDS); connection?.close() }
-        connection = null
+        drop()
     }
 
     private companion object { const val TAG = "KohraMqtt" }

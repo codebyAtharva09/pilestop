@@ -33,6 +33,7 @@ import org.kohra.net.Alert
 import org.kohra.net.AppConfig
 import org.kohra.net.AwsCredentials
 import org.kohra.net.CognitoCredentials
+import org.kohra.net.CredentialCache
 import org.kohra.net.HttpsPost
 import org.kohra.net.Messages
 import org.kohra.net.MqttClient
@@ -125,14 +126,15 @@ class FogDriveService : Service() {
 
             // 3. identity and MQTT
             val cognito = CognitoCredentials(cfg.region, cfg.identityPoolId, HttpsPost())
-            val creds = runCatching { cognito.fetch(prefs.identityId) }.getOrElse {
+            val cache = CredentialCache({ cognito.fetch(prefs.identityId) }, { System.currentTimeMillis() / 1000 })
+            val creds = runCatching { cache.get() }.getOrElse {
                 FogDriveState.setMessage("Sign-in failed: ${it.message}"); return@launch
             }
             prefs.identityId = creds.identityId
             identity = creds
             val clientId = creds.identityId
             val client = MqttClient(
-                cfg, credentials = { cognito.fetch(prefs.identityId).also { identity = it } },
+                cfg, credentials = { cache.get().also { identity = it } },
                 subscriptions = listOf(
                     Topics.alert(clientId) to ::onAlertMessage,
                     Topics.control(clientId) to ::onControlMessage,
