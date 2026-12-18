@@ -1,0 +1,5 @@
+{
+  "name": "kohra-alert-dashboard",
+  "private": true,
+  "scripts": { "test": "node --test test/lib.test.js" }
+}
