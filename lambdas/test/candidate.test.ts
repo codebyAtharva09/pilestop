@@ -61,7 +61,7 @@ describe('candidate: refusals (nobody is warned, and the reason is logged)', () 
 
 describe('candidate: incidents', () => {
   test('a first stop creates a POSSIBLE incident, starts one execution named after it, and runs targets once', async () => {
-    const { deps, repo, started, events } = makeDeps();
+    const { deps, repo, started } = makeDeps();
     const runs: string[] = [];
     deps.runTargets = async (id) => { runs.push(id); };
     const r = await processStop(deps, stopEvent('a', CH));
@@ -72,12 +72,11 @@ describe('candidate: incidents', () => {
     expect(started).toEqual([inc.incidentId]);
     expect(runs).toEqual([inc.incidentId]);
     expect(inc.executionArn).toContain(inc.incidentId);
-    expect(events.map((e) => e.type)).toEqual(['IncidentStateChanged']);
     expect(inc.expiresAt).toBeGreaterThan(Math.floor(T0 / 1000) + 6 * 24 * 3600); // 7-day TTL
   });
 
   test('a second device 150 m away 60 s later: the same incident becomes CONFIRMED with t0Confirm from the second event', async () => {
-    const { deps, repo, started, events } = makeDeps();
+    const { deps, repo, started } = makeDeps();
     const first = await processStop(deps, stopEvent('a', CH, T0));
     deps.clock.advance(60_000);
     const second = await processStop(deps, stopEvent('b', CH + 150, T0 + 60_000));
@@ -89,7 +88,6 @@ describe('candidate: incidents', () => {
     expect(inc.t0First).toBe(T0);
     expect(inc.stoppedDevices.sort()).toEqual(['a', 'b']);
     expect(started.length).toBe(1);
-    expect(events.map((e) => (e.detail as { level: string }).level)).toEqual(['POSSIBLE', 'CONFIRMED']);
   });
 
   test('the same device twice stays POSSIBLE', async () => {

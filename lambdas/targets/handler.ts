@@ -3,7 +3,6 @@ import { loadCorridor, project } from '../shared/corridor';
 import { buildContext, decide, F_UNAVAILABLE } from '../shared/decisions';
 import type { Deps } from '../shared/ports';
 import { realDeps } from '../shared/aws';
-import { decisionEvent, incidentEvent } from '../shared/dash';
 import { cellAndNeighbours } from '../shared/geohash';
 import { haversineM } from '../shared/geo';
 import { clipIdFor, distanceBucketM, timeToHazardS } from '../shared/targeting';
@@ -19,9 +18,7 @@ export type TargetsResult = { status: 'OPEN' | 'CLOSED'; sent: number; denied: n
 
 async function close(deps: Deps, inc: Incident, now: number): Promise<TargetsResult> {
   const closed: Incident = { ...inc, status: 'CLOSED', version: inc.version + 1, t2: now };
-  if (await deps.repo.updateIncident(closed)) {
-    await deps.events.put('IncidentStateChanged', incidentEvent(closed));
-  }
+  await deps.repo.updateIncident(closed);
   return { status: 'CLOSED', sent: 0, denied: 0 };
 }
 
@@ -132,8 +129,6 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
 
   // 9. every decision is written, ALLOW or DENY, with its reason
   await Promise.all(decisions.map((d) => deps.repo.putDecision(d)));
-  // the dashboard's decision log; best effort, it never blocks or changes an alert
-  if (deps.dash) await Promise.all(decisions.map((d) => deps.dash!(decisionEvent(d, inc.replay)).catch(() => undefined)));
   return { status: 'OPEN', sent, denied };
 }
 

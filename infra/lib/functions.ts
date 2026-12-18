@@ -11,10 +11,10 @@ const REPO = path.join(__dirname, '..', '..');
 /** Bundle one TypeScript Lambda with esbuild on this machine (no Docker), plus the corridor files and thresholds. */
 function bundled(entry: string): lambda.Code {
   return lambda.Code.fromAsset(REPO, {
-    exclude: ['node_modules', 'infra', 'android', 'dashboard', 'cdk.out', '.git'],
+    exclude: ['node_modules', 'infra', 'android', 'cdk.out', '.git'],
     // Each function must be its OWN asset. All four read the same folder and CDK ignores the tryBundle function
     // when it fingerprints an asset, so without these two lines every Lambda was shipped the first bundle built
-    // (candidate): the workflow, the fog gate and the dashboard feed then ran the wrong code.
+    // (candidate): the workflow and the fog gate then ran the wrong code.
     assetHashType: AssetHashType.OUTPUT,
     bundling: {
       environment: { ENTRY: entry },
@@ -42,12 +42,11 @@ function bundled(entry: string): lambda.Code {
   });
 }
 
-/** The four Lambdas (TRD 6.1, 6.2, 6.6, 6.7). Each gets only the tables and APIs it uses. */
+/** The three Lambdas (TRD 6.1, 6.2, 6.6). Each gets only the tables and APIs it uses. */
 export class Functions extends Construct {
   readonly candidate: lambda.Function;
   readonly targets: lambda.Function;
   readonly fogGate: lambda.Function;
-  readonly dashPublisher: lambda.Function;
 
   constructor(scope: Construct, id: string, data: Data, shared: Record<string, string>) {
     super(scope, id);
@@ -76,7 +75,6 @@ export class Functions extends Construct {
     this.candidate = make('Candidate', 'lambdas/candidate/handler.ts', 20);
     this.targets = make('Targets', 'lambdas/targets/handler.ts', 30);
     this.fogGate = make('FogGate', 'lambdas/fog-gate/handler.ts', 30);
-    this.dashPublisher = make('DashPublisher', 'lambdas/dash-publisher/handler.ts', 10);
 
     // candidate and targets read and write incidents, alerts and decisions, and read positions
     for (const fn of [this.candidate, this.targets]) {
