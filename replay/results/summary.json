@@ -1,0 +1,324 @@
+[
+  {
+    "scenario": "Two-phone demo: phone A stops, phone B is behind it, one vehicle is on the other carriageway",
+    "file": "demo_two_phones.json",
+    "arriving": 1,
+    "warned_before_reaching_stop": 1,
+    "not_warned_in_time": [],
+    "spare_seconds_min": 36.0,
+    "spare_seconds_median": 36.0,
+    "wrong_direction_alerts": [],
+    "assumptions": [
+      "Phone A replays a recorded sudden stop; phone B drives 70 km/h towards it; both are real phones in the live demo.",
+      "In this local run the vehicles are simulated. Network latency is NOT included (it is measured separately).",
+      "opposite-1 drives the other carriageway: it must never be alerted."
+    ],
+    "vehicles": [
+      {
+        "device": "phone-b",
+        "arrival_s": 60,
+        "alerted_at_s": 24.0,
+        "alert_distance_m": 700,
+        "spare_s": 36.0
+      },
+      {
+        "device": "opposite-1",
+        "arrival_s": null,
+        "alerted_at_s": null,
+        "alert_distance_m": null,
+        "spare_s": null
+      }
+    ]
+  },
+  {
+    "scenario": "Nuh pile-up replay (no SOS): first stop, then 17 vehicles over 15 minutes",
+    "file": "nuh_pileup.json",
+    "arriving": 17,
+    "warned_before_reaching_stop": 17,
+    "not_warned_in_time": [],
+    "spare_seconds_min": 15.0,
+    "spare_seconds_median": 51.0,
+    "wrong_direction_alerts": [],
+    "assumptions": [
+      "REPLAY of a reported event: about 18 vehicles collided within 15 minutes in visibility of 10-15 m (Hindustan Times Gurugram, 16 Dec 2025; docs/SOURCES.md source 6). Only the count and the 15-minute window come from the report.",
+      "ASSUMED by us, not reported: the arrival time of each of the 17 following vehicles (spread over 15 minutes), their speeds (60-75 km/h) and that they all carry the app.",
+      "The first vehicle brakes from 75 km/h to a stop in 4 s. Position and road are the synthetic demo corridor, not the real Nuh stretch.",
+      "Network latency is not included; the result is decision-logic time only. Measured latency is reported separately.",
+      "Following vehicles are assumed NOT to slow down after the warning, so 'seconds to spare' is the time until they would reach the queue at constant speed."
+    ],
+    "vehicles": [
+      {
+        "device": "veh-01",
+        "arrival_s": 29,
+        "alerted_at_s": 14.0,
+        "alert_distance_m": 292,
+        "spare_s": 15.0
+      },
+      {
+        "device": "veh-02",
+        "arrival_s": 54,
+        "alerted_at_s": 14.0,
+        "alert_distance_m": 722,
+        "spare_s": 40.0
+      },
+      {
+        "device": "veh-03",
+        "arrival_s": 89,
+        "alerted_at_s": 42.0,
+        "alert_distance_m": 979,
+        "spare_s": 47.0
+      },
+      {
+        "device": "veh-04",
+        "arrival_s": 134,
+        "alerted_at_s": 75.0,
+        "alert_distance_m": 983,
+        "spare_s": 59.0
+      },
+      {
+        "device": "veh-05",
+        "arrival_s": 184,
+        "alerted_at_s": 133.0,
+        "alert_distance_m": 992,
+        "spare_s": 51.0
+      },
+      {
+        "device": "veh-06",
+        "arrival_s": 244,
+        "alerted_at_s": 197.0,
+        "alert_distance_m": 979,
+        "spare_s": 47.0
+      },
+      {
+        "device": "veh-07",
+        "arrival_s": 314,
+        "alerted_at_s": 259.0,
+        "alert_distance_m": 993,
+        "spare_s": 55.0
+      },
+      {
+        "device": "veh-08",
+        "arrival_s": 384,
+        "alerted_at_s": 325.0,
+        "alert_distance_m": 983,
+        "spare_s": 59.0
+      },
+      {
+        "device": "veh-09",
+        "arrival_s": 454,
+        "alerted_at_s": 403.0,
+        "alert_distance_m": 992,
+        "spare_s": 51.0
+      },
+      {
+        "device": "veh-10",
+        "arrival_s": 534,
+        "alerted_at_s": 487.0,
+        "alert_distance_m": 979,
+        "spare_s": 47.0
+      },
+      {
+        "device": "veh-11",
+        "arrival_s": 614,
+        "alerted_at_s": 559.0,
+        "alert_distance_m": 993,
+        "spare_s": 55.0
+      },
+      {
+        "device": "veh-12",
+        "arrival_s": 694,
+        "alerted_at_s": 643.0,
+        "alert_distance_m": 992,
+        "spare_s": 51.0
+      },
+      {
+        "device": "veh-13",
+        "arrival_s": 764,
+        "alerted_at_s": 705.0,
+        "alert_distance_m": 983,
+        "spare_s": 59.0
+      },
+      {
+        "device": "veh-14",
+        "arrival_s": 824,
+        "alerted_at_s": 777.0,
+        "alert_distance_m": 979,
+        "spare_s": 47.0
+      },
+      {
+        "device": "veh-15",
+        "arrival_s": 864,
+        "alerted_at_s": 813.0,
+        "alert_distance_m": 992,
+        "spare_s": 51.0
+      },
+      {
+        "device": "veh-16",
+        "arrival_s": 894,
+        "alerted_at_s": 839.0,
+        "alert_distance_m": 993,
+        "spare_s": 55.0
+      },
+      {
+        "device": "veh-17",
+        "arrival_s": 914,
+        "alerted_at_s": 855.0,
+        "alert_distance_m": 983,
+        "spare_s": 59.0
+      },
+      {
+        "device": "opposite-1",
+        "arrival_s": null,
+        "alerted_at_s": null,
+        "alert_distance_m": null,
+        "spare_s": null
+      }
+    ]
+  },
+  {
+    "scenario": "Nuh pile-up replay (with SOS 30 s after the stop)",
+    "file": "nuh_pileup_sos.json",
+    "arriving": 17,
+    "warned_before_reaching_stop": 17,
+    "not_warned_in_time": [],
+    "spare_seconds_min": 15.0,
+    "spare_seconds_median": 154.0,
+    "wrong_direction_alerts": [],
+    "assumptions": [
+      "REPLAY of a reported event: about 18 vehicles collided within 15 minutes in visibility of 10-15 m (Hindustan Times Gurugram, 16 Dec 2025; docs/SOURCES.md source 6). Only the count and the 15-minute window come from the report.",
+      "ASSUMED by us, not reported: the arrival time of each of the 17 following vehicles (spread over 15 minutes), their speeds (60-75 km/h) and that they all carry the app.",
+      "The first vehicle brakes from 75 km/h to a stop in 4 s. Position and road are the synthetic demo corridor, not the real Nuh stretch.",
+      "Network latency is not included; the result is decision-logic time only. Measured latency is reported separately.",
+      "Following vehicles are assumed NOT to slow down after the warning, so 'seconds to spare' is the time until they would reach the queue at constant speed.",
+      "ASSUMED by us: a passenger in the stopped vehicle presses SOS 30 s after the stop, which confirms the incident (3 km radius)."
+    ],
+    "vehicles": [
+      {
+        "device": "veh-01",
+        "arrival_s": 29,
+        "alerted_at_s": 14.0,
+        "alert_distance_m": 292,
+        "spare_s": 15.0
+      },
+      {
+        "device": "veh-02",
+        "arrival_s": 54,
+        "alerted_at_s": 14.0,
+        "alert_distance_m": 722,
+        "spare_s": 40.0
+      },
+      {
+        "device": "veh-03",
+        "arrival_s": 89,
+        "alerted_at_s": 42.0,
+        "alert_distance_m": 979,
+        "spare_s": 47.0
+      },
+      {
+        "device": "veh-04",
+        "arrival_s": 134,
+        "alerted_at_s": 44.0,
+        "alert_distance_m": 1500,
+        "spare_s": 90.0
+      },
+      {
+        "device": "veh-05",
+        "arrival_s": 184,
+        "alerted_at_s": 44.0,
+        "alert_distance_m": 2722,
+        "spare_s": 140.0
+      },
+      {
+        "device": "veh-06",
+        "arrival_s": 244,
+        "alerted_at_s": 101.0,
+        "alert_distance_m": 2979,
+        "spare_s": 143.0
+      },
+      {
+        "device": "veh-07",
+        "arrival_s": 314,
+        "alerted_at_s": 148.0,
+        "alert_distance_m": 2997,
+        "spare_s": 166.0
+      },
+      {
+        "device": "veh-08",
+        "arrival_s": 384,
+        "alerted_at_s": 205.0,
+        "alert_distance_m": 2983,
+        "spare_s": 179.0
+      },
+      {
+        "device": "veh-09",
+        "arrival_s": 454,
+        "alerted_at_s": 300.0,
+        "alert_distance_m": 2994,
+        "spare_s": 154.0
+      },
+      {
+        "device": "veh-10",
+        "arrival_s": 534,
+        "alerted_at_s": 391.0,
+        "alert_distance_m": 2979,
+        "spare_s": 143.0
+      },
+      {
+        "device": "veh-11",
+        "arrival_s": 614,
+        "alerted_at_s": 448.0,
+        "alert_distance_m": 2997,
+        "spare_s": 166.0
+      },
+      {
+        "device": "veh-12",
+        "arrival_s": 694,
+        "alerted_at_s": 540.0,
+        "alert_distance_m": 2994,
+        "spare_s": 154.0
+      },
+      {
+        "device": "veh-13",
+        "arrival_s": 764,
+        "alerted_at_s": 585.0,
+        "alert_distance_m": 2983,
+        "spare_s": 179.0
+      },
+      {
+        "device": "veh-14",
+        "arrival_s": 824,
+        "alerted_at_s": 681.0,
+        "alert_distance_m": 2979,
+        "spare_s": 143.0
+      },
+      {
+        "device": "veh-15",
+        "arrival_s": 864,
+        "alerted_at_s": 710.0,
+        "alert_distance_m": 2994,
+        "spare_s": 154.0
+      },
+      {
+        "device": "veh-16",
+        "arrival_s": 894,
+        "alerted_at_s": 728.0,
+        "alert_distance_m": 2997,
+        "spare_s": 166.0
+      },
+      {
+        "device": "veh-17",
+        "arrival_s": 914,
+        "alerted_at_s": 735.0,
+        "alert_distance_m": 2983,
+        "spare_s": 179.0
+      },
+      {
+        "device": "opposite-1",
+        "arrival_s": null,
+        "alerted_at_s": null,
+        "alert_distance_m": null,
+        "spare_s": null
+      }
+    ]
+  }
+]
