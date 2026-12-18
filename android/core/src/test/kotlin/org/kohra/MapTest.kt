@@ -74,7 +74,7 @@ class MapTest {
             assertEquals(MapStyle.OVERLAY_LAYERS, ids.takeLast(MapStyle.OVERLAY_LAYERS.size))
             assertEquals("me", ids.last())
             val sources = JSONObject(style).getJSONObject("sources")
-            for (s in listOf(MapStyle.SRC_ROADS, MapStyle.SRC_ACCURACY, MapStyle.SRC_AHEAD, MapStyle.SRC_STOP, MapStyle.SRC_ME)) assertTrue(sources.has(s), s)
+            for (s in MapStyle.SOURCES) assertTrue(sources.has(s), s)
         }
     }
 

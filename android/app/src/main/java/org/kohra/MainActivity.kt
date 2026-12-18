@@ -25,15 +25,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             KohraTheme {
                 // Surface paints the theme background and sets the matching text colour (without it: black on dark
-                // grey); safeDrawingPadding keeps the title clear of the status bar on edge-to-edge Android 15+.
+                // grey); safeDrawingPadding keeps Setup clear of the status bar on edge-to-edge Android 15+.
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.safeDrawingPadding()) {
-                        var setupDone by remember { mutableStateOf(prefs.setupDone) }
-                        if (!setupDone) {
-                            SetupScreen(prefs) { setupDone = true }
-                        } else {
-                            DriveScreen(this@MainActivity, prefs)
-                        }
+                    // Setup keeps clear of the system bars; the Drive screen is edge to edge (the map under the bars,
+                    // its floating controls placed inside the safe area by the screen itself)
+                    var setupDone by remember { mutableStateOf(prefs.setupDone) }
+                    if (!setupDone) {
+                        Box(Modifier.safeDrawingPadding()) { SetupScreen(prefs) { setupDone = true } }
+                    } else {
+                        DriveScreen(this@MainActivity, prefs)
                     }
                 }
             }

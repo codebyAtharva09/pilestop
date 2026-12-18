@@ -1,103 +1,87 @@
 package org.kohra.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.maplibre.compose.camera.MapViewCamera
 import com.maplibre.compose.camera.models.CameraPadding
 import com.maplibre.compose.symbols.Circle
 import com.maplibre.compose.symbols.Polyline
+import com.stadiamaps.ferrostar.composeui.config.VisualNavigationViewConfig
 import com.stadiamaps.ferrostar.composeui.runtime.KeepScreenOnDisposableEffect
+import com.stadiamaps.ferrostar.composeui.views.components.speedlimit.SignageStyle
 import com.stadiamaps.ferrostar.maplibreui.routeline.RouteOverlayBuilder
 import com.stadiamaps.ferrostar.maplibreui.views.DynamicallyOrientingNavigationView
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.kohra.geo.MapStyle
 import org.kohra.geo.RoadAhead
 import org.kohra.nav.NavSession
-import org.kohra.nav.Place
-import org.kohra.nav.Places
 import org.maplibre.android.geometry.LatLng
 
 /**
- * Turn-by-turn navigation in place of the map, on the same dark map. Ferrostar keeps its tilted, heading-up camera
- * with the vehicle low on the screen. Fog warnings keep working on top of it:
- *  - the full-screen alert in DriveScreen draws over this, and the spoken directions go quiet while it is on screen;
- *  - a CONFIRMED hazard's path and approximate place are drawn on the navigation map itself, and the hazard card
- *    (with the distance counting down, or the amber caution) stays on screen after the full-screen alert has gone.
- * The route is blue and the hazard red, so they are never confused. Search and route choice happen while parked.
+ * Active navigation, full screen on the same dark map: Ferrostar's tilted, heading-up camera with the vehicle low
+ * on the screen, its turn card (maneuver icon, distance to the turn, instruction), road name and trip progress
+ * (remaining distance, remaining time and arrival time), spoken directions, and automatic re-routing when the
+ * vehicle leaves the route. Its zoom buttons are hidden: nothing here asks to be touched while driving.
+ *
+ * Added on top: the current speed and compact Fog Drive, GPS, network and fog risk indicators. Fog warnings come
+ * first: the full-screen alert (DriveScreen) draws over all of this and silences the spoken directions while it is
+ * on screen; afterwards a CONFIRMED hazard's red path and approximate place stay on the navigation map, and the
+ * hazard card covers the turn card, with the next turn repeated in one line beneath it.
  */
 @Composable
 fun NavPane(
-    running: Boolean,
+    session: NavSession,
     alertOnScreen: Boolean,
+    hazard: UiRules.MapHazard,
+    hazardText: String?,
     ahead: RoadAhead.Ahead?,
-    hazardCard: @Composable (Modifier) -> Unit,
-    onClose: () -> Unit,
+    speedKmh: Float,
+    accuracyM: Float?,
+    running: Boolean,
+    connected: Boolean,
+    fogHigh: Boolean?,
+    onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val session = remember { NavSession(context) }
-    DisposableEffect(session) {
-        session.voice.start()
-        onDispose { session.close() }
-    }
     KeepScreenOnDisposableEffect()
     LaunchedEffect(alertOnScreen) { session.voice.setMuted(alertOnScreen) }
 
     val ui by session.viewModel.navigationUiState.collectAsState()
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(query) {
-        if (query.trim().length < Places.MIN_QUERY) { results = emptyList(); return@LaunchedEffect }
-        delay(600)   // wait for a pause in typing
-        busy = true
-        status = null
-        try {
-            results = session.search(query)
-            if (results.isEmpty()) status = "No place found"
-        } catch (e: Exception) {
-            status = "Search failed: check the connection"
-        } finally {
-            busy = false
-        }
-    }
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val mapInsets = remember { mutableStateOf(insets) }
+    LaunchedEffect(insets) { mapInsets.value = insets }
 
     // the route: a dark-blue outline under a bright-blue line, rounded at joins and ends
     val routeLine = remember {
@@ -109,16 +93,18 @@ fun NavPane(
             }
         }
     }
+    val config = remember {
+        VisualNavigationViewConfig(showMute = true, showZoom = false, showRecenter = true, speedLimitStyle = SignageStyle.ViennaConvention)
+    }
 
-    BoxWithConstraints(modifier) {
-        // Ferrostar's default camera pads by a share of the whole screen, which pushes the vehicle off the bottom
-        // of this pane (it is only part of the screen). Pad by the pane's own height instead, like the plain map.
-        val paneHeightPx = with(LocalDensity.current) { maxHeight.roundToPx() }
-        val navCamera = remember(paneHeightPx) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // Ferrostar's default camera pads by a share of the screen; pad by this view's own height instead
+        val heightPx = with(LocalDensity.current) { maxHeight.roundToPx() }
+        val navCamera = remember(heightPx) {
             MapViewCamera.TrackingUserLocationWithBearing(
                 zoom = UiRules.DRIVE_ZOOM,
                 pitch = UiRules.DRIVE_PITCH,
-                padding = CameraPadding(0.0, UiRules.drivingTopPaddingPx(paneHeightPx), 0.0, 0.0),
+                padding = CameraPadding(0.0, UiRules.drivingTopPaddingPx(heightPx), 0.0, 0.0),
             )
         }
         DynamicallyOrientingNavigationView(
@@ -126,8 +112,10 @@ fun NavPane(
             styleUrl = NavSession.MAP_STYLE,
             navigationCamera = navCamera,
             viewModel = session.viewModel,
+            config = config,
+            mapViewInsets = mapInsets,
             routeOverlayBuilder = routeLine,
-            onTapExit = { session.stop() },
+            onTapExit = { session.stop(); onExit() },
             mapContent = { _ ->
                 // a CONFIRMED hazard on the navigation map, the same as on the plain map; drawn after the route
                 ahead?.let { a ->
@@ -143,58 +131,100 @@ fun NavPane(
             },
         )
 
-        if (ui.isNavigating()) {
-            // under Ferrostar's instruction banner, clear of its buttons on the right and of the vehicle, which
-            // Ferrostar keeps in the lower part of the map
-            hazardCard(Modifier.align(Alignment.TopStart).padding(start = 12.dp, end = 76.dp, top = 112.dp))
-        } else {
-            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    tonalElevation = 4.dp,
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                label = { Text("Where to? (set before driving)") },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { /* the search already runs while typing */ }),
-                            )
-                            Button(onClick = onClose) { Text("Back to map") }
-                        }
-                        when {
-                            !running -> Text("Start Fog Drive first: navigation uses its GPS.", color = MaterialTheme.colorScheme.error)
-                            busy -> Text("Searching…")
-                            status != null -> Text(status!!, color = MaterialTheme.colorScheme.error)
-                        }
-                        LazyColumn(Modifier.heightIn(max = 220.dp)) {
-                            items(results) { place ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .clickable(enabled = running) {
-                                            scope.launch {
-                                                status = "Finding route…"
-                                                status = session.go(place)
-                                                if (status == null) { query = ""; results = emptyList() }
-                                            }
-                                        }
-                                        .padding(vertical = 10.dp),
-                                ) {
-                                    Text(place.name, style = MaterialTheme.typography.titleMedium)
-                                    if (place.detail.isNotBlank()) Text(place.detail, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
+        // speed and the compact indicators, on the left, clear of the turn card and the trip bar
+        Column(
+            Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SpeedBadge(speedKmh)
+            Indicators(running, accuracyM, connected, fogHigh, vertical = true)
+            if (ui.routeDeviation is uniffi.ferrostar.RouteDeviation.OffRoute) Chip("Off route: finding a new route…", KohraColors.Warn)
+        }
+
+        // fog warnings before directions: the hazard card covers the turn card, the next turn stays in one line
+        if (hazard != UiRules.MapHazard.NONE) {
+            Column(
+                Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(8.dp).widthIn(max = 640.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                HazardCard(hazard, hazardText, Modifier.fillMaxWidth())
+                ui.visualInstruction?.let { v ->
+                    val dist = ui.progress?.distanceToNextManeuver?.let { UiRules.distanceText(it) }
+                    Surface(shape = RoundedCornerShape(14.dp), color = KohraColors.MapChip, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            listOfNotNull(dist, v.primaryContent.text).joinToString(" · "),
+                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                hazardCard(Modifier.align(Alignment.CenterHorizontally))
             }
         }
+
+        // arrived, or guidance ended by Ferrostar: say so and offer the way back
+        if (!ui.isNavigating()) {
+            Surface(
+                Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp),
+                shape = RoundedCornerShape(24.dp), color = KohraColors.Card, tonalElevation = 6.dp,
+            ) {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Navigation ended", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Fog Drive keeps running until you stop it.", color = KohraColors.TextMuted)
+                    Button(onClick = { session.stop(); onExit() }, modifier = Modifier.fillMaxWidth()) { Text("Back to map") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SpeedBadge(speedKmh: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(72.dp).background(KohraColors.MapChip, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("${speedKmh.toInt()}", fontSize = 26.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = KohraColors.Text)
+            Text("km/h", fontSize = 11.sp, lineHeight = 12.sp, color = KohraColors.TextMuted)
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, colour: Color) {
+    Text(
+        text, Modifier.background(KohraColors.MapChip, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+        color = colour, fontSize = 13.sp,
+    )
+}
+
+/**
+ * Compact readiness: green when ready, amber for caution (weak GPS, offline, fog risk high), grey when unknown or
+ * off. Red is kept for confirmed hazards only.
+ */
+@Composable
+fun Indicators(running: Boolean, accuracyM: Float?, connected: Boolean, fogHigh: Boolean?, vertical: Boolean, modifier: Modifier = Modifier) {
+    val items = listOf(
+        "Fog Drive" to if (running) KohraColors.Good else KohraColors.TextMuted,
+        "GPS" to when (UiRules.gpsLevel(if (running) accuracyM else null)) {
+            UiRules.Level.GOOD -> KohraColors.Good
+            UiRules.Level.CAUTION, UiRules.Level.BAD -> KohraColors.Warn
+            null -> KohraColors.TextMuted
+        },
+        "Network" to when { !running -> KohraColors.TextMuted; connected -> KohraColors.Good; else -> KohraColors.Warn },
+        "Fog" to when (fogHigh) { null -> KohraColors.TextMuted; true -> KohraColors.Warn; false -> KohraColors.Good },
+    )
+    val content: @Composable () -> Unit = {
+        items.forEach { (label, colour) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(9.dp).background(colour, CircleShape))
+                Text(label, fontSize = 12.sp, color = KohraColors.Text)
+            }
+        }
+    }
+    Surface(modifier, shape = RoundedCornerShape(14.dp), color = KohraColors.MapChip) {
+        if (vertical) Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+        else Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { content() }
     }
 }
