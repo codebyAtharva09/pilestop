@@ -83,51 +83,68 @@ class FogDriveService : Service() {
 
     // ---------------------------------------------------------------- start / stop
 
+    /** Delegates to the MQTT client once it exists; until then (or without AWS config) messages are dropped, never queued. */
+    private val outbox = object : org.kohra.net.Publisher {
+        @Volatile var target: org.kohra.net.Publisher? = null
+        override fun publish(topic: String, json: String, qos: Int) { target?.publish(topic, json, qos) }
+    }
+
     private fun startDrive() {
         startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         FogDriveState.setRunning(true)
         val cfg = AppConfig.load(this)
-        if (cfg == null) {
-            FogDriveState.setMessage("Not linked to AWS: assets/config.json is missing (run cdk deploy)")
-            return
-        }
         scope.launch {
-            // 1. time sync, so timestamps from this phone and the other one are comparable
+            // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
+            val config = runCatching { StopConfig.fromJson(assets.open("defaults.json").bufferedReader().readText()) }.getOrDefault(StopConfig())
+            val exclusions = loadExclusions()
+            val device = prefs.identityId ?: "local-${java.util.UUID.randomUUID()}"
+            pipeline = Pipeline(
+                deviceId = device, vehicleType = prefs.vehicleType, publisher = outbox,
+                detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
+                isReplay = { FogDriveState.replay.value },
+            )
+            useSource(FusedSource(this@FogDriveService) { offsetMs ?: 0L })
+
+            // 2. time sync, so timestamps from this phone and the other one are comparable
             offsetMs = NtpClient.measureOffsetMs()
             FogDriveState.setClockOffset(offsetMs)
             if (offsetMs == null) FogDriveState.setMessage("Time sync failed: trials will not be measured")
 
-            // 2. identity and MQTT
-            val http = HttpsPost()
-            val cognito = CognitoCredentials(cfg.region, cfg.identityPoolId, http)
+            if (cfg == null) {
+                FogDriveState.setMessage("GPS on. Not linked to AWS: assets/config.json is missing (run scripts/write_config.py, then rebuild)")
+                while (isActive) delay(60_000L)
+            }
+            cfg!!
+
+            // 3. identity and MQTT
+            val cognito = CognitoCredentials(cfg.region, cfg.identityPoolId, HttpsPost())
             val creds = runCatching { cognito.fetch(prefs.identityId) }.getOrElse {
                 FogDriveState.setMessage("Sign-in failed: ${it.message}"); return@launch
             }
             prefs.identityId = creds.identityId
             identity = creds
-            val device = creds.identityId
+            val clientId = creds.identityId
             val client = MqttClient(
                 cfg, credentials = { cognito.fetch(prefs.identityId).also { identity = it } },
                 subscriptions = listOf(
-                    Topics.alert(device) to ::onAlertMessage,
-                    Topics.control(device) to ::onControlMessage,
+                    Topics.alert(clientId) to ::onAlertMessage,
+                    Topics.control(clientId) to ::onControlMessage,
                     Topics.FOG_ALL to ::onFogMessage,
                 ),
                 scope = scope,
             )
             mqtt = client
+            outbox.target = client
             client.connect()
             launch { watchConnection(client) }
-
-            // 3. pipeline: location -> stop rule -> messages
-            val config = runCatching { StopConfig.fromJson(assets.open("defaults.json").bufferedReader().readText()) }.getOrDefault(StopConfig())
-            val exclusions = loadExclusions()
-            pipeline = Pipeline(
-                deviceId = device, vehicleType = prefs.vehicleType, publisher = client,
-                detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
-                isReplay = { FogDriveState.replay.value },
-            )
-            useSource(FusedSource(this@FogDriveService) { offsetMs ?: 0L })
+            // the pipeline was built with a provisional id when no identity was saved yet: rebuild with the real one
+            if (device != clientId) {
+                pipeline = Pipeline(
+                    deviceId = clientId, vehicleType = prefs.vehicleType, publisher = outbox,
+                    detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
+                    isReplay = { FogDriveState.replay.value },
+                )
+            }
 
             // 4. keep the clock offset fresh
             while (isActive) {
