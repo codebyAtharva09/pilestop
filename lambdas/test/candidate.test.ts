@@ -1,0 +1,180 @@
+import { incidentIdFor, processStop } from '../candidate/handler';
+import { T0, makeDeps, stopEvent } from './fakes';
+import { nPoint } from './fixtures';
+
+const CH = 3000; // away from the toll plaza at 5000 m
+
+describe('candidate: refusals (nobody is warned, and the reason is logged)', () => {
+  test('GPS accuracy 45 m: no incident, Decision SOURCE-GPS', async () => {
+    const { deps, repo, started } = makeDeps();
+    const r = await processStop(deps, stopEvent('a', CH, T0, { accM: 45 }));
+    expect(r).toEqual({ status: 'refused', reason: 'SOURCE-GPS' });
+    expect(repo.incidents.size).toBe(0);
+    expect(started).toEqual([]);
+    expect(repo.decisions[0]).toMatchObject({ decision: 'DENY', determiningPolicies: ['SOURCE-GPS'] });
+  });
+
+  test('a fix older than 10 s is refused too', async () => {
+    const { deps, repo } = makeDeps();
+    expect((await processStop(deps, stopEvent('a', CH, T0, { fixAgeMs: 11_000 }))).status).toBe('refused');
+    expect(repo.incidents.size).toBe(0);
+  });
+
+  test('a stop inside a toll-plaza exclusion: no incident', async () => {
+    const { deps, repo, snap } = makeDeps();
+    const r = await processStop(deps, stopEvent('a', 5000));
+    expect(r).toEqual({ status: 'refused', reason: 'EXCLUDED' });
+    expect(repo.incidents.size).toBe(0);
+    expect(snap.calls).toBe(0); // no money spent on SnapToRoads
+  });
+
+  test('a SOS inside an exclusion is still taken seriously', async () => {
+    const { deps } = makeDeps();
+    expect((await processStop(deps, stopEvent('a', 5000, T0, { type: 'SOS', rule: undefined }))).status).toBe('incident');
+  });
+
+  test('OUTSIDE the corridor: no incident, reason OUTSIDE-CORRIDOR', async () => {
+    const { deps, repo } = makeDeps();
+    const off = nPoint(CH, -100);
+    const r = await processStop(deps, stopEvent('a', CH, T0, { lat: off.lat, lon: off.lon, trace: [] }));
+    expect(r).toEqual({ status: 'refused', reason: 'OUTSIDE-CORRIDOR' });
+    expect(repo.incidents.size).toBe(0);
+  });
+
+  test('SnapToRoads failing or timing out fails closed with F-UNAVAILABLE', async () => {
+    for (const mode of ['fail', 'hang'] as const) {
+      const { deps, repo, snap, started } = makeDeps();
+      snap.mode = mode;
+      const r = await processStop(deps, stopEvent('a', CH));
+      expect(r).toEqual({ status: 'refused', reason: 'F-UNAVAILABLE' });
+      expect(repo.incidents.size).toBe(0);
+      expect(started).toEqual([]);
+    }
+  });
+
+  test('a stop with no usable heading and no trace is AMBIGUOUS, not guessed', async () => {
+    const { deps } = makeDeps();
+    const p = nPoint(CH);
+    expect(await processStop(deps, stopEvent('a', CH, T0, { lat: p.lat, lon: p.lon, trace: [] }))).toEqual({ status: 'refused', reason: 'AMBIGUOUS-ROAD' });
+  });
+});
+
+describe('candidate: incidents', () => {
+  test('a first stop creates a POSSIBLE incident, starts one execution named after it, and runs targets once', async () => {
+    const { deps, repo, started, events } = makeDeps();
+    const runs: string[] = [];
+    deps.runTargets = async (id) => { runs.push(id); };
+    const r = await processStop(deps, stopEvent('a', CH));
+    expect(r).toMatchObject({ status: 'incident', level: 'POSSIBLE', created: true });
+    const inc = repo.incidents.get((r as { incidentId: string }).incidentId)!;
+    expect(inc).toMatchObject({ corridorDir: 'dme-nuh#N', level: 'POSSIBLE', status: 'OPEN', stoppedDevices: ['a'], sos: false, t0First: T0, replay: false });
+    expect(inc.chainageM).toBeCloseTo(CH, -1);
+    expect(started).toEqual([inc.incidentId]);
+    expect(runs).toEqual([inc.incidentId]);
+    expect(inc.executionArn).toContain(inc.incidentId);
+    expect(events.map((e) => e.type)).toEqual(['IncidentStateChanged']);
+    expect(inc.expiresAt).toBeGreaterThan(Math.floor(T0 / 1000) + 6 * 24 * 3600); // 7-day TTL
+  });
+
+  test('a second device 150 m away 60 s later: the same incident becomes CONFIRMED with t0Confirm from the second event', async () => {
+    const { deps, repo, started, events } = makeDeps();
+    const first = await processStop(deps, stopEvent('a', CH, T0));
+    deps.clock.advance(60_000);
+    const second = await processStop(deps, stopEvent('b', CH + 150, T0 + 60_000));
+    expect(second).toMatchObject({ status: 'incident', level: 'CONFIRMED', created: false });
+    expect((second as { incidentId: string }).incidentId).toBe((first as { incidentId: string }).incidentId);
+    expect(repo.incidents.size).toBe(1);
+    const inc = [...repo.incidents.values()][0];
+    expect(inc.t0Confirm).toBe(T0 + 60_000);
+    expect(inc.t0First).toBe(T0);
+    expect(inc.stoppedDevices.sort()).toEqual(['a', 'b']);
+    expect(started.length).toBe(1);
+    expect(events.map((e) => (e.detail as { level: string }).level)).toEqual(['POSSIBLE', 'CONFIRMED']);
+  });
+
+  test('the same device twice stays POSSIBLE', async () => {
+    const { deps, repo } = makeDeps();
+    await processStop(deps, stopEvent('a', CH, T0));
+    deps.clock.advance(20_000);
+    const r = await processStop(deps, stopEvent('a', CH + 10, T0 + 20_000));
+    expect(r).toMatchObject({ level: 'POSSIBLE', created: false });
+    expect([...repo.incidents.values()][0].stoppedDevices).toEqual(['a']);
+  });
+
+  test('SOS from a device already in the incident makes it CONFIRMED', async () => {
+    const { deps, repo } = makeDeps();
+    await processStop(deps, stopEvent('a', CH, T0));
+    deps.clock.advance(15_000);
+    const r = await processStop(deps, stopEvent('a', CH, T0 + 15_000, { type: 'SOS', rule: undefined }));
+    expect(r).toMatchObject({ level: 'CONFIRMED' });
+    const inc = [...repo.incidents.values()][0];
+    expect(inc.sos).toBe(true);
+    expect(inc.t0Confirm).toBe(T0 + 15_000);
+  });
+
+  test('a stop 250 m away is a new incident', async () => {
+    const { deps, repo, started } = makeDeps();
+    await processStop(deps, stopEvent('a', CH, T0));
+    deps.clock.advance(30_000);
+    const r = await processStop(deps, stopEvent('b', CH + 250, T0 + 30_000));
+    expect(r).toMatchObject({ level: 'POSSIBLE', created: true });
+    expect(repo.incidents.size).toBe(2);
+    expect(started.length).toBe(2);
+  });
+
+  test('a stop more than 120 s after the first starts a new incident (confirmation window)', async () => {
+    const { deps, repo } = makeDeps();
+    await processStop(deps, stopEvent('a', CH, T0));
+    deps.clock.advance(130_000);
+    await processStop(deps, stopEvent('b', CH + 20, T0 + 130_000));
+    expect(repo.incidents.size).toBe(2);
+  });
+
+  test('Review Focus 2: two first stops for the same spot at the same moment make ONE incident, CONFIRMED', async () => {
+    const { deps, repo, started } = makeDeps();
+    const ev = stopEvent('b', CH + 20, T0);
+    // device a's incident appears between b's query and b's put: b's conditional put then fails
+    const id = incidentIdFor('dme-nuh#N', CH + 20, T0);
+    repo.raceOnCreate = {
+      incidentId: id, corridorDir: 'dme-nuh#N', chainageM: CH + 20, lat: 0, lon: 0, level: 'POSSIBLE', status: 'OPEN', stoppedDevices: ['a'],
+      sos: false, t0First: T0, version: 1, replay: false, createdAt: T0, expiresAt: 1,
+    };
+    const r = await processStop(deps, ev);
+    expect(r).toMatchObject({ status: 'incident', level: 'CONFIRMED', created: false, incidentId: id });
+    expect(repo.incidents.size).toBe(1);
+    expect(repo.incidents.get(id)!.stoppedDevices.sort()).toEqual(['a', 'b']);
+    expect(started).toEqual([]); // the winner starts the execution, not the loser
+  });
+
+  test('a replay stop never joins a real incident, and the reverse', async () => {
+    const { deps, repo } = makeDeps();
+    await processStop(deps, stopEvent('real', CH, T0, { replay: false }));
+    deps.clock.advance(5_000);
+    const r = await processStop(deps, stopEvent('sim', CH + 20, T0 + 5_000, { replay: true }));
+    expect(r).toMatchObject({ created: true, level: 'POSSIBLE' });
+    expect([...repo.incidents.values()].map((i) => i.replay).sort()).toEqual([false, true]);
+  });
+
+  test('a lost version race reloads and retries instead of overwriting', async () => {
+    const { deps, repo } = makeDeps();
+    const first = (await processStop(deps, stopEvent('a', CH, T0))) as { incidentId: string };
+    const real = repo.updateIncident.bind(repo);
+    let raced = false;
+    repo.updateIncident = async (inc) => {
+      if (!raced) { raced = true; const cur = repo.incidents.get(inc.incidentId)!; repo.incidents.set(inc.incidentId, { ...cur, version: cur.version + 1 }); }
+      return real(inc);
+    };
+    deps.clock.advance(10_000);
+    const r = await processStop(deps, stopEvent('b', CH + 30, T0 + 10_000));
+    expect(r).toMatchObject({ level: 'CONFIRMED' });
+    expect(repo.incidents.get(first.incidentId)!.stoppedDevices.sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('incidentIdFor', () => {
+  test('is stable inside a 200 m / 120 s bucket and differs across buckets', () => {
+    expect(incidentIdFor('dme-nuh#N', 3010, T0 + 1000)).toBe(incidentIdFor('dme-nuh#N', 3050, T0 + 2000));
+    expect(incidentIdFor('dme-nuh#N', 3010, T0)).not.toBe(incidentIdFor('dme-nuh#S', 3010, T0));
+    expect(incidentIdFor('dme-nuh#N', 3010, T0)).not.toBe(incidentIdFor('dme-nuh#N', 3410, T0));
+  });
+});
