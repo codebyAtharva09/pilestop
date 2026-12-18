@@ -1,0 +1,33 @@
+{
+  "Kohra": {
+    "entityTypes": { "Device": {}, "Incident": {} },
+    "actions": {
+      "SendAlert": {
+        "appliesTo": {
+          "principalTypes": ["Device"],
+          "resourceTypes": ["Incident"],
+          "context": {
+            "type": "Record",
+            "attributes": {
+              "level": { "type": "String", "required": true },
+              "timeToHazardS": { "type": "Long", "required": true },
+              "upstreamDistanceM": { "type": "Long", "required": true },
+              "sourceAccuracyM": { "type": "Long", "required": true },
+              "sourceFixAgeS": { "type": "Long", "required": true },
+              "recipientAccuracyM": { "type": "Long", "required": true },
+              "recipientFixAgeS": { "type": "Long", "required": true },
+              "matchConfidencePct": { "type": "Long", "required": true },
+              "headingDeltaDeg": { "type": "Long", "required": true },
+              "sameCarriageway": { "type": "Boolean", "required": true },
+              "upstream": { "type": "Boolean", "required": true },
+              "ambiguous": { "type": "Boolean", "required": true },
+              "insideCorridor": { "type": "Boolean", "required": true },
+              "fogDriveOn": { "type": "Boolean", "required": true },
+              "alreadyAlerted": { "type": "Boolean", "required": true }
+            }
+          }
+        }
+      }
+    }
+  }
+}
