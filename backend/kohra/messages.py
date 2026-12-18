@@ -3,7 +3,10 @@ dashboard and README. Wording says "vehicles stopped", never "crash": a sudden s
 is not always a crash, but in fog any stop on the carriageway is a hazard.
 
 Driver alerts are pre-recorded with Amazon Polly (Kajal) and cached on the phone, one
-clip per 100 m distance bucket, so the warning plays instantly with no network call.
+clip per 100 m distance bucket and incident level, so the warning plays instantly with
+no network call. A single POSSIBLE stop gets softer wording ("may be stopped"): one
+unconfirmed stop should not trigger an urgent warning that could cause harsh braking.
+The wording says "reduce speed", never "brake".
 """
 from __future__ import annotations
 
@@ -25,20 +28,25 @@ def distance_bucket(distance_m: float) -> int:
     return max(MIN_BUCKET_M, min(MAX_BUCKET_M, b))
 
 
-def clip_name(distance_bucket_m: int) -> str:
-    return f"alert_{distance_bucket_m:04d}"
+LEVELS = ("possible", "confirmed")
 
 
-def all_alert_clips() -> list[tuple[str, int]]:
-    """(clip name, distance) for every clip the Polly script must generate."""
-    return [(clip_name(d), d) for d in range(MIN_BUCKET_M, MAX_BUCKET_M + 1, BUCKET_M)]
+def clip_name(level: str, distance_bucket_m: int) -> str:
+    return f"alert_{level.lower()}_{distance_bucket_m:04d}"
 
 
-def alert(distance_m: float) -> dict[str, Any]:
+def all_alert_clips() -> list[tuple[str, int, str]]:
+    """(clip name, distance, level) for every clip the Polly script must generate."""
+    return [(clip_name(lv, d), d, lv) for lv in LEVELS
+            for d in range(MIN_BUCKET_M, MAX_BUCKET_M + 1, BUCKET_M)]
+
+
+def alert(distance_m: float, level: str = "CONFIRMED") -> dict[str, Any]:
+    lv = "confirmed" if level.upper() == "CONFIRMED" else "possible"
     b = distance_bucket(distance_m)
-    return {"distance_m": b, "clip": clip_name(b),
-            "text_hi": _TEXT["alert"]["hi"].format(distance=b),
-            "text_en": _TEXT["alert"]["en"].format(distance=b)}
+    t = _TEXT[f"alert_{lv}"]
+    return {"distance_m": b, "clip": clip_name(lv, b), "level": lv.upper(),
+            "text_hi": t["hi"].format(distance=b), "text_en": t["en"].format(distance=b)}
 
 
 def fixed(key: str) -> dict[str, str]:
