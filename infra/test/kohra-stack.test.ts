@@ -150,6 +150,18 @@ describe('lambdas', () => {
     expect(offFns.every((f) => f.Properties.Environment.Variables.SNAP_MODE === 'off')).toBe(true);
   });
 
+  test('each function ships its OWN code: four different asset keys (they once all shared the candidate bundle)', () => {
+    const fns = (Object.values(t.findResources('AWS::Lambda::Function')) as any[]).filter((f) => f.Properties.Runtime === 'nodejs22.x');
+    expect(new Set(fns.map((f) => f.Properties.Code.S3Key)).size).toBe(4);
+  });
+
+  test('the fog gate may publish a retained message', () => {
+    const statements = (Object.values(t.findResources('AWS::IAM::Policy')) as any[]).flatMap((p) => p.Properties.PolicyDocument.Statement);
+    const retain = statements.filter((s: any) => ([] as string[]).concat(s.Action).includes('iot:RetainPublish'));
+    expect(retain).toHaveLength(1);
+    expect(JSON.stringify(retain[0].Resource)).toContain('topic/kohra/fog/*');
+  });
+
   test('four Node.js 22 functions, bundled with the corridor files', () => {
     const fns = Object.values(t.findResources('AWS::Lambda::Function')) as any[];
     const ours = fns.filter((f) => f.Properties.Runtime === 'nodejs22.x');
