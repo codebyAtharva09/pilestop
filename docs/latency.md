@@ -14,8 +14,20 @@ This is not the phone-to-phone time: the mobile network on both sides is not inc
 Reproduce: `python scripts/cloud_latency.py --trials 50`
 
 
-## From the cloud to the phone (3 samples, not enough to quote as a result)
+## Phone to phone (8 runs, 18 Dec 2026)
 
-On the tablet, audio started 197, 421 and 195 ms after the backend published the alert (server clock to the tablet's
-clock corrected by its time sync). Those three rows are the only phone data so far, and the stop time in them was stamped
-by a laptop, so the full stop-to-sound time is **not** measured. That needs two phones.
+Real devices on one Wi-Fi network: a tablet replays a stop and presses SOS, and a Realme phone (Android 13) replays a car
+2-3 km behind it and plays the spoken warning. Times are in milliseconds; every clock is network time (phone clock plus
+its measured offset), so no laptop clock is involved.
+
+| Part | median | min | max |
+|---|---|---|---|
+| Tablet to AWS (stop event sent, backend receives it) | 482 | 439 | 624 |
+| Inside AWS (receive to alert published) | 144 | 89 | 283 |
+| AWS to sound on the phone (publish to audio start) | 394 | 302 | 1,773 |
+| **Stop to sound, end to end** | **1,116** | **861** | **2,424** |
+
+Eight runs are too few for a 95th percentile, so none is quoted. The slowest run was the first after a quiet spell. The
+stop time is the tablet's last position fix before the SOS tap, which can be up to a second old, so these figures are
+slightly longer than the true time. Wi-Fi only: mobile data was not tested. The approaching phone was replaying a trace,
+not driving.
