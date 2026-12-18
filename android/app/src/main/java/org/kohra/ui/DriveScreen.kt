@@ -139,12 +139,13 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                 Modifier.fillMaxSize().background(if (confirmed) Color(0xFFB3261E) else Color(0xFF8A6A12)).padding(28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("⚠ CAREFUL", fontSize = 44.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("⚠ CAREFUL", fontSize = 44.sp, lineHeight = 52.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(
                     if (confirmed) "Vehicles stopped about ${s.alert.distanceBucketM} m ahead" else "Traffic ahead may be slow",
-                    fontSize = 34.sp, color = Color.White, textAlign = TextAlign.Center,
+                    fontSize = 34.sp, lineHeight = 44.sp, color = Color.White, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 8.dp),
                 )
-                if (confirmed) Text("Reduce speed", fontSize = 40.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                if (confirmed) Text("Reduce speed", fontSize = 40.sp, lineHeight = 48.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
         }
     }
