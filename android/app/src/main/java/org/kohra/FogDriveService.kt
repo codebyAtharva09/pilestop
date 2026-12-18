@@ -34,6 +34,7 @@ import org.kohra.net.AppConfig
 import org.kohra.net.AwsCredentials
 import org.kohra.net.CognitoCredentials
 import org.kohra.net.CredentialCache
+import org.kohra.net.AirportReading
 import org.kohra.net.FogForecasts
 import org.kohra.net.HttpsPost
 import org.kohra.net.Messages
@@ -225,7 +226,8 @@ class FogDriveService : Service() {
 
     private fun onFogMessage(corridorId: String, json: String) {
         val j = runCatching { JSONObject(json) }.getOrNull() ?: return
-        FogDriveState.setFogRisk(fog.update(corridorId, j.optBoolean("armed"), j.optInt("visibilityM")))
+        val airport = j.optJSONObject("observed")?.let { AirportReading(it.optString("station"), it.optInt("visibilityM")) }?.takeIf { it.station.isNotEmpty() }
+        FogDriveState.setFogRisk(fog.update(corridorId, j.optBoolean("armed"), j.optInt("visibilityM"), airport))
     }
 
     /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */
