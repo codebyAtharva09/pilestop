@@ -140,8 +140,20 @@ model forecast output, not an observation.
 
 ## Try it in 90 seconds
 
-TODO(story, task T3): deploy with `cdk deploy` in `infra/`, `python scripts/write_config.py`,
-`python scripts/render_clips.py`, install the APK on two phones, `python replay/replay.py --scenario I1 --trials 1`.
+*Note: Full AWS deployment, clip rendering, and two-phone setup take longer than 90 seconds and have not been run end-to-end yet.*
+
+1. **Deploy the AWS stack from CloudShell (`ap-south-1`):**
+   `bash scripts/cloudshell_deploy.sh` (runs go/no-go checks, installs `infra/`, bootstraps CDK, deploys `KohraAlert`, and checks the 8 Cedar policies and 3 IoT rules).
+2. **Write the deployment config for the app:**
+   `python3 scripts/write_config.py` (writes `android/app/src/main/assets/config.json` from the stack outputs).
+3. **Render the Hindi voice clips (Amazon Polly `Kajal`, `ap-south-1`):**
+   `python3 scripts/render_clips.py --region ap-south-1` (writes `android/app/src/main/res/raw/confirmed_*.mp3`).
+4. **Build and install the Android APK on two phones:**
+   `(TODO)` Confirm the exact Android SDK build and `adb install` commands with the team (`android/app` has not been compiled or installed on a device yet).
+5. **Pair the two phones and start Fog Drive:**
+   Copy `replay/devices.example.json` to `replay/devices.json` and fill in Phone A and Phone B's Cognito identity IDs (`(TODO)` confirm with the team how to read each phone's `identityId` for pairing). Complete the setup screen and tap **START FOG DRIVE** on both phones.
+6. **Run the replay and hear Phone B:**
+   `python3 replay/replay.py --scenario I1 --trials 1 --endpoint <iotEndpoint>` (use `--dry-run` first to preview the schedule; requires `pip install awsiotsdk` and AWS credentials). Phone B (screen off) should play `confirmed_2000.mp3`.
 
 ## AI coding tools used
 
