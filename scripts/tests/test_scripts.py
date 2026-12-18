@@ -127,6 +127,16 @@ class TestConfig:
         assert app["identityPoolId"] == "ap-south-1:p" and dash["identityPoolId"] == "ap-south-1:d"
         assert set(app) == {"region", "iotEndpoint", "identityPoolId"}
 
+    def test_real_cdk_output_names_with_prefixes_and_hashes_are_understood(self):
+        real = {"Region": "ap-south-1", "IotIotEndpointB5D6665E": "e", "IotIdentityPoolId192F4564": "phones",
+                "IotDashIdentityPoolIdA51FD067": "dash", "HostingAmplifyAppIdE73FD021": "d1"}
+        app, dash = write_config.build_config(real)
+        assert (app["iotEndpoint"], app["identityPoolId"], dash["identityPoolId"]) == ("e", "phones", "dash")
+
+    def test_a_missing_output_stops_with_a_clear_message(self):
+        with pytest.raises(SystemExit):
+            write_config.build_config({"Region": "ap-south-1"})
+
     def test_generated_config_files_are_not_committed(self):
         gi = (SCRIPTS.parent / ".gitignore").read_text(encoding="utf-8")
         assert "config.json" in gi
