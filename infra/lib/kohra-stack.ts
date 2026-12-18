@@ -4,6 +4,7 @@ import { Construct } from 'constructs';
 import { Data } from './data';
 import { Functions } from './functions';
 import { Iot } from './iot';
+import { PublicView } from './api';
 import { Ops } from './ops';
 import { PolicyStore } from './policy-store';
 import { IncidentWorkflow } from './workflow';
@@ -38,6 +39,7 @@ export class KohraStack extends Stack {
     const workflow = new IncidentWorkflow(this, 'Workflow', fns.targets);
     const iot = new Iot(this, 'Iot', data, fns.candidate);
     new Ops(this, 'Ops', fns);
+    new PublicView(this, 'View', fns);
 
     // ---- permissions that cross constructs
     for (const f of [fns.candidate, fns.targets, fns.fogGate]) {
