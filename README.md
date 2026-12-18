@@ -31,7 +31,7 @@ need no AWS account: see "Run the tests" below.
 
 | Criterion (from the hackathon page) | Where to look |
 |---|---|
-| Idea and impact | [The problem](#the-problem) and [What it does](#what-it-does): a warning to the cars behind a stopped vehicle in fog |
+| Idea and impact | [The problem](#the-problem), [What it does](#what-it-does), and [docs/ADOPTION.md](docs/ADOPTION.md) (how many drivers it takes, with no pilot done) |
 | Built on AWS | [Architecture](#architecture) and [docs/AWS_EVIDENCE.md](docs/AWS_EVIDENCE.md): IoT Core, Lambda, DynamoDB, Step Functions, EventBridge, Cognito, API Gateway, S3, Polly, CloudWatch, Cedar, all deployed from code (CDK) |
 | Design and usability | [The app](#the-app): one tap to start, spoken and full-screen warning, nothing to configure |
 | Execution | [Run the checks](#start-here-for-reviewers) and [docs/latency.md](docs/latency.md). What is simulated is listed in [What's real and what's simulated](#whats-real-and-whats-simulated) |
