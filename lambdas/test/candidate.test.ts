@@ -14,6 +14,24 @@ describe('candidate: refusals (nobody is warned, and the reason is logged)', () 
     expect(repo.decisions[0]).toMatchObject({ decision: 'DENY', determiningPolicies: ['SOURCE-GPS'] });
   });
 
+  test('a malformed or oversized stop event is refused and logged, never thrown', async () => {
+    const good = stopEvent('a', CH, T0);
+    const bad: Record<string, unknown>[] = [
+      { ...good, trace: undefined }, { ...good, trace: 'x' }, { ...good, lat: 'north' }, { ...good, lon: null }, { ...good, accM: undefined },
+      { ...good, t0: 'now' }, { ...good, deviceId: '' }, { ...good, deviceId: 'x'.repeat(300) },
+      { ...good, trace: Array.from({ length: 500 }, () => good.trace[0]) }, { ...good, trace: [{ lat: 1 }] },
+    ];
+    for (const ev of bad) {
+      const { deps, repo, started } = makeDeps();
+      const r = await processStop(deps, ev as never);
+      expect(r).toEqual({ status: 'refused', reason: 'MALFORMED' });
+      expect(repo.incidents.size).toBe(0);
+      expect(started).toEqual([]);
+      expect(repo.decisions).toHaveLength(1);
+      expect(repo.decisions[0].determiningPolicies).toEqual(['MALFORMED']);
+    }
+  });
+
   test('a fix older than 10 s is refused too', async () => {
     const { deps, repo } = makeDeps();
     expect((await processStop(deps, stopEvent('a', CH, T0, { fixAgeMs: 11_000 }))).status).toBe('refused');
