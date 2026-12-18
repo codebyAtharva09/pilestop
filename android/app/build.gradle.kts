@@ -31,7 +31,7 @@ android {
 val copySharedAssets by tasks.registering(Copy::class) {
     val repo = rootProject.projectDir.parentFile
     from(repo.resolve("shared/config/defaults.json"))
-    from(repo.resolve("data/corridors")) { include("*.exclusions.geojson"); into("corridors") }
+    from(repo.resolve("data/corridors")) { include("*.geojson"); into("corridors") }
     from(repo.resolve("data/traces")) { include("**/*.csv"); into("traces") }
     into(layout.buildDirectory.dir("generated/shared-assets"))
 }
@@ -48,6 +48,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // World map: open-source MapLibre with free satellite and street tiles (no key, no billing)
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
 
     // Fused location (1 Hz, high accuracy)
     implementation("com.google.android.gms:play-services-location:21.3.0")
