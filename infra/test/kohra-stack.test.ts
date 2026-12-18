@@ -130,6 +130,14 @@ describe('workflow, schedule and bus', () => {
 });
 
 describe('lambdas', () => {
+  test('SnapToRoads is required by default (the emergency switch is off unless deployed with -c snapMode=off)', () => {
+    const fns = (Object.values(t.findResources('AWS::Lambda::Function')) as any[]).filter((f) => f.Properties.Runtime === 'nodejs22.x');
+    for (const f of fns) expect(f.Properties.Environment.Variables.SNAP_MODE).toBe('required');
+    const off = Template.fromStack(new KohraStack(new App({ context: { snapMode: 'off' } }), 'T2', { env: { region: 'ap-south-1', account: '123456789012' } }));
+    const offFns = (Object.values(off.findResources('AWS::Lambda::Function')) as any[]).filter((f) => f.Properties.Runtime === 'nodejs22.x');
+    expect(offFns.every((f) => f.Properties.Environment.Variables.SNAP_MODE === 'off')).toBe(true);
+  });
+
   test('four Node.js 22 functions, bundled with the corridor files', () => {
     const fns = Object.values(t.findResources('AWS::Lambda::Function')) as any[];
     const ours = fns.filter((f) => f.Properties.Runtime === 'nodejs22.x');

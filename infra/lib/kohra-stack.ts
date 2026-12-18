@@ -23,7 +23,14 @@ export class KohraStack extends Stack {
 
     const data = new Data(this, 'Data');
     const policy = new PolicyStore(this, 'Policy');
-    const fns = new Functions(this, 'Fn', data, { POLICY_STORE_ID: policy.store.attrPolicyStoreId, POLICY_NAMES: policy.policyNames, EVENT_BUS: 'kohra' });
+    // Emergency switches (README): `cdk deploy -c snapMode=off` if SnapToRoads is unavailable in the account,
+    // `-c avpTimeoutMs=1200` if the measured Verified Permissions p95 needs more than 800 ms. Both still fail closed.
+    const snapMode = this.node.tryGetContext('snapMode') === 'off' ? 'off' : 'required';
+    const avpTimeout = String(this.node.tryGetContext('avpTimeoutMs') ?? '');
+    const fns = new Functions(this, 'Fn', data, {
+      POLICY_STORE_ID: policy.store.attrPolicyStoreId, POLICY_NAMES: policy.policyNames, EVENT_BUS: 'kohra',
+      SNAP_MODE: snapMode, ...(avpTimeout ? { AVP_TIMEOUT_MS: avpTimeout } : {}),
+    });
     const workflow = new IncidentWorkflow(this, 'Workflow', fns.targets);
     const iot = new Iot(this, 'Iot', data, fns.candidate);
     const ops = new Ops(this, 'Ops', fns);
