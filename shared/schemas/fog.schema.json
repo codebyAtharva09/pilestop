@@ -9,7 +9,18 @@
     "visibilityM": { "type": "number", "minimum": 0 },
     "armed": { "type": "boolean" },
     "source": { "type": "string", "const": "open-meteo" },
-    "validAt": { "type": "string", "format": "date-time" }
+    "validAt": { "type": "string", "format": "date-time" },
+    "observed": {
+      "description": "What the nearest airport measured (METAR), when it could be had and was less than two hours old.",
+      "type": "object",
+      "required": ["station", "visibilityM", "observedAt"],
+      "properties": {
+        "station": { "type": "string", "pattern": "^[A-Z]{4}$" },
+        "visibilityM": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "observedAt": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }

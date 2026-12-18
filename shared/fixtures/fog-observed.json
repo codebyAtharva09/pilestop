@@ -1,0 +1,12 @@
+{
+  "corridorId": "yew-mathura",
+  "visibilityM": 1500,
+  "armed": false,
+  "source": "open-meteo",
+  "validAt": "2026-12-18T22:00:00+05:30",
+  "observed": {
+    "station": "VIAG",
+    "visibilityM": 1500,
+    "observedAt": "2026-12-18T16:30:00.000Z"
+  }
+}
