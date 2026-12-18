@@ -60,6 +60,8 @@ The events are `stop_refused`, `incident_created`, `incident_updated`, `incident
 - **A second warning for the same road.** An incident from an earlier test can still be open on the same stretch (a
   confirmed incident stays open until its stopped vehicles drive off, or 20 minutes). Each incident warns a phone once.
 - **"POSSIBLE then CONFIRMED" is two warnings.** That is the one allowed upgrade: a soft chime, then the spoken warning.
+- **Two test runs within two minutes share one incident.** A second run's stops join the first run's open incident, so its
+  phone is warned about a pile-up confirmed earlier, and the printed time looks long. Wait two minutes between runs.
 - **Fewer concurrent runs than expected.** The account allows 10 Lambda executions at once. It caps cost too.
 
 ## Known sharp edges
