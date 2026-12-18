@@ -65,6 +65,45 @@ that happened seconds ago. See the research notes in docs/SOURCES.md.
 
 In the demo deployment SnapToRoads is off and Cedar runs inside the Lambdas (see the status section).
 
+The same thing as a picture (GitHub draws it from the text below):
+
+```mermaid
+flowchart LR
+  subgraph Phones["Android phones (Kotlin)"]
+    A["Phone A: sudden stop or SOS"]
+    B["Phone B: warning, voice and map"]
+  end
+  subgraph AWS["AWS ap-south-1"]
+    IOT["IoT Core<br/>rules check every message"]
+    POS[("DynamoDB<br/>Positions")]
+    CAND["Lambda: candidate<br/>make or join an incident"]
+    SFN["Step Functions<br/>re-check every 5 s"]
+    TGT["Lambda: targets<br/>who is behind, Cedar policy"]
+    DEC[("DynamoDB<br/>Incidents, Alerts, Decisions")]
+    FOG["Lambda: fog gate<br/>every 15 min, Open-Meteo"]
+    API["API Gateway + Lambda<br/>public read-only view"]
+    S3[("S3<br/>hourly decision archive")]
+    COG["Cognito<br/>short-lived credentials"]
+  end
+  A -- "stop / SOS (t0)" --> IOT
+  A -- "position, 1 per second" --> IOT
+  IOT --> POS
+  IOT -- "valid stops only" --> CAND
+  CAND --> DEC
+  CAND --> SFN
+  SFN --> TGT
+  CAND --> TGT
+  POS --> TGT
+  TGT --> DEC
+  TGT -- "warning (t3)" --> IOT
+  IOT -- "kohra/alert/phone" --> B
+  FOG -- "retained forecast" --> IOT
+  COG -. "credentials" .-> A
+  COG -. "credentials" .-> B
+  DEC --> API
+  DEC --> S3
+```
+
 Hot path: phone A stop (t0) -> IoT rule -> `candidate` (t1) -> incident updated (t2) -> `targets` publishes (t3) ->
 phone B audio starts (t4). Step Functions is **off** the hot path. **No Amazon Location tracker or geofence** is used:
 they are charged per position update (the cost trap at 1 Hz); a CDK test enforces zero Location resources.
