@@ -98,14 +98,12 @@ export function makeDeps(over: Partial<Deps> = {}) {
   const snap = new FakeSnap();
   const authorizer = new CedarAuthorizer();
   const started: string[] = [];
-  const events: { type: string; detail: Record<string, unknown> }[] = [];
   const published: { topic: string; payload: Record<string, unknown>; qos?: number }[] = [];
   let now = T0;
   let n = 0;
   const deps: Deps & { clock: { advance(ms: number): void; set(t: number): void } } = {
     repo, snap, authorizer,
     workflow: { async start(id: string) { started.push(id); return `arn:aws:states:ap-south-1:000000000000:execution:incident:${id}`; } },
-    events: { async put(type: string, detail: Record<string, unknown>) { events.push({ type, detail }); } },
     iot: { async publish(topic: string, payload: object, opts?: { qos?: 0 | 1 }) { published.push({ topic, payload: payload as Record<string, unknown>, qos: opts?.qos }); } },
     now: () => now,
     newId: () => `id-${++n}`,
@@ -113,7 +111,7 @@ export function makeDeps(over: Partial<Deps> = {}) {
     ...over,
   };
   registerCorridor('dme-nuh', testCorridor('dme-nuh'));
-  return { deps, repo, snap, authorizer, started, events, published };
+  return { deps, repo, snap, authorizer, started, published };
 }
 
 /** A stop event on the N carriageway at a chainage; the trace shows the vehicle arriving from the south. */

@@ -2,7 +2,7 @@
   "name": "@kohra/lambdas",
   "version": "0.1.0",
   "private": true,
-  "description": "Kohra Alert Lambdas (TypeScript, Node.js 22): candidate, targets, fog-gate, dash-publisher",
+  "description": "Kohra Alert Lambdas (TypeScript, Node.js 22): candidate, targets, fog-gate",
   "scripts": {
     "test": "jest",
     "build": "tsc --noEmit",
@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.700.0",
-    "@aws-sdk/client-eventbridge": "^3.700.0",
     "@aws-sdk/client-geo-routes": "^3.700.0",
     "@aws-sdk/client-iot-data-plane": "^3.700.0",
     "@aws-sdk/client-sfn": "^3.700.0",

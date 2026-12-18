@@ -81,9 +81,10 @@ describe('cost and safety', () => {
     expect(text).not.toContain('kohra/alert');
   });
 
-  test('the dashboard identity can only subscribe to kohra/dash/*', () => {
-    const text = JSON.stringify(Object.values(t.findResources('AWS::IAM::Policy')));
-    expect(text).toContain('topicfilter/kohra/dash/*');
+  test('the product is the phone app only: one identity pool, no web hosting, no event bus', () => {
+    t.resourceCountIs('AWS::Cognito::IdentityPool', 1);
+    t.resourceCountIs('AWS::Amplify::App', 0);
+    t.resourceCountIs('AWS::Events::EventBus', 0);
   });
 });
 
@@ -114,7 +115,7 @@ describe('policy gate', () => {
   });
 });
 
-describe('workflow, schedule and bus', () => {
+describe('workflow and schedule', () => {
   test('a STANDARD state machine that waits 5 s, invokes targets and loops until CLOSED', () => {
     t.hasResourceProperties('AWS::StepFunctions::StateMachine', { StateMachineType: 'STANDARD' });
     const def = JSON.stringify((Object.values(t.findResources('AWS::StepFunctions::StateMachine')) as any[])[0].Properties.DefinitionString);
@@ -123,11 +124,6 @@ describe('workflow, schedule and bus', () => {
 
   test('an EventBridge Scheduler at rate(15 minutes) for the fog gate', () => {
     t.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'rate(15 minutes)' });
-  });
-
-  test('an event bus named kohra with a rule that feeds the dash-publisher', () => {
-    t.hasResourceProperties('AWS::Events::EventBus', { Name: 'kohra' });
-    t.hasResourceProperties('AWS::Events::Rule', { EventPattern: { source: ['kohra.alert'], 'detail-type': ['IncidentStateChanged'] } });
   });
 
   test('targets must not depend on the state machine: no circular dependency, and only candidate knows its ARN', () => {
@@ -150,9 +146,9 @@ describe('lambdas', () => {
     expect(offFns.every((f) => f.Properties.Environment.Variables.SNAP_MODE === 'off')).toBe(true);
   });
 
-  test('each function ships its OWN code: four different asset keys (they once all shared the candidate bundle)', () => {
+  test('each function ships its OWN code: three different asset keys (they once all shared the candidate bundle)', () => {
     const fns = (Object.values(t.findResources('AWS::Lambda::Function')) as any[]).filter((f) => f.Properties.Runtime === 'nodejs22.x');
-    expect(new Set(fns.map((f) => f.Properties.Code.S3Key)).size).toBe(4);
+    expect(new Set(fns.map((f) => f.Properties.Code.S3Key)).size).toBe(3);
   });
 
   test('the fog gate may publish a retained message', () => {
@@ -162,10 +158,10 @@ describe('lambdas', () => {
     expect(JSON.stringify(retain[0].Resource)).toContain('topic/kohra/fog/*');
   });
 
-  test('four Node.js 22 functions, bundled with the corridor files', () => {
+  test('three Node.js 22 functions, bundled with the corridor files', () => {
     const fns = Object.values(t.findResources('AWS::Lambda::Function')) as any[];
     const ours = fns.filter((f) => f.Properties.Runtime === 'nodejs22.x');
-    expect(ours).toHaveLength(4);
+    expect(ours).toHaveLength(3);
     expect(ours[0].Properties.Environment.Variables.CORRIDOR_DIR).toBe('/var/task/corridors');
   });
 });

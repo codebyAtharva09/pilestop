@@ -1,5 +1,4 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { GeoRoutesClient, SnapToRoadsCommand } from '@aws-sdk/client-geo-routes';
 import { IoTDataPlaneClient, PublishCommand } from '@aws-sdk/client-iot-data-plane';
 import { SFNClient, StartExecutionCommand, ExecutionAlreadyExists } from '@aws-sdk/client-sfn';
@@ -7,7 +6,7 @@ import { BatchIsAuthorizedCommand, VerifiedPermissionsClient } from '@aws-sdk/cl
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'crypto';
 import type { CedarContext } from './decisions';
-import type { Authorizer, AuthRequest, Deps, EventPublisher, IotPublisher, SnapClient, WorkflowStarter } from './ports';
+import type { Authorizer, AuthRequest, Deps, IotPublisher, SnapClient, WorkflowStarter } from './ports';
 import { LocalCedarAuthorizer } from './cedar-local';
 import { DynamoRepo } from './repo';
 import type { Fix } from './types';
@@ -90,14 +89,6 @@ export class SfnStarter implements WorkflowStarter {
   }
 }
 
-export class BusEvents implements EventPublisher {
-  constructor(private client = new EventBridgeClient({ region }), private bus = process.env.EVENT_BUS ?? 'kohra') {}
-
-  async put(detailType: string, detail: Record<string, unknown>) {
-    await this.client.send(new PutEventsCommand({ Entries: [{ EventBusName: this.bus, Source: 'kohra.alert', DetailType: detailType, Detail: JSON.stringify(detail) }] }));
-  }
-}
-
 export class IotPublish implements IotPublisher {
   constructor(private client = new IoTDataPlaneClient({ region, endpoint: process.env.IOT_ENDPOINT ? `https://${process.env.IOT_ENDPOINT}` : undefined })) {}
 
@@ -112,7 +103,6 @@ export function realDeps(): Deps {
     repo: new DynamoRepo(DynamoDBDocumentClient.from(new DynamoDBClient({ region }), { marshallOptions: { removeUndefinedValues: true } })),
     snap: new LocationSnapper(),
     workflow: new SfnStarter(),
-    events: new BusEvents(),
     iot: new IotPublish(),
     // POLICY_ENGINE=local: the same Cedar policies, run by the open-source Cedar engine in the Lambda (see cedar-local.ts)
     authorizer: process.env.POLICY_ENGINE === 'local' ? new LocalCedarAuthorizer() : new AvpAuthorizer(),
@@ -120,7 +110,5 @@ export function realDeps(): Deps {
     newId: () => randomUUID(),
     snapMode: process.env.SNAP_MODE === 'off' ? 'off' : 'required',
   };
-  const iot = cached.iot;
-  cached.dash = (d) => iot.publish('kohra/dash/decisions', d, { qos: 0 });
   return cached;
 }

@@ -14,11 +14,10 @@ async function setup(level: 'POSSIBLE' | 'CONFIRMED' = 'POSSIBLE', over: Paramet
 
 describe('closing', () => {
   test('POSSIBLE at 121 s is CLOSED', async () => {
-    const { deps, repo, id, events } = await setup();
+    const { deps, repo, id } = await setup();
     deps.clock.advance(121_000);
     expect(await runTargets(deps, id)).toEqual({ status: 'CLOSED', sent: 0, denied: 0 });
     expect(repo.incidents.get(id)!.status).toBe('CLOSED');
-    expect(events.at(-1)!.detail).toMatchObject({ status: 'CLOSED' });
   });
 
   test('POSSIBLE at 119 s is still open', async () => {

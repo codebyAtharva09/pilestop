@@ -23,7 +23,6 @@ const stopIdx = (r: Row[]) => r.findIndex((x) => x.speedKmh < 5);
   const deps: any = {
     repo, snap: new FakeSnap(), authorizer: new CedarAuthorizer(), now: () => now, newId: () => `alert-${published.length + 1}`,
     workflow: { async start(id: string) { log.push(`  Step Functions run started for incident ${id.slice(0, 8)}`); return 'arn'; } },
-    events: { async put(_t: string, d: any) { log.push(`  EventBridge IncidentStateChanged: ${d.level} ${d.status}`); } },
     iot: { async publish(topic: string, p: any) { published.push({ t: Math.round((now - T0) / 1000), topic, p }); } },
   };
   const stopEv = (who: string, rows: Row[], i: number) => ({

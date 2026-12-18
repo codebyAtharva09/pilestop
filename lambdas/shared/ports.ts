@@ -14,11 +14,6 @@ export interface WorkflowStarter {
   start(incidentId: string): Promise<string | undefined>;
 }
 
-export interface EventPublisher {
-  /** EventBridge bus "kohra". */
-  put(detailType: string, detail: Record<string, unknown>): Promise<void>;
-}
-
 export interface IotPublisher {
   publish(topic: string, payload: object, opts?: { qos?: 0 | 1; retain?: boolean }): Promise<void>;
 }
@@ -34,7 +29,6 @@ export type Deps = {
   repo: Repo;
   snap: SnapClient;
   workflow: WorkflowStarter;
-  events: EventPublisher;
   iot: IotPublisher;
   authorizer: Authorizer;
   now: () => number;
@@ -46,8 +40,6 @@ export type Deps = {
    * Use it only if SnapToRoads is unavailable in the account, and say so in the video and README.
    */
   snapMode?: 'required' | 'off';
-  /** Optional: send each decision to the dashboard (kohra/dash/decisions). Best effort, never blocks an alert. */
-  dash?: (decision: Record<string, unknown>) => Promise<void>;
   /** Override for the targeting call made by `candidate` (tests count the calls). */
   runTargets?: (incidentId: string) => Promise<unknown>;
 };

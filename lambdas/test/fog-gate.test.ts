@@ -1,5 +1,4 @@
 import { currentHourVisibility, forecastUrl, isArmed, refreshFog } from '../fog-gate/handler';
-import { publishIncident } from '../dash-publisher/handler';
 import { registerCorridor } from '../shared/corridor';
 import { testCorridor } from './fixtures';
 
@@ -68,10 +67,3 @@ describe('refreshFog', () => {
   });
 });
 
-describe('dash-publisher', () => {
-  test('forwards an incident event to kohra/dash/incidents', async () => {
-    const sent: unknown[] = [];
-    await publishIncident({ publish: async (t, b) => { sent.push([t, b]); } }, { detail: { incidentId: 'i1', level: 'CONFIRMED' } });
-    expect(sent).toEqual([['kohra/dash/incidents', { incidentId: 'i1', level: 'CONFIRMED' }]]);
-  });
-});

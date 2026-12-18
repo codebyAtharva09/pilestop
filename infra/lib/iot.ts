@@ -21,7 +21,6 @@ const arn = (kind: string, name: string) => `arn:aws:iot:${Aws.REGION}:${Aws.ACC
 export class Iot extends Construct {
   readonly endpoint: string;
   readonly identityPoolId: string;
-  readonly dashIdentityPoolId: string;
 
   constructor(scope: Construct, id: string, data: Data, candidate: lambda.IFunction) {
     super(scope, id);
@@ -49,15 +48,6 @@ export class Iot extends Construct {
     }));
     this.attach('PhoneRoles', phones.ref, phoneRole);
     this.identityPoolId = phones.ref;
-
-    // ---- dashboard: may only listen to kohra/dash/*
-    const dash = new cognito.CfnIdentityPool(this, 'DashPool', { allowUnauthenticatedIdentities: true });
-    const dashRole = this.unauthRole('DashRole', dash.ref);
-    dashRole.addToPolicy(new iam.PolicyStatement({ actions: ['iot:Connect'], resources: [arn('client', `kohra-dash-${SUB}`)] }));
-    dashRole.addToPolicy(new iam.PolicyStatement({ actions: ['iot:Subscribe'], resources: [arn('topicfilter', 'kohra/dash/*')] }));
-    dashRole.addToPolicy(new iam.PolicyStatement({ actions: ['iot:Receive'], resources: [arn('topic', 'kohra/dash/*')] }));
-    this.attach('DashRoles', dash.ref, dashRole);
-    this.dashIdentityPoolId = dash.ref;
 
     // ---- rules
     const writeRole = new iam.Role(this, 'RuleRole', { assumedBy: new iam.ServicePrincipal('iot.amazonaws.com') });
@@ -99,7 +89,6 @@ export class Iot extends Construct {
 
     new CfnOutput(this, 'IotEndpoint', { value: this.endpoint });
     new CfnOutput(this, 'IdentityPoolId', { value: this.identityPoolId });
-    new CfnOutput(this, 'DashIdentityPoolId', { value: this.dashIdentityPoolId });
   }
 
   private unauthRole(id: string, poolId: string): iam.Role {
