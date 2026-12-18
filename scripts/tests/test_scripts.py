@@ -13,6 +13,7 @@ import fog_backtest  # noqa: E402
 import latency_report as lr  # noqa: E402
 import render_clips  # noqa: E402
 import write_config  # noqa: E402
+import fog_finder  # noqa: E402
 import deploy_dashboard  # noqa: E402
 import physics  # noqa: E402
 
@@ -170,3 +171,27 @@ class TestDashboardDeploy:
 def test_physics_matches_the_plan_table():
     assert [round(x) for x in physics.stopping_distance(75)] == [31, 36, 67]
     assert [round(x) for x in physics.stopping_distance(60)] == [25, 23, 48]
+
+
+class TestFogFinder:
+    TOWNS = {"A": (28.0, 77.0), "B": (27.0, 78.0)}
+    NOW = datetime(2026, 12, 18, 16, 40, tzinfo=fog_finder.IST)
+
+    def payload(self, values):
+        return {"hourly": {"time": [f"2026-12-{d:02d}T{h:02d}:00" for d, h in values], "visibility": list(values.values())}}
+
+    def test_only_foggy_towns_are_listed_lowest_first_with_their_window(self):
+        a = self.payload({(18, 16): 8000, (19, 5): 400, (19, 6): 150, (19, 9): 5000})
+        b = self.payload({(18, 16): 9000, (19, 5): 7000})
+        found = fog_finder.find_fog(self.TOWNS, [a, b], self.NOW)
+        assert [e["town"] for e in found] == ["A"]
+        e = found[0]
+        assert (e["now_m"], e["lowest_m"], e["lowest_at"].hour, e["first_at"].hour, e["last_at"].hour) == (8000, 150, 6, 5, 6)
+
+    def test_hours_outside_the_window_and_missing_values_are_ignored(self):
+        a = self.payload({(18, 10): 50, (18, 16): None, (20, 23): 50})
+        assert fog_finder.find_fog(self.TOWNS, [a, a], self.NOW) == []
+
+    def test_exactly_the_limit_is_not_fog(self):
+        a = self.payload({(18, 17): 1000})
+        assert fog_finder.find_fog(self.TOWNS, [a, a], self.NOW) == []
