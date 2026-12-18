@@ -33,3 +33,10 @@ cdk.context.json
 android/core/build/
 android/.kotlin/
 android/build/
+
+# per-account deployment config written by scripts/write_config.py
+android/app/src/main/assets/config.json
+dashboard/public/config.json
+__pycache__/
+.pytest_cache/
+node_modules/
