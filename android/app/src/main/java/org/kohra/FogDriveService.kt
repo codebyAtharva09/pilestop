@@ -1,0 +1,266 @@
+package org.kohra
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import org.kohra.alert.AlertHandler
+import org.kohra.alert.AlertPlayer
+import org.kohra.detect.Exclusions
+import org.kohra.detect.StopConfig
+import org.kohra.detect.StopDetector
+import org.kohra.location.FusedSource
+import org.kohra.location.LocationSource
+import org.kohra.net.Alert
+import org.kohra.net.AppConfig
+import org.kohra.net.AwsCredentials
+import org.kohra.net.CognitoCredentials
+import org.kohra.net.HttpsPost
+import org.kohra.net.Messages
+import org.kohra.net.MqttClient
+import org.kohra.net.Topics
+import org.kohra.replay.ReplayController
+import org.kohra.replay.ReplaySource
+import org.kohra.time.NtpClient
+
+/**
+ * Fog Drive: a foreground service (type "location") that owns the location source, the stop
+ * detector, the MQTT connection and the alert player. It is always started from a visible tap, so
+ * ACCESS_BACKGROUND_LOCATION is not needed. Location is sent only while this service runs.
+ *
+ * NOTE: not compiled in the environment that produced it (no Android SDK there). The pure logic it
+ * calls (org.kohra core module) is unit-tested; this wiring is verified on a phone by go/no-go
+ * tests G1 and G2 and by test B1 (screen off, phone locked).
+ */
+class FogDriveService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private lateinit var prefs: Prefs
+    private lateinit var player: AlertPlayer
+    private var mqtt: MqttClient? = null
+    private var source: LocationSource? = null
+    private var pipeline: Pipeline? = null
+    private var identity: AwsCredentials? = null
+    private val handler = AlertHandler { FogDriveState.replay.value }
+    @Volatile private var offsetMs: Long? = null
+    @Volatile private var trialId: String? = null
+
+    private fun networkNow(): Long = System.currentTimeMillis() + (offsetMs ?: 0L)
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        player = AlertPlayer(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> { stopDrive(); return START_NOT_STICKY }
+            ACTION_SOS -> { if (pipeline?.sos() != true) FogDriveState.setMessage("SOS works only when stopped") }
+            ACTION_TEST_REPLAY -> startReplay(intent.getStringExtra(EXTRA_TRACE) ?: "dme-nuh/A_stop", networkNow() + 5_000, "LOCAL")
+            else -> if (!FogDriveState.running.value) startDrive()
+        }
+        return START_STICKY
+    }
+
+    // ---------------------------------------------------------------- start / stop
+
+    private fun startDrive() {
+        startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        FogDriveState.setRunning(true)
+        val cfg = AppConfig.load(this)
+        if (cfg == null) {
+            FogDriveState.setMessage("Not linked to AWS: assets/config.json is missing (run cdk deploy)")
+            return
+        }
+        scope.launch {
+            // 1. time sync, so timestamps from this phone and the other one are comparable
+            offsetMs = NtpClient.measureOffsetMs()
+            FogDriveState.setClockOffset(offsetMs)
+            if (offsetMs == null) FogDriveState.setMessage("Time sync failed: trials will not be measured")
+
+            // 2. identity and MQTT
+            val http = HttpsPost()
+            val cognito = CognitoCredentials(cfg.region, cfg.identityPoolId, http)
+            val creds = runCatching { cognito.fetch(prefs.identityId) }.getOrElse {
+                FogDriveState.setMessage("Sign-in failed: ${it.message}"); return@launch
+            }
+            prefs.identityId = creds.identityId
+            identity = creds
+            val device = creds.identityId
+            val client = MqttClient(
+                cfg, credentials = { cognito.fetch(prefs.identityId).also { identity = it } },
+                subscriptions = listOf(
+                    Topics.alert(device) to ::onAlertMessage,
+                    Topics.control(device) to ::onControlMessage,
+                    Topics.FOG_ALL to ::onFogMessage,
+                ),
+                scope = scope,
+            )
+            mqtt = client
+            client.connect()
+            launch { watchConnection(client) }
+
+            // 3. pipeline: location -> stop rule -> messages
+            val config = runCatching { StopConfig.fromJson(assets.open("defaults.json").bufferedReader().readText()) }.getOrDefault(StopConfig())
+            val exclusions = loadExclusions()
+            pipeline = Pipeline(
+                deviceId = device, vehicleType = prefs.vehicleType, publisher = client,
+                detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
+                isReplay = { FogDriveState.replay.value },
+            )
+            useSource(FusedSource(this@FogDriveService) { offsetMs ?: 0L })
+
+            // 4. keep the clock offset fresh
+            while (isActive) {
+                delay(10 * 60_000L)
+                offsetMs = NtpClient.measureOffsetMs() ?: offsetMs
+                FogDriveState.setClockOffset(offsetMs)
+            }
+        }
+    }
+
+    private fun stopDrive() {
+        source?.stop(); source = null
+        mqtt?.disconnect(); mqtt = null
+        FogDriveState.setRunning(false); FogDriveState.setReplay(false); FogDriveState.showAlert(null)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+
+    private fun useSource(next: LocationSource) {
+        source?.stop()
+        source = next
+        next.start { f ->
+            FogDriveState.setFix(f.speedKmh, f.accM)
+            pipeline?.onFix(f)
+        }
+    }
+
+    private suspend fun watchConnection(client: MqttClient) {
+        while (scope.isActive) {
+            FogDriveState.setConnected(client.isConnected.value, client.lastConnectedMs)
+            delay(1_000)
+        }
+    }
+
+    // ---------------------------------------------------------------- incoming messages
+
+    private fun onAlertMessage(json: String) {
+        val a = runCatching { Alert.parse(json) }.getOrNull() ?: return
+        if (!handler.shouldPlay(a, networkNow())) return             // expired, duplicate, or replay mismatch
+        FogDriveState.showAlert(FogDriveState.AlertShown(a, System.currentTimeMillis()))
+        showAlertNotification(a)
+        player.play(handler.clipFor(a), handler.hasVoice(a)) {
+            val device = identity?.identityId ?: return@play
+            val t4 = networkNow()                                    // already phone clock + offset
+            mqtt?.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId), 1)
+        }
+    }
+
+    private fun onControlMessage(json: String) {
+        val j = runCatching { JSONObject(json) }.getOrNull() ?: return
+        if (j.optString("cmd") != "START_REPLAY") return
+        trialId = j.optString("trialId")
+        startReplay(j.getString("traceId"), j.getLong("startAtMs"), trialId)
+    }
+
+    private fun onFogMessage(json: String) {
+        val j = runCatching { JSONObject(json) }.getOrNull() ?: return
+        FogDriveState.setFogRisk(
+            if (j.optBoolean("armed")) "Fog risk HIGH (Open-Meteo, ${j.optInt("visibilityM")} m)" else "Fog risk low (forecast ${j.optInt("visibilityM")} m)",
+        )
+    }
+
+    /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */
+    private fun startReplay(traceId: String, startAtMs: Long, trial: String?) {
+        trialId = trial
+        val delay = ReplayController.delayMs(startAtMs, System.currentTimeMillis(), offsetMs)
+        if (delay == null) { FogDriveState.setMessage("Replay refused: no time sync"); return }
+        val csv = runCatching { assets.open("traces/$traceId.csv").bufferedReader().readText() }.getOrElse {
+            FogDriveState.setMessage("Unknown trace $traceId"); return
+        }
+        FogDriveState.setReplay(true)
+        val src = ReplaySource(csv, clock = { networkNow() })
+        source?.stop(); source = src
+        src.startAt(startAtMs) { f ->
+            FogDriveState.setFix(f.speedKmh, f.accM)
+            pipeline?.onFix(f)
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private fun loadExclusions(): Exclusions {
+        val texts = (assets.list("corridors") ?: emptyArray()).filter { it.endsWith(".exclusions.geojson") }
+            .map { assets.open("corridors/$it").bufferedReader().readText() }
+        return if (texts.isEmpty()) Exclusions(emptyList()) else Exclusions.fromGeoJson(*texts.toTypedArray())
+    }
+
+    private fun networkLabel(): String {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        return when {
+            caps == null -> "NONE"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WIFI"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "CELLULAR"
+            else -> "OTHER"
+        }
+    }
+
+    private fun ongoing(text: String): Notification {
+        ensureChannels()
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CH_ONGOING).setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("Kohra Alert").setContentText(text).setContentIntent(open).setOngoing(true).build()
+    }
+
+    /** Wakes the screen on an alert (full-screen intent); falls back to a heads-up notification if not granted. */
+    private fun showAlertNotification(a: Alert) {
+        ensureChannels()
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val text = if (a.level == "POSSIBLE") "आगे ट्रैफिक धीमा हो सकता है" else "सावधान! आगे ${a.distanceBucketM} मीटर पर वाहन रुके हैं। गति कम करें।"
+        val n = NotificationCompat.Builder(this, CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("Kohra Alert").setContentText(text).setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM).setFullScreenIntent(open, true).setAutoCancel(true).build()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ALERT_ID, n)
+    }
+
+    private fun ensureChannels() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel(CH_ONGOING, getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_ALERT, getString(R.string.notification_alert_channel), NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    companion object {
+        const val ACTION_STOP = "org.kohra.STOP"
+        const val ACTION_SOS = "org.kohra.SOS"
+        const val ACTION_TEST_REPLAY = "org.kohra.TEST_REPLAY"
+        const val EXTRA_TRACE = "trace"
+        private const val CH_ONGOING = "fogdrive"
+        private const val CH_ALERT = "alerts"
+        private const val NOTIF_ID = 1
+        private const val NOTIF_ALERT_ID = 2
+        @Suppress("unused") private const val TAG = "FogDrive"
+    }
+}

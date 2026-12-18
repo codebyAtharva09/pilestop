@@ -1,0 +1,41 @@
+package org.kohra
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.kohra.net.Alert
+
+/** What the screens show. Written by FogDriveService, read by Compose. Nothing here is persisted. */
+object FogDriveState {
+    data class AlertShown(val alert: Alert, val shownAtMs: Long)
+
+    private val _running = MutableStateFlow(false)
+    private val _replay = MutableStateFlow(false)
+    private val _speedKmh = MutableStateFlow(0f)
+    private val _accM = MutableStateFlow<Float?>(null)
+    private val _connected = MutableStateFlow(false)
+    private val _lastConnectedMs = MutableStateFlow<Long?>(null)
+    private val _clockOffsetMs = MutableStateFlow<Long?>(null)
+    private val _fogRisk = MutableStateFlow<String?>(null)
+    private val _alert = MutableStateFlow<AlertShown?>(null)
+    private val _message = MutableStateFlow<String?>(null)
+
+    val running: StateFlow<Boolean> = _running
+    val replay: StateFlow<Boolean> = _replay
+    val speedKmh: StateFlow<Float> = _speedKmh
+    val accM: StateFlow<Float?> = _accM
+    val connected: StateFlow<Boolean> = _connected
+    val lastConnectedMs: StateFlow<Long?> = _lastConnectedMs
+    val clockOffsetMs: StateFlow<Long?> = _clockOffsetMs
+    val fogRisk: StateFlow<String?> = _fogRisk
+    val alert: StateFlow<AlertShown?> = _alert
+    val message: StateFlow<String?> = _message
+
+    fun setRunning(v: Boolean) { _running.value = v }
+    fun setReplay(v: Boolean) { _replay.value = v }
+    fun setFix(speedKmh: Float, accM: Float) { _speedKmh.value = speedKmh; _accM.value = accM }
+    fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
+    fun setClockOffset(v: Long?) { _clockOffsetMs.value = v }
+    fun setFogRisk(v: String?) { _fogRisk.value = v }
+    fun showAlert(a: AlertShown?) { _alert.value = a }
+    fun setMessage(v: String?) { _message.value = v }
+}
