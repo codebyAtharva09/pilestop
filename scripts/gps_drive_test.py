@@ -8,12 +8,16 @@ and stops (data/traces/dme-nuh/A_stop.csv), then reads DynamoDB to see whether t
 
     python scripts/gps_drive_test.py --adb /path/to/adb --serial emulator-5554 [--region ap-south-1]
 
-KNOWN RESULT (19 Dec 2026): this ends FAIL, and that is a finding, not a script bug. The emulator's fused location
-smooths speed: braking from 75 km/h reads 57, 50, 21, 0.2 km/h over about 8 s, so the "drop to 10 km/h within 4 s"
-rule and the "hold" rule (which needs a fix of 40 km/h or more just before the slow stretch) both stay silent and no stop
-is sent. Real phones may smooth less; that is not measured. See "Known limits" in the README.
+RESULTS (19 Dec 2026), both observed:
+  default (sharp stop, 75 km/h to 0 in one second): PASS. The backend opened a NEW incident with replay=false at the stop
+  point, so GPS, the phone's location handling, the service, the stop rule, MQTT and the cloud all worked on live fixes.
+  --gradual (the trace's 3-second braking): FAIL, and that is a finding. The emulator's fused location smooths speed:
+  braking from 75 km/h reads 57, 50, 21, 0.2 km/h over about 8 s, so the "drop to 10 km/h within 4 s" rule and the
+  "hold" rule (which needs a 40 km/h fix just before the slow stretch) both stay silent. Real phones may smooth less;
+  that is not measured. See "Known limits" in the README.
 
-Start Fog Drive on the emulator first (setup done, location allowed). Uses your AWS developer credentials to read only.
+Wait 5 minutes between runs (the phone ignores a second stop for 2 minutes, and a second stop near an open incident joins it
+instead of creating a new one, which this script would report as a failure). Start Fog Drive on the emulator first (setup done, location allowed). Uses your AWS developer credentials to read only.
 """
 import argparse
 import csv
@@ -39,6 +43,7 @@ def main() -> int:
     ap.add_argument("--serial", default="emulator-5554")
     ap.add_argument("--region", default="ap-south-1")
     ap.add_argument("--stack", default="KohraAlert")
+    ap.add_argument("--gradual", action="store_true", help="play the trace's 3-second braking instead of a sharp stop")
     ap.add_argument("--trace", default=str(ROOT / "data" / "traces" / "dme-nuh" / "A_stop.csv"))
     a = ap.parse_args()
     import boto3
@@ -50,9 +55,12 @@ def main() -> int:
     before = {i["incidentId"] for i in scan_all(inc_table)}
 
     pts = load(Path(a.trace))
+    if not a.gradual:  # keep the 75 km/h part, then stop dead in one second
+        fast = [p for p in pts if p["kmh"] >= 70]
+        pts = fast + [dict(fast[-1], kmh=0.0)] * 25
     stop = pts[-1]
     print(f"playing {len(pts)} s of GPS into {a.serial}: {pts[0]['kmh']:.0f} km/h, then stopping at {stop['lat']:.4f},{stop['lon']:.4f}")
-    for p in pts + [pts[-1]] * 6:  # hold the stop for 6 more seconds
+    for p in pts + [pts[-1]] * 6:  # hold the stop a little longer
         t0 = time.time()
         # emulator console: geo fix <lon> <lat> <altitude> <satellites> <speed in knots>
         subprocess.run([a.adb, "-s", a.serial, "emu", "geo", "fix", f"{p['lon']:.7f}", f"{p['lat']:.7f}", "200", "12",
@@ -67,7 +75,7 @@ def main() -> int:
                 continue
             lat, lon = float(i.get("lat", 0)), float(i.get("lon", 0))
             if abs(lat - stop["lat"]) < 0.01 and abs(lon - stop["lon"]) < 0.01:
-                print(f"OK: a NEW incident was opened by the emulator's own GPS: state {i.get('state')}, replay={i.get('replay')}")
+                print(f"OK: a NEW incident was opened by the emulator's own GPS: level {i.get('level')}, replay={i.get('replay')}")
                 return 0
         time.sleep(3)
     print("FAIL: no new incident near the stop; check that Fog Drive is running, and the emulator's location setting")

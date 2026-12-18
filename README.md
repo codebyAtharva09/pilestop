@@ -237,7 +237,7 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 ## Known limits
 
 - It only helps vehicles that carry the app.
-- **The stop rule has only been tested on replayed fixes, and one live-GPS test failed.** On an Android emulator fed a drive through its own location system (`scripts/gps_drive_test.py`), braking from 75 km/h reached 0 only after about 8 s of smoothed speed readings, so neither stop rule fired and no stop was sent. Real phones may smooth less; we have not measured one. The thresholds (`dropWithinS` 4 s) may need loosening once there is real-vehicle data.
+- **Live GPS has been tested only on an emulator, and only for sharp stops.** `scripts/gps_drive_test.py` feeds an emulator a drive through its own location system. A sudden stop (75 km/h to 0 in a second) made the phone publish a stop and the cloud open a real (`replay=false`) incident: passed in 2 of 3 attempts (the failed attempt was not explained). Braking over 3 seconds failed, because the emulator smooths speed so that the drop takes about 8 s and neither stop rule fires. Real phones may smooth less; we have not measured one, and nothing has been tested on a moving vehicle. The thresholds (`dropWithinS` 4 s) may need loosening once there is real-vehicle data.
 - A sudden stop is not proof of a crash; a single stop triggers only a chime (`POSSIBLE`) until a second stop or SOS confirms it.
 - Poor GPS (`> 30 m` accuracy or `> 10 s` old) or ambiguous road matching (such as flyovers or parallel service roads) makes the Cedar policy gate withhold the alert.
 - Mobile network gaps and aggressive OEM battery managers can interrupt background location and alerts unless the app is whitelisted.
