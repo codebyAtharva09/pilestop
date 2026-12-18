@@ -28,8 +28,9 @@ system is unsure (poor GPS, wrong or ambiguous road, already warned) it sends no
 ## Results
 
 In the cloud the decision took 113 ms at the median and 283 ms at the 95th percentile over 50 trials
-(`docs/latency.md`). This excludes the mobile network. On a tablet, a replayed drive received the warning from the
-deployed stack while two stopped vehicles were simulated from a laptop.
+(`docs/latency.md`). On two real devices over Wi-Fi, a tablet's stop and SOS reached a second phone as a spoken
+warning in 1.1 s at the median (8 runs, 0.9 to 2.4 s). Both are replayed drives, nothing was tested on a moving vehicle,
+and mobile data was not tested.
 
 ## What is real and what is simulated
 

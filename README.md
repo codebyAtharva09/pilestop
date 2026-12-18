@@ -6,8 +6,9 @@
 
 > Status (18 Dec 2026): **deployed and tested on real AWS (Mumbai, ap-south-1).** A real tablet's replayed stop
 > got the spoken warning for two stopped vehicles simulated from a laptop; a laptop-only run of scenario I1 got
-> the alert to the phone behind and refused the other carriageway. **In the cloud the decision took 113 ms at the median and 283 ms at the 95th percentile** (50 trials,
-> [docs/latency.md](docs/latency.md)); phone-to-phone time has not been measured. Advisory only: Kohra Alert does not replace safe driving and can miss stops.
+> the alert to the phone behind and refused the other carriageway. **In the cloud the decision took 113 ms at the median and 283 ms at the 95th percentile** (50 trials);
+> on two real devices over Wi-Fi the stop-to-sound time was 1.1 s at the median (8 runs, 0.9 to 2.4 s). See
+> [docs/latency.md](docs/latency.md). Advisory only: Kohra Alert does not replace safe driving and can miss stops.
 
 ![tests](https://github.com/codebyAtharva09/pilestop/actions/workflows/tests.yml/badge.svg)
 
@@ -114,7 +115,7 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
   each phone. **An hourly archive** copies the decision log to a private S3 bucket that deletes files after 7 days. Both
   can only read the tables; neither can change an alert.
 - The GitHub workflow runs the Kotlin tests on Amazon Corretto 17.
-- Not done yet: the phone-to-phone latency run (needs two phones).
+- Not done yet: a larger phone-to-phone run (50 trials) and a test on mobile data.
 
 ### Measured numbers
 
@@ -123,6 +124,7 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
 | Alert time p50, stopped phone at rest to audio on phone B | not measured yet |
 | Alert time p95 | not measured yet |
 | Cloud only, backend receive to publish, p50 / p95 (50 warm trials) | 113 ms / 283 ms |
+| Stop to sound on a second phone, median (8 runs, Wi-Fi, min 0.9 s, max 2.4 s) | 1,116 ms |
 | False alerts in the negative tests (N1 to N5) | not measured yet |
 
 Fog gate backtest on the Nuh and Mathura mornings: run `python scripts/fog_backtest.py > docs/backtest.csv`. It is

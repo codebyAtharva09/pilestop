@@ -9,7 +9,7 @@ is for (impact).
 
 **Rules for this video**
 - Every number on screen is either from `docs/SOURCES.md` or measured by us. The only measured time is the cloud time
-  in `docs/latency.md`; never present it as phone-to-phone time.
+  in `docs/latency.md`; present it as cloud time. The phone-to-phone figure is 1.1 s median over 8 runs on Wi-Fi.
 - Never film while driving. The device lies on a table and replays a trace; say so on screen.
 - The proof shot uses one Android device; the two stopped vehicles come from a laptop. Say exactly that.
 - Never say "prevents crashes" or "saves lives". Say "warns the drivers behind" and "measured".
@@ -114,7 +114,8 @@ Read at a calm pace. About 330 words.
 | Nuh, ~18 vehicles in 15 min, visibility 10-15 m | SOURCES.md [6] | Confirmed with caveats |
 | 67 m to stop at 75 km/h | Our calculation, `scripts/physics.py` (1.5 s, 6 m/s2) | Say "our calculation" on screen |
 | Forecast said yes for Nuh, no for Mathura | `docs/backtest.csv` (Open-Meteo historical forecast, 18 Dec 2026 run) | Model output, not an observation |
-| Cloud decision time | `docs/latency.md` (server timestamps, 50 trials) | Cloud only; phone-to-phone not measured |
+| Cloud decision time | `docs/latency.md` (server timestamps, 50 trials) | Cloud only |
+| Stop to sound, two real devices | `docs/latency.md` (8 runs, Wi-Fi) | Median 1.1 s, range 0.9 to 2.4 s; replayed drives |
 
 ## Title, thumbnail, description
 
