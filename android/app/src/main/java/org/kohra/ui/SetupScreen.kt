@@ -46,7 +46,7 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("कोहरा अलर्ट", style = MaterialTheme.typography.headlineLarge)
+        Text("Kohra Alert", style = MaterialTheme.typography.headlineLarge)
         Text("Kohra Alert warns drivers behind a vehicle that has stopped suddenly in fog.", style = MaterialTheme.typography.bodyLarge)
 
         Text("What we collect and why", style = MaterialTheme.typography.titleMedium)

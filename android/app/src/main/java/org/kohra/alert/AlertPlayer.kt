@@ -13,7 +13,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Plays an alert: a soft two-tone chime, then (for CONFIRMED) the cached Hindi clip, on the alarm
+ * Plays an alert: a soft two-tone chime, then (for CONFIRMED) the cached voice clip (Indian English), on the alarm
  * stream so it is audible with the screen off, with transient audio focus and a volume ramp from
  * 0.3 to 1.0 over 1 s (a sudden blast could itself cause harsh braking).
  *
