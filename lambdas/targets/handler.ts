@@ -12,6 +12,9 @@ import type { Alert, Decision, Fix, Incident, Position } from '../shared/types';
 const SNAP_TIMEOUT_MS = 1_500;
 const MAX_POSITION_AGE_MS = 10_000;
 
+/** The Verified Permissions timeout: 800 ms by default; AVP_TIMEOUT_MS can raise it if the measured p95 needs it. Still fails closed. */
+export const avpTimeoutMs = () => Number(process.env.AVP_TIMEOUT_MS) || DEFAULTS.avpTimeoutMs;
+
 export type TargetsResult = { status: 'OPEN' | 'CLOSED'; sent: number; denied: number };
 
 async function close(deps: Deps, inc: Incident, now: number): Promise<TargetsResult> {
@@ -61,10 +64,10 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
     const quick = project(corridor, { lat: p.lat, lon: p.lon, headingDeg: p.headingDeg, recent: p.recent });
     if (quick.status === 'OUTSIDE') { log(p.deviceId, 'DENY', ['F-OUTSIDE-CORRIDOR'], { status: 'OUTSIDE' }); continue; }
 
-    // 5. SnapToRoads only for these phones; any failure fails closed
+    // 5. SnapToRoads only for these phones; any failure fails closed (emergency switch: our projection only)
     let proj = quick;
-    let confidence = 0;
-    try {
+    let confidence = deps.snapMode === 'off' ? 100 : 0;
+    if (deps.snapMode !== 'off') try {
       const trace: Fix[] = [...p.recent, { ts: p.ts, lat: p.lat, lon: p.lon, speedKmh: p.speedKmh, headingDeg: p.headingDeg }];
       const s = await deps.snap.snap(trace, p.vehicleType === 'CAR' ? 'Car' : 'Truck', SNAP_TIMEOUT_MS);
       proj = project(corridor, { lat: s.lat, lon: s.lon, headingDeg: p.headingDeg, recent: p.recent });
@@ -99,7 +102,7 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
   if (candidates.length > 0) {
     let results: Awaited<ReturnType<Deps['authorizer']['batchIsAuthorized']>> | undefined;
     try {
-      results = await deps.authorizer.batchIsAuthorized(candidates.map((c) => ({ deviceId: c.p.deviceId, incidentId, context: c.ctx })), DEFAULTS.avpTimeoutMs);
+      results = await deps.authorizer.batchIsAuthorized(candidates.map((c) => ({ deviceId: c.p.deviceId, incidentId, context: c.ctx })), avpTimeoutMs());
     } catch {
       for (const c of candidates) log(c.p.deviceId, 'DENY', [F_UNAVAILABLE], { stage: 'VerifiedPermissions' });
       denied += candidates.length;
@@ -108,7 +111,7 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
       for (let i = 0; i < candidates.length; i++) {
         const c = candidates[i];
         const d = decide(results[i] ?? {});
-        log(c.p.deviceId, d.decision, d.reasons, c.ctx);
+        log(c.p.deviceId, d.decision, d.reasons, { ...c.ctx, snap: deps.snapMode ?? 'required' });
         if (d.decision !== 'ALLOW') { denied++; continue; }
 
         // 8. one alert per vehicle per incident: the conditional write is what enforces it
