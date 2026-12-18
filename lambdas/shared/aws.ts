@@ -8,6 +8,7 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'crypto';
 import type { CedarContext } from './decisions';
 import type { Authorizer, AuthRequest, Deps, EventPublisher, IotPublisher, SnapClient, WorkflowStarter } from './ports';
+import { LocalCedarAuthorizer } from './cedar-local';
 import { DynamoRepo } from './repo';
 import type { Fix } from './types';
 
@@ -113,7 +114,8 @@ export function realDeps(): Deps {
     workflow: new SfnStarter(),
     events: new BusEvents(),
     iot: new IotPublish(),
-    authorizer: new AvpAuthorizer(),
+    // POLICY_ENGINE=local: the same Cedar policies, run by the open-source Cedar engine in the Lambda (see cedar-local.ts)
+    authorizer: process.env.POLICY_ENGINE === 'local' ? new LocalCedarAuthorizer() : new AvpAuthorizer(),
     now: () => Date.now(),
     newId: () => randomUUID(),
     snapMode: process.env.SNAP_MODE === 'off' ? 'off' : 'required',
