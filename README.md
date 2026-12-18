@@ -26,6 +26,12 @@ Run the checks yourself against a deployed stack: `python scripts/cloud_smoke.py
 `python scripts/abuse_check.py` (five attacks, all stopped), `python scripts/load_test.py` (50 vehicles at once). The tests
 need no AWS account: see "Run the tests" below.
 
+## The app
+
+Left to right: Fog Drive running (speed, GPS, network and fog risk, with the fog line showing what a nearby airport measured), the full-screen warning, and the map after a warning with the distance to the stopped vehicles counting down. The first screen is from a real Android phone and the other two are from an Android emulator, both connected to the deployed AWS stack. The stopped vehicles were simulated, and the drives are replayed.
+
+![The app: Fog Drive, the warning, and the map](docs/img/screens.png)
+
 ## The problem
 
 In dense fog one crash on an expressway becomes a chain collision, because drivers behind cannot see stopped
