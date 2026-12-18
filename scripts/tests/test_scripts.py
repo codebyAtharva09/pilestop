@@ -15,7 +15,6 @@ import latency_report as lr  # noqa: E402
 import render_clips  # noqa: E402
 import write_config  # noqa: E402
 import fog_finder  # noqa: E402
-import deploy_dashboard  # noqa: E402
 import physics  # noqa: E402
 
 
@@ -124,18 +123,17 @@ class TestRenderClips:
 
 
 class TestConfig:
-    OUT = {"Region": "ap-south-1", "IotEndpoint": "x-ats.iot.ap-south-1.amazonaws.com", "IdentityPoolId": "ap-south-1:p", "DashIdentityPoolId": "ap-south-1:d"}
+    OUT = {"Region": "ap-south-1", "IotEndpoint": "x-ats.iot.ap-south-1.amazonaws.com", "IdentityPoolId": "ap-south-1:p"}
 
-    def test_app_and_dashboard_get_their_own_identity_pool(self):
-        app, dash = write_config.build_config(self.OUT)
-        assert app["identityPoolId"] == "ap-south-1:p" and dash["identityPoolId"] == "ap-south-1:d"
+    def test_the_app_gets_the_phone_identity_pool(self):
+        app = write_config.build_config(self.OUT)
+        assert app["identityPoolId"] == "ap-south-1:p"
         assert set(app) == {"region", "iotEndpoint", "identityPoolId"}
 
     def test_real_cdk_output_names_with_prefixes_and_hashes_are_understood(self):
-        real = {"Region": "ap-south-1", "IotIotEndpointB5D6665E": "e", "IotIdentityPoolId192F4564": "phones",
-                "IotDashIdentityPoolIdA51FD067": "dash", "HostingAmplifyAppIdE73FD021": "d1"}
-        app, dash = write_config.build_config(real)
-        assert (app["iotEndpoint"], app["identityPoolId"], dash["identityPoolId"]) == ("e", "phones", "dash")
+        real = {"Region": "ap-south-1", "IotIotEndpointB5D6665E": "e", "IotIdentityPoolId192F4564": "phones"}
+        app = write_config.build_config(real)
+        assert (app["iotEndpoint"], app["identityPoolId"]) == ("e", "phones")
 
     def test_a_missing_output_stops_with_a_clear_message(self):
         with pytest.raises(SystemExit):
@@ -144,29 +142,6 @@ class TestConfig:
     def test_generated_config_files_are_not_committed(self):
         gi = (SCRIPTS.parent / ".gitignore").read_text(encoding="utf-8")
         assert "config.json" in gi
-
-
-class TestDashboardDeploy:
-    def site(self, tmp_path):
-        (tmp_path / "assets").mkdir()
-        (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
-        (tmp_path / "assets" / "app.js").write_text("x", encoding="utf-8")
-        (tmp_path / "config.json").write_text('{"old": true}', encoding="utf-8")
-        return tmp_path
-
-    def test_zip_holds_the_site_and_the_config_of_this_stack_only(self, tmp_path):
-        import io
-        import zipfile
-        z = zipfile.ZipFile(io.BytesIO(deploy_dashboard.build_zip(self.site(tmp_path), '{"region": "ap-south-1"}')))
-        assert sorted(z.namelist()) == ["assets/app.js", "config.json", "index.html"]
-        assert z.read("config.json") == b'{"region": "ap-south-1"}'
-
-    def test_an_unbuilt_dashboard_stops_with_a_clear_message(self, tmp_path):
-        with pytest.raises(SystemExit, match="npm run build"):
-            deploy_dashboard.build_zip(tmp_path, "{}")
-
-    def test_the_amplify_app_id_is_found_in_the_real_output_name(self):
-        assert write_config.output({"HostingAmplifyAppIdE73FD021": "d1"}, "AmplifyAppId") == "d1"
 
 
 def test_physics_matches_the_plan_table():

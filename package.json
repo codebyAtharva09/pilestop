@@ -6,8 +6,7 @@
   "workspaces": [
     "shared",
     "lambdas",
-    "infra",
-    "dashboard"
+    "infra"
   ],
   "license": "MIT"
 }
