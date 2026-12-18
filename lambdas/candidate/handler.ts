@@ -85,7 +85,12 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
   const chainageM = m.projection.chainageM!;
 
   // 5. join an open incident within 200 m created in the last 120 s, or create a new one
-  const open = await deps.repo.openIncidents(corridorDir, t1 - DEFAULTS.confirmWindowS * 1000);
+  // A real pile-up grows for minutes: a stop within 200 m of an incident that is already CONFIRMED and still open joins it (so
+  // nobody is warned twice for one pile-up). An unconfirmed incident only takes a second stop within the confirmation window,
+  // and a replayed drive keeps the short window throughout, so repeated demo takes at one place stay separate incidents.
+  const shortSince = t1 - DEFAULTS.confirmWindowS * 1000;
+  const open = (await deps.repo.openIncidents(corridorDir, ev.replay ? shortSince : t1 - DEFAULTS.maxIncidentS * 1000))
+    .filter((i) => i.createdAt >= shortSince || (!ev.replay && i.level === 'CONFIRMED'));
   let join = open.find((i) => i.replay === ev.replay && Math.abs(i.chainageM - chainageM) <= DEFAULTS.confirmRadiusM);
 
   for (let attempt = 0; attempt < 3; attempt++) {
