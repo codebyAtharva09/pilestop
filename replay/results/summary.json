@@ -5,8 +5,8 @@
     "arriving": 1,
     "warned_before_reaching_stop": 1,
     "not_warned_in_time": [],
-    "spare_seconds_min": 36.0,
-    "spare_seconds_median": 36.0,
+    "spare_seconds_min": 34.0,
+    "spare_seconds_median": 34.0,
     "wrong_direction_alerts": [],
     "assumptions": [
       "Phone A replays a recorded sudden stop; phone B drives 70 km/h towards it; both are real phones in the live demo.",
@@ -17,9 +17,9 @@
       {
         "device": "phone-b",
         "arrival_s": 60,
-        "alerted_at_s": 24.0,
-        "alert_distance_m": 700,
-        "spare_s": 36.0
+        "alerted_at_s": 26.0,
+        "alert_distance_m": 661,
+        "spare_s": 34.0
       },
       {
         "device": "opposite-1",
@@ -36,8 +36,8 @@
     "arriving": 17,
     "warned_before_reaching_stop": 17,
     "not_warned_in_time": [],
-    "spare_seconds_min": 15.0,
-    "spare_seconds_median": 51.0,
+    "spare_seconds_min": 13.0,
+    "spare_seconds_median": 59.0,
     "wrong_direction_alerts": [],
     "assumptions": [
       "REPLAY of a reported event: about 18 vehicles collided within 15 minutes in visibility of 10-15 m (Hindustan Times Gurugram, 16 Dec 2025; docs/SOURCES.md source 6). Only the count and the 15-minute window come from the report.",
@@ -50,23 +50,23 @@
       {
         "device": "veh-01",
         "arrival_s": 29,
-        "alerted_at_s": 14.0,
-        "alert_distance_m": 292,
-        "spare_s": 15.0
+        "alerted_at_s": 16.0,
+        "alert_distance_m": 253,
+        "spare_s": 13.0
       },
       {
         "device": "veh-02",
         "arrival_s": 54,
-        "alerted_at_s": 14.0,
-        "alert_distance_m": 722,
-        "spare_s": 40.0
+        "alerted_at_s": 16.0,
+        "alert_distance_m": 686,
+        "spare_s": 38.0
       },
       {
         "device": "veh-03",
         "arrival_s": 89,
-        "alerted_at_s": 42.0,
-        "alert_distance_m": 979,
-        "spare_s": 47.0
+        "alerted_at_s": 30.0,
+        "alert_distance_m": 1229,
+        "spare_s": 59.0
       },
       {
         "device": "veh-04",
@@ -78,23 +78,23 @@
       {
         "device": "veh-05",
         "arrival_s": 184,
-        "alerted_at_s": 133.0,
-        "alert_distance_m": 992,
-        "spare_s": 51.0
+        "alerted_at_s": 124.0,
+        "alert_distance_m": 1167,
+        "spare_s": 60.0
       },
       {
         "device": "veh-06",
         "arrival_s": 244,
-        "alerted_at_s": 197.0,
-        "alert_distance_m": 979,
-        "spare_s": 47.0
+        "alerted_at_s": 185.0,
+        "alert_distance_m": 1229,
+        "spare_s": 59.0
       },
       {
         "device": "veh-07",
         "arrival_s": 314,
-        "alerted_at_s": 259.0,
-        "alert_distance_m": 993,
-        "spare_s": 55.0
+        "alerted_at_s": 255.0,
+        "alert_distance_m": 1065,
+        "spare_s": 59.0
       },
       {
         "device": "veh-08",
@@ -106,30 +106,30 @@
       {
         "device": "veh-09",
         "arrival_s": 454,
-        "alerted_at_s": 403.0,
-        "alert_distance_m": 992,
-        "spare_s": 51.0
+        "alerted_at_s": 394.0,
+        "alert_distance_m": 1167,
+        "spare_s": 60.0
       },
       {
         "device": "veh-10",
         "arrival_s": 534,
-        "alerted_at_s": 487.0,
-        "alert_distance_m": 979,
-        "spare_s": 47.0
+        "alerted_at_s": 475.0,
+        "alert_distance_m": 1229,
+        "spare_s": 59.0
       },
       {
         "device": "veh-11",
         "arrival_s": 614,
-        "alerted_at_s": 559.0,
-        "alert_distance_m": 993,
-        "spare_s": 55.0
+        "alerted_at_s": 555.0,
+        "alert_distance_m": 1065,
+        "spare_s": 59.0
       },
       {
         "device": "veh-12",
         "arrival_s": 694,
-        "alerted_at_s": 643.0,
-        "alert_distance_m": 992,
-        "spare_s": 51.0
+        "alerted_at_s": 634.0,
+        "alert_distance_m": 1167,
+        "spare_s": 60.0
       },
       {
         "device": "veh-13",
@@ -141,23 +141,23 @@
       {
         "device": "veh-14",
         "arrival_s": 824,
-        "alerted_at_s": 777.0,
-        "alert_distance_m": 979,
-        "spare_s": 47.0
+        "alerted_at_s": 765.0,
+        "alert_distance_m": 1229,
+        "spare_s": 59.0
       },
       {
         "device": "veh-15",
         "arrival_s": 864,
-        "alerted_at_s": 813.0,
-        "alert_distance_m": 992,
-        "spare_s": 51.0
+        "alerted_at_s": 804.0,
+        "alert_distance_m": 1167,
+        "spare_s": 60.0
       },
       {
         "device": "veh-16",
         "arrival_s": 894,
-        "alerted_at_s": 839.0,
-        "alert_distance_m": 993,
-        "spare_s": 55.0
+        "alerted_at_s": 835.0,
+        "alert_distance_m": 1065,
+        "spare_s": 59.0
       },
       {
         "device": "veh-17",
@@ -181,7 +181,7 @@
     "arriving": 17,
     "warned_before_reaching_stop": 17,
     "not_warned_in_time": [],
-    "spare_seconds_min": 15.0,
+    "spare_seconds_min": 13.0,
     "spare_seconds_median": 154.0,
     "wrong_direction_alerts": [],
     "assumptions": [
@@ -196,23 +196,23 @@
       {
         "device": "veh-01",
         "arrival_s": 29,
-        "alerted_at_s": 14.0,
-        "alert_distance_m": 292,
-        "spare_s": 15.0
+        "alerted_at_s": 16.0,
+        "alert_distance_m": 253,
+        "spare_s": 13.0
       },
       {
         "device": "veh-02",
         "arrival_s": 54,
-        "alerted_at_s": 14.0,
-        "alert_distance_m": 722,
-        "spare_s": 40.0
+        "alerted_at_s": 16.0,
+        "alert_distance_m": 686,
+        "spare_s": 38.0
       },
       {
         "device": "veh-03",
         "arrival_s": 89,
-        "alerted_at_s": 42.0,
-        "alert_distance_m": 979,
-        "spare_s": 47.0
+        "alerted_at_s": 30.0,
+        "alert_distance_m": 1229,
+        "spare_s": 59.0
       },
       {
         "device": "veh-04",

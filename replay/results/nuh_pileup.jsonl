@@ -1,22 +1,22 @@
 {"t": 0, "type": "scenario", "name": "Nuh pile-up replay (no SOS): first stop, then 17 vehicles over 15 minutes", "visibility_m": 150, "assumptions": ["REPLAY of a reported event: about 18 vehicles collided within 15 minutes in visibility of 10-15 m (Hindustan Times Gurugram, 16 Dec 2025; docs/SOURCES.md source 6). Only the count and the 15-minute window come from the report.", "ASSUMED by us, not reported: the arrival time of each of the 17 following vehicles (spread over 15 minutes), their speeds (60-75 km/h) and that they all carry the app.", "The first vehicle brakes from 75 km/h to a stop in 4 s. Position and road are the synthetic demo corridor, not the real Nuh stretch.", "Network latency is not included; the result is decision-logic time only. Measured latency is reported separately.", "Following vehicles are assumed NOT to slow down after the warning, so 'seconds to spare' is the time until they would reach the queue at constant speed."]}
 {"t": 0, "type": "fog_gate", "visibility_m": 150, "armed": true}
-{"t": 14.0, "type": "stop_detected", "device": "veh-00", "from_kmh": 75, "drop_s": 6.0, "confidence": "HIGH"}
-{"t": 14.0, "type": "incident", "id": "sim-incident-1", "level": "POSSIBLE", "chainage_m": 8000}
-{"t": 14.0, "type": "alert", "device": "veh-01", "distance_m": 292, "clip": "alert_0300", "text_hi": "सावधान! आगे 300 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 14.0, "type": "alert", "device": "veh-02", "distance_m": 722, "clip": "alert_0700", "text_hi": "सावधान! आगे 700 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 14.0, "type": "skip", "device": "opposite-1", "reason": "NOT_SAME_CARRIAGEWAY", "detail": "on delhi-bound, incident on agra-bound"}
-{"t": 42.0, "type": "alert", "device": "veh-03", "distance_m": 979, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 75.0, "type": "alert", "device": "veh-04", "distance_m": 983, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 133.0, "type": "alert", "device": "veh-05", "distance_m": 992, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 197.0, "type": "alert", "device": "veh-06", "distance_m": 979, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 259.0, "type": "alert", "device": "veh-07", "distance_m": 993, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 325.0, "type": "alert", "device": "veh-08", "distance_m": 983, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 403.0, "type": "alert", "device": "veh-09", "distance_m": 992, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 487.0, "type": "alert", "device": "veh-10", "distance_m": 979, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 559.0, "type": "alert", "device": "veh-11", "distance_m": 993, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 643.0, "type": "alert", "device": "veh-12", "distance_m": 992, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 705.0, "type": "alert", "device": "veh-13", "distance_m": 983, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 777.0, "type": "alert", "device": "veh-14", "distance_m": 979, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 813.0, "type": "alert", "device": "veh-15", "distance_m": 992, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 839.0, "type": "alert", "device": "veh-16", "distance_m": 993, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
-{"t": 855.0, "type": "alert", "device": "veh-17", "distance_m": 983, "clip": "alert_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
+{"t": 16.0, "type": "stop_detected", "device": "veh-00", "from_kmh": 56.2, "drop_s": 3.0, "avg_decel_ms2": 5.2, "stopped_at_s": 14.0, "confidence": "HIGH"}
+{"t": 16.0, "type": "incident", "id": "sim-incident-1", "level": "POSSIBLE", "chainage_m": 8000}
+{"t": 16.0, "type": "alert", "device": "veh-01", "distance_m": 253, "clip": "alert_possible_0300", "text_hi": "सावधान! आगे 300 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 16.0, "type": "alert", "device": "veh-02", "distance_m": 686, "clip": "alert_possible_0700", "text_hi": "सावधान! आगे 700 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 16.0, "type": "skip", "device": "opposite-1", "reason": "NOT_SAME_CARRIAGEWAY", "detail": "on delhi-bound, incident on agra-bound"}
+{"t": 30.0, "type": "alert", "device": "veh-03", "distance_m": 1229, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 75.0, "type": "alert", "device": "veh-04", "distance_m": 983, "clip": "alert_possible_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 124.0, "type": "alert", "device": "veh-05", "distance_m": 1167, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 185.0, "type": "alert", "device": "veh-06", "distance_m": 1229, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 255.0, "type": "alert", "device": "veh-07", "distance_m": 1065, "clip": "alert_possible_1100", "text_hi": "सावधान! आगे 1100 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 325.0, "type": "alert", "device": "veh-08", "distance_m": 983, "clip": "alert_possible_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 394.0, "type": "alert", "device": "veh-09", "distance_m": 1167, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 475.0, "type": "alert", "device": "veh-10", "distance_m": 1229, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 555.0, "type": "alert", "device": "veh-11", "distance_m": 1065, "clip": "alert_possible_1100", "text_hi": "सावधान! आगे 1100 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 634.0, "type": "alert", "device": "veh-12", "distance_m": 1167, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 705.0, "type": "alert", "device": "veh-13", "distance_m": 983, "clip": "alert_possible_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 765.0, "type": "alert", "device": "veh-14", "distance_m": 1229, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 804.0, "type": "alert", "device": "veh-15", "distance_m": 1167, "clip": "alert_possible_1200", "text_hi": "सावधान! आगे 1200 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 835.0, "type": "alert", "device": "veh-16", "distance_m": 1065, "clip": "alert_possible_1100", "text_hi": "सावधान! आगे 1100 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
+{"t": 855.0, "type": "alert", "device": "veh-17", "distance_m": 983, "clip": "alert_possible_1000", "text_hi": "सावधान! आगे 1000 मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।", "level": "POSSIBLE"}
