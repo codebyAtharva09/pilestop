@@ -59,6 +59,7 @@ that happened seconds ago. See the research notes in docs/SOURCES.md.
                                               Step Functions (Standard): wait 5 s -> targets -> loop until CLOSED
                                               EventBridge Scheduler (15 min) -> fog-gate Lambda -> kohra/fog/{corridor}
                                               Cognito, CDK (everything above)
+                                              S3 (hourly decision-log archive) + API Gateway (public read-only view)
 ```
 
 In the demo deployment SnapToRoads is off and Cedar runs inside the Lambdas (see the status section).
@@ -72,7 +73,7 @@ they are charged per position update (the cost trap at 1 Hz); a CDK test enforce
 | Path | What |
 |---|---|
 | `android/` | Kotlin app. `core/` is plain Kotlin (stop detector, messages, clock sync, replay), unit-tested on any JDK. `app/` is the Android module (needs the SDK). |
-| `lambdas/` | TypeScript (Node 22) Lambdas: `candidate`, `targets`, `fog-gate`, plus corridor maths. Jest tests. |
+| `lambdas/` | TypeScript (Node 22) Lambdas: `candidate`, `targets`, `fog-gate`, a read-only `api` and an hourly `archive`, plus corridor maths. Jest tests. |
 | `policies/` | Cedar: one permit, seven forbids, schema. Tested with the real Cedar engine. |
 | `infra/` | AWS CDK (TypeScript), one stack. Jest assertions on the template. |
 | `shared/` | JSON Schemas, fixtures and `config/defaults.json` (every threshold) used by all components. |
@@ -108,6 +109,11 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
   tiles) showing the vehicle and, after a warning, where the stopped vehicles are about to be. In a replayed drive the tablet, acting as the vehicle
   behind, got the full-screen warning ("2000 m ahead") from the deployed stack; the two stopped vehicles were
   simulated from a laptop (`python scripts/cloud_smoke.py --drive-device`). Not run on a moving vehicle.
+- **Public read-only view** (API Gateway, HTTP API, throttled to 5 requests a second): `GET /status` (fog forecast and the
+  last hour's counts), `GET /decisions` and `GET /incidents`. No coordinates, no names, only a short anonymous label for
+  each phone. **An hourly archive** copies the decision log to a private S3 bucket that deletes files after 7 days. Both
+  can only read the tables; neither can change an alert.
+- The GitHub workflow runs the Kotlin tests on Amazon Corretto 17.
 - Not done yet: the phone-to-phone latency run (needs two phones).
 
 ### Measured numbers
