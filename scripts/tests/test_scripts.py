@@ -1,0 +1,121 @@
+import io
+import json
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+import fog_backtest  # noqa: E402
+import latency_report as lr  # noqa: E402
+import render_clips  # noqa: E402
+import write_config  # noqa: E402
+import physics  # noqa: E402
+
+
+def trial(e2e, cloud=300, offset=-40, **kw):
+    return {"t0": 1000, "t1": 1200, "t2": 1300, "t3": 1200 + cloud, "t4": 1000 + e2e, "clockOffsetMs": offset, "network": "4G", **kw}
+
+
+class TestLatencyReport:
+    def test_percentiles_are_nearest_rank(self):
+        xs = list(range(1, 101))
+        assert lr.percentile(xs, 50) == 50
+        assert lr.percentile(xs, 95) == 95
+        assert lr.percentile(xs, 100) == 100
+
+    def test_percentile_is_always_a_measured_value(self):
+        xs = [120.0, 340.0, 560.0, 980.0]
+        assert lr.percentile(xs, 95) in xs
+
+    def test_review_focus_5_trials_without_a_clock_offset_are_excluded_and_counted(self):
+        s = lr.summarise([trial(1500), trial(2500), trial(99_999, offset=None)])
+        assert s["n"] == 2 and s["excluded"] == 1
+        assert s["max"] == 2500          # the wrong 99,999 never reaches the percentiles
+
+    def test_end_to_end_is_t4_minus_t0_and_cloud_is_t3_minus_t1(self):
+        s = lr.summarise([trial(2000, cloud=450)])
+        assert s["p50"] == 2000 and s["cloud"]["p50"] == 450
+
+    def test_no_usable_trials_says_no_data_instead_of_a_number(self):
+        s = lr.summarise([trial(1500, offset=None)])
+        assert s["n"] == 0 and s["p95"] is None
+        assert "no data" in lr.render(s)
+
+    def test_fewer_than_50_trials_is_flagged(self):
+        assert "NOT ENOUGH TRIALS" in lr.render(lr.summarise([trial(1500)] * 49))
+        assert "NOT ENOUGH TRIALS" not in lr.render(lr.summarise([trial(1500)] * 50))
+
+    def test_bad_p(self):
+        with pytest.raises(ValueError):
+            lr.percentile([1], 0)
+
+
+class TestFogBacktest:
+    def fake(self, vis):
+        def f(lat, lon, start, end):
+            times = [f"2025-12-15T{h:02d}:00" for h in range(24)]
+            return {"hourly": {"time": times, "visibility": [vis(h) for h in range(24)]}}
+        return f
+
+    def test_armed_only_between_04_and_09_ist_with_visibility_under_1000(self):
+        rows = fog_backtest.backtest(28.1, 77.0, "2025-12-15", "2025-12-15", self.fake(lambda h: 300))
+        armed = {int(t[11:13]) for t, v, a in rows if a}
+        assert armed == {4, 5, 6, 7, 8}
+
+    def test_exactly_1000_is_not_armed_and_clear_air_is_not_armed(self):
+        assert not fog_backtest.is_armed(1000, datetime(2025, 12, 15, 6, 0))
+        assert not fog_backtest.is_armed(20_000, datetime(2025, 12, 15, 6, 0))
+        assert not fog_backtest.is_armed(None, datetime(2025, 12, 15, 6, 0))
+
+    def test_summer_is_never_armed(self):
+        assert not fog_backtest.is_armed(100, datetime(2026, 7, 10, 5, 0))
+
+
+class TestRenderClips:
+    def test_four_clips_with_the_ids_the_app_expects(self):
+        c = render_clips.clips()
+        assert list(c) == ["confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000"]
+        assert "500 मीटर" in c["confirmed_500"] and "3 किलोमीटर" in c["confirmed_3000"]
+
+    def test_wording_avoids_turant_and_brake_wording(self):
+        for t in render_clips.clips().values():
+            assert "तुरंत" not in t
+            assert "गति कम करें" in t
+
+    def test_request_is_neural_kajal_hindi(self):
+        class P:
+            def synthesize_speech(self, **kw):
+                self.kw = kw
+                return {"AudioStream": io.BytesIO(b"mp3")}
+        p = P()
+        assert render_clips.render(p, "x") == b"mp3"
+        assert (p.kw["VoiceId"], p.kw["Engine"], p.kw["LanguageCode"]) == ("Kajal", "neural", "hi-IN")
+
+    def test_missing_voice_fails_early(self):
+        class P:
+            def describe_voices(self, **kw):
+                return {"Voices": [{"Id": "Aditi"}]}
+        with pytest.raises(SystemExit):
+            render_clips.check_voice(P())
+
+
+class TestConfig:
+    OUT = {"Region": "ap-south-1", "IotEndpoint": "x-ats.iot.ap-south-1.amazonaws.com", "IdentityPoolId": "ap-south-1:p", "DashIdentityPoolId": "ap-south-1:d"}
+
+    def test_app_and_dashboard_get_their_own_identity_pool(self):
+        app, dash = write_config.build_config(self.OUT)
+        assert app["identityPoolId"] == "ap-south-1:p" and dash["identityPoolId"] == "ap-south-1:d"
+        assert set(app) == {"region", "iotEndpoint", "identityPoolId"}
+
+    def test_generated_config_files_are_not_committed(self):
+        gi = (SCRIPTS.parent / ".gitignore").read_text(encoding="utf-8")
+        assert "config.json" in gi
+
+
+def test_physics_matches_the_plan_table():
+    assert [round(x) for x in physics.stopping_distance(75)] == [31, 36, 67]
+    assert [round(x) for x in physics.stopping_distance(60)] == [25, 23, 48]
