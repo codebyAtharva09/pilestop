@@ -9,6 +9,7 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
+import cloud_latency  # noqa: E402
 import fog_backtest  # noqa: E402
 import latency_report as lr  # noqa: E402
 import render_clips  # noqa: E402
@@ -195,3 +196,26 @@ class TestFogFinder:
     def test_exactly_the_limit_is_not_fog(self):
         a = self.payload({(18, 17): 1000})
         assert fog_finder.find_fog(self.TOWNS, [a, a], self.NOW) == []
+
+
+class TestCloudLatency:
+    def test_a_trial_stop_brakes_to_rest_at_the_asked_place(self):
+        line = cloud_latency.load_line("dme-nuh", "N")
+        rows = cloud_latency.stop_rows(line, 3600)
+        assert rows[-1]["speedKmh"] == 0 and rows[0]["speedKmh"] == 75
+        assert (rows[-1]["lat"], rows[-1]["lon"]) == line[360]
+        assert rows[0]["lat"] < rows[-1]["lat"]          # northbound: it came from the south
+
+    def test_no_place_is_reused_while_its_incident_can_still_be_joined(self):
+        plan = cloud_latency.schedule(50)
+        places = [(t["corridor"], t["dir"], t["chainageM"]) for t in plan]
+        distinct = len(set(places))
+        assert len(plan) == 50 and distinct >= 20
+        assert len(set(places[:distinct])) == distinct          # every place is used once before any is used again
+
+    def test_places_keep_clear_of_exclusions_and_service_roads(self):
+        assert 2400 not in cloud_latency.spots("yew-mathura", "N")     # beside the toll plaza at 2500 m
+        for direction in ("N", "S"):
+            line = cloud_latency.load_line("dme-nuh", direction)
+            assert cloud_latency.spots("dme-nuh", direction), direction
+            assert all(1800 <= x <= (len(line) - 1) * 10 for x in cloud_latency.spots("dme-nuh", direction))
