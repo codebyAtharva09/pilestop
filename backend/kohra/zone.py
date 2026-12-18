@@ -1,8 +1,9 @@
-"""The upstream alert zone: a strip of road behind the stop, as a geofence polygon.
+"""The upstream alert zone: a strip of road behind the stop, as a polygon.
 
-Vehicles ENTERING this polygon later trigger an event (Amazon Location Service
-geofence -> EventBridge), so vehicles that arrive after the first alert are warned too.
-The ring is closed and counter-clockwise, in [lon, lat] order, as Location Service expects.
+The dashboard draws it on the map so judges can see who is inside the zone. It is NOT
+used for targeting and no Amazon Location geofence is created: geofence evaluation is
+charged per position update, which is the cost trap at 1 Hz. Targeting uses geohash
+Query calls instead (kohra/geohash.py). The ring is closed, counter-clockwise, [lon, lat].
 """
 from __future__ import annotations
 
