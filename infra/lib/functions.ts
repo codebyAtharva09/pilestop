@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { BundlingOutput, DockerImage, Duration, RemovalPolicy } from 'aws-cdk-lib';
+import { AssetHashType, BundlingOutput, DockerImage, Duration, RemovalPolicy } from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
@@ -12,7 +12,12 @@ const REPO = path.join(__dirname, '..', '..');
 function bundled(entry: string): lambda.Code {
   return lambda.Code.fromAsset(REPO, {
     exclude: ['node_modules', 'infra', 'android', 'dashboard', 'cdk.out', '.git'],
+    // Each function must be its OWN asset. All four read the same folder and CDK ignores the tryBundle function
+    // when it fingerprints an asset, so without these two lines every Lambda was shipped the first bundle built
+    // (candidate): the workflow, the fog gate and the dashboard feed then ran the wrong code.
+    assetHashType: AssetHashType.OUTPUT,
     bundling: {
+      environment: { ENTRY: entry },
       image: DockerImage.fromRegistry('public.ecr.aws/docker/library/node:22'), // only used if local bundling is impossible
       outputType: BundlingOutput.NOT_ARCHIVED,
       local: {
