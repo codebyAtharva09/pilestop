@@ -77,6 +77,19 @@ def test_B_approach_is_1_8_km_behind_A_when_S1_stops_and_confirms_the_incident()
     assert dist_to(b[0], line("N")) < 6
 
 
+def test_B_approach_slows_after_the_warning_without_stopping_and_stays_short_of_A():
+    a, b, s1 = trace("A_stop"), trace("B_approach"), trace("S1_second_stop")
+    confirm_t = stop_point(s1)["tOffsetMs"]
+    speeds = [r["speedKmh"] for r in b]
+    assert all(v == 75.0 for v, r in zip(speeds, b) if r["tOffsetMs"] <= confirm_t + 5_000)
+    assert speeds[-1] == 30.0 and min(speeds) == 30.0                       # slows, never stops
+    assert max(x - y for x, y in zip(speeds, speeds[1:])) <= 3.0            # gently: never a "sudden stop"
+    assert 130 <= len(b) <= 180                                             # long enough to watch the distance fall
+    stop = stop_point(a)
+    left = haversine((b[-1]["lat"], b[-1]["lon"]), (stop["lat"], stop["lon"]))
+    assert 500 <= left <= 1_100
+
+
 def test_S1_stops_within_120_m_of_A_and_45_s_later():
     a, s1 = trace("A_stop"), trace("S1_second_stop")
     ta, ts = stop_point(a), stop_point(s1)

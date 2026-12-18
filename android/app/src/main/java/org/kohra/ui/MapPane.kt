@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -134,9 +135,11 @@ fun MapPane(position: RoadAhead.Point?, ahead: RoadAhead.Ahead?, modifier: Modif
         }
         if (ahead != null) {
             Text(
-                "Stopped vehicles about here",
-                Modifier.align(Alignment.TopCenter).padding(top = 60.dp).background(Color(0xFFB3261E), RoundedCornerShape(8.dp)).padding(8.dp),
+                UiRules.aheadLabel(position?.let { RoadAhead.remainingM(ahead, it) }),   // counts down as you approach
+                Modifier.align(Alignment.TopCenter).padding(top = 60.dp).background(Color(0xFFB3261E), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                 color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
         Text(

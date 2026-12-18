@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -54,9 +55,6 @@ class RoadAhead(corridorGeoJson: List<String>) {
         return Ahead(line.pts[end], line.pts.subList(start, end + 1))
     }
 
-    private fun metres(lat: Double, lon: Double, p: Point): Double =
-        hypot((p.lon - lon) * M_PER_DEG * cos(Math.toRadians(lat)), (p.lat - lat) * M_PER_DEG)
-
     private fun bearing(line: Line, i: Int): Double {
         val a = line.pts[if (i < line.pts.size - 1) i else i - 1]
         val b = line.pts[if (i < line.pts.size - 1) i + 1 else i]
@@ -70,8 +68,19 @@ class RoadAhead(corridorGeoJson: List<String>) {
 
     private fun angle(a: Double, b: Double): Double = abs(a - b).mod(360.0).let { if (it > 180) 360 - it else it }
 
-    private companion object {
-        const val M_PER_DEG = 111_195.0
-        const val MAX_OFF_ROAD_M = 60.0
+    companion object {
+        private const val M_PER_DEG = 111_195.0
+        private const val MAX_OFF_ROAD_M = 60.0
+
+        private fun metres(lat: Double, lon: Double, p: Point): Double =
+            hypot((p.lon - lon) * M_PER_DEG * cos(Math.toRadians(lat)), (p.lat - lat) * M_PER_DEG)
+
+        /** Road distance from [position] to the stop, along the drawn stretch. Null once the position has left it. */
+        fun remainingM(ahead: Ahead, position: Point): Int? {
+            val off = ahead.path.map { metres(position.lat, position.lon, it) }
+            val nearest = off.indices.minByOrNull { off[it] } ?: return null
+            if (off[nearest] > MAX_OFF_ROAD_M) return null
+            return ahead.path.subList(nearest, ahead.path.size).zipWithNext { a, b -> metres(a.lat, a.lon, b) }.sum().roundToInt()
+        }
     }
 }

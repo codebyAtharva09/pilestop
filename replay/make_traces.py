@@ -6,7 +6,8 @@ headingDeg is empty below 5 km/h, like real GPS). Positions walk a corridor line
 profile plus 3 m of seeded Gaussian noise, so the output is identical on every run.
 
   A_stop            75 km/h for 25 s, then 75 -> 8 km/h in 3 s (6.2 m/s^2), then standing still
-  B_approach        75 km/h, same direction; 1.8 km behind A's stop at the moment S1's stop confirms the incident
+  B_approach        75 km/h, same direction; 1.8 km behind A's stop at the moment S1's stop confirms the incident,
+                    then eases off to 30 km/h (as a warned driver would) and is still short of the stop at the end
   B_far_possible    75 km/h; 700 m behind A's stop at the moment A stops (test I2: a single stop gives the chime only)
   S1_second_stop    a synthetic vehicle that hard-stops 100 m behind A, 45 s after A stopped (test I1)
   N1_toll_stop      a hard stop inside the toll-plaza exclusion (negative: no incident)
@@ -81,6 +82,12 @@ def stop_profile(cruise_s, to=8.0, hold_s=40, v=75.0):
     return [v] * cruise_s + [v - (v - to) / 3, v - 2 * (v - to) / 3, to, 2.0] + [0.0] * hold_s
 
 
+def warned_profile(react_s, v=75.0, slow=30.0, then_s=60):
+    """The vehicle behind: cruise, then after the warning ease off by 3 km/h each second and carry on slowly."""
+    steps = int((v - slow) / 3)
+    return [v] * react_s + [v - 3.0 * (k + 1) for k in range(steps)] + [slow] * then_s
+
+
 def write(cid, name, rows):
     d = OUT / cid
     d.mkdir(parents=True, exist_ok=True)
@@ -105,7 +112,7 @@ def build(cid, negatives):
     a_stop_t = cruise + 3                     # first fix under 5 km/h
     s1_stop_t = cruise + 4 + 45
     s1_fix_t = s1_stop_t + 3                  # S1's first fix under 5 km/h
-    write(cid, "B_approach", drive(n_line, stop_ch - 1800 - s1_fix_t * 75.0 * KMH, [75.0] * 100, 6.0, seed=2))
+    write(cid, "B_approach", drive(n_line, stop_ch - 1800 - s1_fix_t * 75.0 * KMH, warned_profile(s1_fix_t + 8), 6.0, seed=2))
     if not negatives:
         return
     write(cid, "B_far_possible", drive(n_line, stop_ch - 700 - a_stop_t * 75.0 * KMH, [75.0] * 60, 6.0, seed=3))

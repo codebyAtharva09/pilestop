@@ -5,6 +5,14 @@ object UiRules {
     /** SOS is only enabled when the vehicle has stopped (under 5 km/h), so nobody presses it while driving. */
     fun sosEnabled(speedKmh: Float): Boolean = speedKmh < 5.0f
 
+    /** The map's banner while a warning is shown. Rounded and worded "about": the alert carries a distance bucket. */
+    fun aheadLabel(remainingM: Int?): String = when {
+        remainingM == null -> "Stopped vehicles about here"
+        remainingM < 100 -> "Stopped vehicles very close"
+        remainingM < 950 -> "Stopped vehicles about ${(remainingM + 50) / 100 * 100} m ahead"
+        else -> "Stopped vehicles about ${String.format(java.util.Locale.US, "%.1f", remainingM / 1000.0)} km ahead"
+    }
+
     /**
      * Show "Offline: you will not get alerts" when MQTT has been down for more than 5 s (or never connected).
      * Never while connected: the connection time alone says nothing about how long ago it was last up.
