@@ -19,6 +19,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true   // required by aws-crt-android
     }
     kotlinOptions { jvmTarget = "17" }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -54,8 +55,13 @@ dependencies {
     // MQTT over WebSocket with SigV4: the AWS IoT Device SDK for Java v2 (Android artifacts).
     // The older AWS SDK for Android reached end of support on 1 Aug 2026 and is not used.
     // Pin these to the latest releases on first build (go/no-go test G2).
-    implementation("software.amazon.awssdk.iotdevicesdk:aws-iot-device-sdk:1.+")
+    implementation("software.amazon.awssdk.iotdevicesdk:aws-iot-device-sdk:1.+") {
+        // the SDK pulls in the desktop aws-crt jar; Android uses the aws-crt-android aar instead (same classes)
+        exclude(group = "software.amazon.awssdk.crt", module = "aws-crt")
+    }
     implementation("software.amazon.awssdk.crt:aws-crt-android:0.+")
+
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
