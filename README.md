@@ -12,6 +12,20 @@
 
 ![tests](https://github.com/codebyAtharva09/pilestop/actions/workflows/tests.yml/badge.svg)
 
+## Start here (for reviewers)
+
+| I want to see | Go to |
+|---|---|
+| What is really running on AWS, read from the account | [docs/AWS_EVIDENCE.md](docs/AWS_EVIDENCE.md) |
+| How fast it is, with how each number was measured | [docs/latency.md](docs/latency.md) |
+| What was attacked, load-tested and fixed, and how each claim was checked | [Reliability and security](#reliability-and-security-and-how-each-claim-was-checked) |
+| What is real and what is simulated | [What's real and what's simulated](#whats-real-and-whats-simulated) |
+| The writeup, and the AWS Builder Center post | [submission/WRITEUP.md](submission/WRITEUP.md), [submission/BLOG.md](submission/BLOG.md) |
+
+Run the checks yourself against a deployed stack: `python scripts/cloud_smoke.py` (a phone warned, another refused),
+`python scripts/abuse_check.py` (five attacks, all stopped), `python scripts/load_test.py` (50 vehicles at once). The tests
+need no AWS account: see "Run the tests" below.
+
 ## The problem
 
 In dense fog one crash on an expressway becomes a chain collision, because drivers behind cannot see stopped
