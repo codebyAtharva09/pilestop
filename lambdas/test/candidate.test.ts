@@ -178,3 +178,20 @@ describe('incidentIdFor', () => {
     expect(incidentIdFor('dme-nuh#N', 3010, T0)).not.toBe(incidentIdFor('dme-nuh#N', 3410, T0));
   });
 });
+
+describe('emergency switch: SNAP_MODE off', () => {
+  test('with snapping off, a stop still becomes an incident when SnapToRoads is down, and the refusal log says so', async () => {
+    const { deps, repo, snap } = makeDeps({ snapMode: 'off', runTargets: async () => undefined });
+    snap.mode = 'fail';
+    expect(await processStop(deps, stopEvent('a', 3000))).toMatchObject({ status: 'incident', level: 'POSSIBLE' });
+    expect(snap.calls).toBe(0);
+    await processStop(deps, stopEvent('b', 3000, T0, { accM: 45 }));
+    expect(repo.decisions.at(-1)!.context).toMatchObject({ snap: 'off' });
+  });
+
+  test('snapping off does not switch off the refusal gate: an ambiguous stop is still refused', async () => {
+    const { deps } = makeDeps({ snapMode: 'off' });
+    const p = nPoint(3000);
+    expect(await processStop(deps, stopEvent('a', 3000, T0, { lat: p.lat, lon: p.lon, trace: [] }))).toEqual({ status: 'refused', reason: 'AMBIGUOUS-ROAD' });
+  });
+});

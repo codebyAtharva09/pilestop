@@ -216,3 +216,32 @@ describe('refusals (every one is in the decision log with its reason)', () => {
     expect(repo.decisions.find((d) => d.tsDevice.endsWith('#b'))).toMatchObject({ decision: 'ALLOW', determiningPolicies: ['P-PERMIT'] });
   });
 });
+
+describe('emergency switches', () => {
+  test('SNAP_MODE off: alerts still flow, confidence is 100 and every decision records snap off', async () => {
+    const { deps, repo, id, snap, published } = await setup('CONFIRMED', { snapMode: 'off' });
+    snap.mode = 'fail';
+    repo.putPosition(phone('b', CH, 1000, deps.now()));
+    await runTargets(deps, id);
+    expect(published).toHaveLength(1);
+    const d = repo.decisions.find((x) => x.tsDevice.endsWith('#b'))!;
+    expect(d.context).toMatchObject({ snap: 'off', matchConfidencePct: 100 });
+  });
+
+  test('SNAP_MODE off keeps the wrong-carriageway refusal', async () => {
+    const { deps, repo, id, published } = await setup('CONFIRMED', { snapMode: 'off' });
+    repo.putPosition(oppositePhone('opp', CH - 800, deps.now()));
+    await runTargets(deps, id);
+    expect(published).toEqual([]);
+    expect(repo.reasons()).toContain('F-WRONG-CARRIAGEWAY');
+  });
+
+  test('AVP_TIMEOUT_MS can raise the policy timeout, and the default is 800 ms', () => {
+    const { avpTimeoutMs } = require('../targets/handler');
+    delete process.env.AVP_TIMEOUT_MS;
+    expect(avpTimeoutMs()).toBe(800);
+    process.env.AVP_TIMEOUT_MS = '1200';
+    expect(avpTimeoutMs()).toBe(1200);
+    delete process.env.AVP_TIMEOUT_MS;
+  });
+});
