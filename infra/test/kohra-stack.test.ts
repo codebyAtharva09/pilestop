@@ -88,6 +88,45 @@ describe('cost and safety', () => {
   });
 });
 
+describe('public view and archive', () => {
+  test('the archive bucket is private, encrypted, TLS only and empties itself after 7 days', () => {
+    t.hasResourceProperties('AWS::S3::Bucket', {
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: 'AES256' } }] },
+      LifecycleConfiguration: { Rules: [{ ExpirationInDays: 7, Status: 'Enabled' }] },
+    });
+    const policies = JSON.stringify(Object.values(t.findResources('AWS::S3::BucketPolicy')));
+    expect(policies).toContain('aws:SecureTransport');
+    const statements = (Object.values(t.findResources('AWS::S3::BucketPolicy')) as any[]).flatMap((p) => p.Properties.PolicyDocument.Statement);
+    const open = statements.filter((st: any) => st.Effect === 'Allow' && (st.Principal === '*' || st.Principal?.AWS === '*'));
+    expect(open).toEqual([]);                                  // nothing is allowed for everyone
+  });
+
+  test('an hourly schedule runs the archive', () => {
+    t.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'cron(5 * * * ? *)' });
+  });
+
+  test('a throttled HTTP API with three GET routes and nothing else', () => {
+    t.hasResourceProperties('AWS::ApiGatewayV2::Api', { ProtocolType: 'HTTP' });
+    const routes = (Object.values(t.findResources('AWS::ApiGatewayV2::Route')) as any[]).map((r) => r.Properties.RouteKey).sort();
+    expect(routes).toEqual(['GET /decisions', 'GET /incidents', 'GET /status']);
+    t.hasResourceProperties('AWS::ApiGatewayV2::Stage', { DefaultRouteSettings: { ThrottlingBurstLimit: 10, ThrottlingRateLimit: 5 } });
+  });
+
+  test('the public API and the archive can only read the tables, and only the archive can write to S3', () => {
+    const stmts = (Object.values(t.findResources('AWS::IAM::Policy')) as any[]);
+    const forFn = (name: string) => JSON.stringify(stmts.filter((p) => JSON.stringify(p.Properties.Roles).includes(name)).map((p) => p.Properties.PolicyDocument.Statement));
+    for (const name of ['FnApi', 'FnArchive']) {
+      const text = forFn(name);
+      for (const write of ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:BatchWriteItem']) expect(text).not.toContain(write);
+      expect(text).not.toContain('iot:');
+    }
+    expect(forFn('FnApi')).not.toContain('s3:');
+    expect(forFn('FnArchive')).toContain('s3:PutObject');
+    expect(forFn('FnArchive')).not.toContain('s3:GetObject');
+  });
+});
+
 describe('policy gate', () => {
   test('a strict policy store with 8 static policies (one permit, seven forbids)', () => {
     t.hasResourceProperties('AWS::VerifiedPermissions::PolicyStore', { ValidationSettings: { Mode: 'STRICT' } });
@@ -146,9 +185,9 @@ describe('lambdas', () => {
     expect(offFns.every((f) => f.Properties.Environment.Variables.SNAP_MODE === 'off')).toBe(true);
   });
 
-  test('each function ships its OWN code: three different asset keys (they once all shared the candidate bundle)', () => {
+  test('each function ships its OWN code: five different asset keys (they once all shared the candidate bundle)', () => {
     const fns = (Object.values(t.findResources('AWS::Lambda::Function')) as any[]).filter((f) => f.Properties.Runtime === 'nodejs22.x');
-    expect(new Set(fns.map((f) => f.Properties.Code.S3Key)).size).toBe(3);
+    expect(new Set(fns.map((f) => f.Properties.Code.S3Key)).size).toBe(5);
   });
 
   test('the fog gate may publish a retained message', () => {
@@ -158,10 +197,10 @@ describe('lambdas', () => {
     expect(JSON.stringify(retain[0].Resource)).toContain('topic/kohra/fog/*');
   });
 
-  test('three Node.js 22 functions, bundled with the corridor files', () => {
+  test('five Node.js 22 functions, bundled with the corridor files', () => {
     const fns = Object.values(t.findResources('AWS::Lambda::Function')) as any[];
     const ours = fns.filter((f) => f.Properties.Runtime === 'nodejs22.x');
-    expect(ours).toHaveLength(3);
+    expect(ours).toHaveLength(5);
     expect(ours[0].Properties.Environment.Variables.CORRIDOR_DIR).toBe('/var/task/corridors');
   });
 });

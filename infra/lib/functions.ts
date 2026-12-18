@@ -42,11 +42,13 @@ function bundled(entry: string): lambda.Code {
   });
 }
 
-/** The three Lambdas (TRD 6.1, 6.2, 6.6). Each gets only the tables and APIs it uses. */
+/** The three Lambdas of the alert path (TRD 6.1, 6.2, 6.6) and two small read-only ones (public API, hourly archive). Each gets only the tables and APIs it uses. */
 export class Functions extends Construct {
   readonly candidate: lambda.Function;
   readonly targets: lambda.Function;
   readonly fogGate: lambda.Function;
+  readonly api: lambda.Function;
+  readonly archive: lambda.Function;
 
   constructor(scope: Construct, id: string, data: Data, shared: Record<string, string>) {
     super(scope, id);
@@ -75,6 +77,8 @@ export class Functions extends Construct {
     this.candidate = make('Candidate', 'lambdas/candidate/handler.ts', 20);
     this.targets = make('Targets', 'lambdas/targets/handler.ts', 30);
     this.fogGate = make('FogGate', 'lambdas/fog-gate/handler.ts', 30);
+    this.api = make('Api', 'lambdas/api/handler.ts', 10);
+    this.archive = make('Archive', 'lambdas/archive/handler.ts', 60);
 
     // candidate and targets read and write incidents, alerts and decisions, and read positions
     for (const fn of [this.candidate, this.targets]) {
@@ -84,5 +88,10 @@ export class Functions extends Construct {
       data.positions.grantReadData(fn);
     }
     data.fogGate.grantWriteData(this.fogGate);
+    // read only: the public view and the archive can look, never change
+    data.decisions.grantReadData(this.api);
+    data.incidents.grantReadData(this.api);
+    data.fogGate.grantReadData(this.api);
+    data.decisions.grantReadData(this.archive);
   }
 }
