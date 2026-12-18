@@ -1,0 +1,6 @@
+{"t": 0, "type": "scenario", "name": "Two-phone demo: phone A stops, phone B is behind it, one vehicle is on the other carriageway", "visibility_m": 350, "assumptions": ["Phone A replays a recorded sudden stop; phone B drives 70 km/h towards it; both are real phones in the live demo.", "In this local run the vehicles are simulated. Network latency is NOT included (it is measured separately).", "opposite-1 drives the other carriageway: it must never be alerted."]}
+{"t": 0, "type": "fog_gate", "visibility_m": 350, "armed": true}
+{"t": 24.0, "type": "stop_detected", "device": "phone-a", "from_kmh": 75, "drop_s": 6.0, "confidence": "HIGH"}
+{"t": 24.0, "type": "incident", "id": "sim-incident-1", "level": "POSSIBLE", "chainage_m": 6000}
+{"t": 24.0, "type": "alert", "device": "phone-b", "distance_m": 700, "clip": "alert_0700", "text_hi": "सावधान! आगे 700 मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।", "level": "POSSIBLE"}
+{"t": 24.0, "type": "skip", "device": "opposite-1", "reason": "NOT_SAME_CARRIAGEWAY", "detail": "on delhi-bound, incident on agra-bound"}
