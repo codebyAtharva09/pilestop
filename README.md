@@ -182,6 +182,23 @@ the Android SDK and one Android phone or tablet with USB debugging.
 6. With the phone: finish setup, tap **START FOG DRIVE**, tap **Replay as approaching vehicle**, and within a few
    seconds run `python scripts/cloud_smoke.py --drive-device`. The warning plays about 80 s after the tap.
 
+## Cost and clean-up
+
+Everything runs on the AWS Free plan and is billed per use (IoT Core, Lambda, DynamoDB on-demand, Step Functions,
+API Gateway, S3, CloudWatch), so an idle stack costs next to nothing. Nothing in the stack is a server that runs all the
+time (no EC2, RDS, containers or notebooks). The account's Lambda limit is 10 at once, and the public API is throttled to
+5 requests a second.
+
+To remove everything the stack created (tables, functions, the bucket and its files, the API, the alarms):
+
+```
+cd infra
+npx cdk destroy KohraAlert
+```
+
+The one thing it leaves is the CDK bootstrap bucket from `cdk bootstrap`, which is shared by any CDK project in the
+account and can be deleted in the S3 console if you do not use CDK again.
+
 ## AI coding tools used
 
 TODO(story, task T6): the hackathon rules require every AI coding tool the team used to be listed here, truthfully.
