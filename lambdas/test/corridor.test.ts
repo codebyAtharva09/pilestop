@@ -70,6 +70,45 @@ describe('project', () => {
     expect(workingHeading({ ...p, headingDeg: 90, recent })).toBe(90);
   });
 
+  test('a vehicle that has been standing still keeps the heading it had before it stopped', () => {
+    const p = nPoint(3000);
+    const recent = [
+      { ts: 1000, ...nPoint(2960), speedKmh: 40, headingDeg: null },
+      { ts: 2000, ...nPoint(2985), speedKmh: 20, headingDeg: null },
+      { ts: 3000, ...p, speedKmh: 0, headingDeg: null },
+      { ts: 4000, ...p, speedKmh: 0, headingDeg: null },
+      { ts: 5000, ...p, speedKmh: 0, headingDeg: null },
+    ];
+    const r = project(c, { ...p, headingDeg: null, recent });
+    expect(r.status).toBe('ON');
+    expect(r.dir).toBe('N');
+  });
+
+  test('a standing vehicle whose earlier fixes carry a GPS heading uses it, and a wrong-way one is still refused', () => {
+    const p = nPoint(3000);
+    const standing = (heading: number) => [
+      { ts: 1000, ...p, speedKmh: 3, headingDeg: heading },
+      { ts: 2000, ...p, speedKmh: 0, headingDeg: null },
+      { ts: 3000, ...p, speedKmh: 0, headingDeg: null },
+    ];
+    expect(project(c, { ...p, headingDeg: null, recent: standing(0) }).status).toBe('ON');
+    expect(project(c, { ...p, headingDeg: null, recent: standing(180) }).status).toBe('AMBIGUOUS');
+  });
+
+  test('GPS wobble while standing still does not change the heading it had before it stopped', () => {
+    const p = nPoint(3000);
+    const wobble = (m: number) => ({ lat: p.lat, lon: p.lon + m / (111_195 * Math.cos((p.lat * Math.PI) / 180)) });   // sideways, across the road
+    const recent = [
+      { ts: 1000, ...nPoint(2970), speedKmh: 60, headingDeg: 0 },
+      { ts: 2000, ...nPoint(2990), speedKmh: 8, headingDeg: 0 },
+      { ts: 3000, ...wobble(-4), speedKmh: 0, headingDeg: null },
+      { ts: 4000, ...wobble(3), speedKmh: 0, headingDeg: null },
+      { ts: 5000, ...wobble(-3), speedKmh: 0, headingDeg: null },
+    ];
+    expect(project(c, { ...wobble(2), headingDeg: null, recent }).status).toBe('ON');
+    expect(workingHeading({ ...p, headingDeg: null, recent })).toBe(0);
+  });
+
   test('an S vehicle right beside the service road is AMBIGUOUS, which is the safe answer', () => {
     expect(project(c, { ...sPoint(2000), headingDeg: 180 }).status).toBe('AMBIGUOUS');
   });

@@ -74,17 +74,25 @@ export function loadCorridor(id: string): Corridor {
 }
 
 /**
- * Heading to use for a point. GPS heading is null or unreliable under 5 km/h, so when it is missing
- * the heading is worked out from the last two recent fixes (if they are at least 2 m apart).
+ * Heading to use for a point, best evidence first:
+ *  1. the GPS heading of the point itself;
+ *  2. the newest GPS heading in the recent trace. A vehicle that has stopped (an SOS comes from one) has no GPS
+ *     heading under 5 km/h, but the fixes just before it stopped do. GPS wobble while standing still must not be
+ *     read as movement, so this comes before any position-based guess;
+ *  3. the bearing between the newest two recent positions that are at least 2 m apart (slow movement, no GPS heading).
+ * With none of these there is no usable heading.
  */
 export function workingHeading(p: ProjectInput): number | null {
   if (p.headingDeg !== null && p.headingDeg !== undefined) return p.headingDeg;
   const r = [...(p.recent ?? [])].sort((a, b) => a.ts - b.ts);
   if (r.length === 0) return null;
-  const a = r.length >= 2 ? r[r.length - 2] : r[0];
-  const b = r.length >= 2 ? r[r.length - 1] : { lat: p.lat, lon: p.lon };
-  if (haversineM(a.lat, a.lon, b.lat, b.lon) < 2) return null;
-  return bearingDeg(a.lat, a.lon, b.lat, b.lon);
+  const gps = [...r].reverse().find((f) => f.headingDeg !== null && f.headingDeg !== undefined);
+  if (gps) return gps.headingDeg as number;
+  const pts = [...r, { lat: p.lat, lon: p.lon }];
+  for (let i = pts.length - 1; i >= 1; i--) {
+    if (haversineM(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon) >= 2) return bearingDeg(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+  }
+  return null;
 }
 
 /**
