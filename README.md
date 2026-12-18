@@ -27,6 +27,16 @@ Run the checks yourself against a deployed stack: `python scripts/cloud_smoke.py
 `python scripts/abuse_check.py` (five attacks, all stopped), `python scripts/load_test.py` (50 vehicles at once). The tests
 need no AWS account: see "Run the tests" below.
 
+## The five judging criteria, and where each is answered
+
+| Criterion (from the hackathon page) | Where to look |
+|---|---|
+| Idea and impact | [The problem](#the-problem) and [What it does](#what-it-does): a warning to the cars behind a stopped vehicle in fog |
+| Built on AWS | [Architecture](#architecture) and [docs/AWS_EVIDENCE.md](docs/AWS_EVIDENCE.md): IoT Core, Lambda, DynamoDB, Step Functions, EventBridge, Cognito, API Gateway, S3, Polly, CloudWatch, Cedar, all deployed from code (CDK) |
+| Design and usability | [The app](#the-app): one tap to start, spoken and full-screen warning, nothing to configure |
+| Execution | [Run the checks](#start-here-for-reviewers) and [docs/latency.md](docs/latency.md). What is simulated is listed in [What's real and what's simulated](#whats-real-and-whats-simulated) |
+| Demo video | Linked in the submission form |
+
 ## The app
 
 Left to right: Fog Drive running (speed, GPS, network and fog risk, with the fog line showing what a nearby airport measured), the full-screen warning, and the map after a warning with the distance to the stopped vehicles counting down. The first screen is from a real Android phone and the other two are from an Android emulator, both connected to the deployed AWS stack. The stopped vehicles were simulated, and the drives are replayed.

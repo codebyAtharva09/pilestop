@@ -10,14 +10,14 @@ maps warn about fog zones and traffic jams. They do not tell the driver behind t
 ## What we built
 
 An Android app. While Fog Drive is on, the phone watches its own speed for a sudden stop. The cloud finds the phones
-behind that stop on the same carriageway and each one plays a spoken warning, shows a full-screen message and marks the
+behind that stop on the same carriageway and each one plays a spoken warning (English, or Hindi if the driver switches it), shows a full-screen message and marks the
 place on a satellite map, with the distance counting down. A single unconfirmed stop only gives a soft chime. When the
 system is unsure (poor GPS, wrong or ambiguous road, already warned) it sends nothing and records why.
 
 ## Where AWS fits
 
 - **IoT Core**: phones send positions and stops, and receive warnings, over MQTT. IoT rules start the functions.
-- **Lambda**: one function turns a stop into an incident, one decides who is warned, one checks the fog forecast.
+- **Lambda**: one function turns a stop into an incident, one decides who is warned, one checks the fog forecast and the nearest airport's visibility report.
 - **DynamoDB**: positions, incidents, alerts sent and every allow or deny decision.
 - **Step Functions**: keeps re-checking an open incident every 5 seconds until it closes.
 - **EventBridge Scheduler**: runs the fog forecast check every 15 minutes.
@@ -35,7 +35,7 @@ and mobile data was not tested.
 ## What is real and what is simulated
 
 Real: the app on an Android device, the AWS services, every decision. Simulated: the drives (replayed traces), the
-other vehicles and the road shapes, which were placed by hand. Nothing was tested on a moving vehicle. It only helps
+other vehicles. The road shapes of the two 11 km stretches are real OpenStreetMap data (ODbL); only the service road and toll points on them are placeholders. Nothing was tested on a moving vehicle. It only helps
 vehicles that carry the app.
 
 ## Feedback on AWS
