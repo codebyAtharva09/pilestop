@@ -54,6 +54,12 @@ export type Incident = {
   version: number;
   replay: boolean;
   createdAt: number;
+  /** epoch ms: when the backend received the event that set the current level (t1) and updated the incident (t2) */
+  t1?: number;
+  t2?: number;
+  /** the stopped phone's GPS quality, for the Cedar F-SOURCE-GPS rule */
+  sourceAccM?: number;
+  sourceFixAgeMs?: number;
   /** epoch seconds, DynamoDB TTL (7 days) */
   expiresAt: number;
 };
