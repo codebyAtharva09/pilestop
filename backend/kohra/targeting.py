@@ -39,6 +39,16 @@ class Skip:
     detail: str = ""
 
 
+def effective_radius_m(inc: Incident, speed_kmh: float, th: Thresholds = DEFAULTS) -> float:
+    """How far behind the stop a vehicle is still warned.
+
+    Not a rigid radius: the incident's radius (1 km possible, 3 km confirmed) is
+    stretched so a fast vehicle gets at least `lead_time_s` of warning, up to the
+    confirmed radius. At 90 km/h and 60 s that is 1.5 km even for a POSSIBLE incident.
+    """
+    return min(th.confirmed_radius_m, max(radius_m(inc, th), speed_kmh / 3.6 * th.lead_time_s))
+
+
 def assess_vehicle(inc: Incident, v: Report, network: RoadNetwork, now: float,
                    already_alerted: Collection[str] = (),
                    th: Thresholds = DEFAULTS) -> Target | Skip:
@@ -53,7 +63,7 @@ def assess_vehicle(inc: Incident, v: Report, network: RoadNetwork, now: float,
     distance = inc.tail_chainage_m - m.chainage_m
     if distance <= 0:
         return Skip(v.device_id, NOT_UPSTREAM, "already past the stopped vehicle")
-    if distance > radius_m(inc, th):
+    if distance > effective_radius_m(inc, v.speed_kmh, th):
         return Skip(v.device_id, OUT_OF_RADIUS, f"{distance:.0f} m behind")
     if v.speed_kmh <= th.target_min_speed_kmh:
         return Skip(v.device_id, TOO_SLOW, f"{v.speed_kmh:.0f} km/h")
