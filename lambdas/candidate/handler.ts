@@ -10,6 +10,20 @@ import { runTargets } from '../targets/handler';
 
 const SNAP_TIMEOUT_MS = 1_500;
 
+const MAX_TRACE = 30;                  // the phone sends at most 10 fixes
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+/** What a stop event must look like before any of it is used. The IoT rule already dropped impossible values. */
+export function isWellFormed(ev: unknown): ev is StopEvent {
+  const e = ev as Partial<StopEvent> | null;
+  if (!e || typeof e !== 'object') return false;
+  if (typeof e.deviceId !== 'string' || e.deviceId.length === 0 || e.deviceId.length > 100) return false;
+  if (typeof e.eventId !== 'string' || (e.type !== 'STOP' && e.type !== 'SOS')) return false;
+  if (!num(e.t0) || !num(e.lat) || !num(e.lon) || !num(e.accM) || !num(e.fixAgeMs)) return false;
+  if (!Array.isArray(e.trace) || e.trace.length > MAX_TRACE) return false;
+  return e.trace.every((f) => f && num(f.ts) && num(f.lat) && num(f.lon) && num(f.speedKmh));
+}
+
 export type CandidateResult =
   | { status: 'refused'; reason: string }
   | { status: 'incident'; incidentId: string; level: Incident['level']; created: boolean };
@@ -37,6 +51,9 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
     await deps.repo.putDecision(d);
     return { status: 'refused', reason };
   };
+
+  // 0. shape: an event that is not what the phone sends (missing or oversized fields) is refused and logged, never thrown
+  if (!isWellFormed(ev)) return refuse('MALFORMED');
 
   // 1. validate: a rejected event is logged as a DENY, and nobody is warned
   if (ev.accM > DEFAULTS.maxAccM || ev.fixAgeMs > DEFAULTS.maxFixAgeS * 1000) return refuse('SOURCE-GPS');
