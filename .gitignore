@@ -40,3 +40,4 @@ dashboard/public/config.json
 __pycache__/
 .pytest_cache/
 node_modules/
+replay/devices.json
