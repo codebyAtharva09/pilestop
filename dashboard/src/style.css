@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; background: #0f1b24; color: #e8f0f4; }
+.app { display: flex; flex-direction: column; height: 100vh; }
+header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid #2b4150; }
+header h1 { margin: 0; font-size: 20px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr); }
+.map { min-height: 320px; }
+aside { overflow: auto; padding: 8px 14px; border-left: 1px solid #2b4150; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #9fb3be; }
+.card { display: flex; gap: 10px; align-items: center; background: #17262f; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 6px 4px; border-bottom: 1px solid #22394a; vertical-align: top; }
+.muted { color: #9fb3be; font-size: 12px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 700; color: #111; background: #9fb3be; }
+.badge.allow { background: #5ec2a0; }
+.badge.deny, .badge.confirmed, .marker.confirmed { background: #ff6b5e; }
+.badge.possible, .badge.replay, .badge.sample, .marker.possible { background: #f2b84b; }
+.marker { padding: 3px 9px; border-radius: 12px; font-weight: 700; font-size: 12px; color: #111; border: 2px solid #fff; }
+footer { padding: 6px 16px; font-size: 12px; color: #9fb3be; border-top: 1px solid #2b4150; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; grid-template-rows: 340px auto; } }
