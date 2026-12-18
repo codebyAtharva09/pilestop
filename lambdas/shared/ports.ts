@@ -39,6 +39,13 @@ export type Deps = {
   authorizer: Authorizer;
   now: () => number;
   newId: () => string;
+  /**
+   * Emergency switch (env SNAP_MODE). 'required' (default): every stop and every candidate is snapped with
+   * SnapToRoads and any failure refuses. 'off': use only our own corridor projection (still 12 m / 30 degrees,
+   * still refuses AMBIGUOUS) with match confidence 100; every decision made this way records snap: 'off'.
+   * Use it only if SnapToRoads is unavailable in the account, and say so in the video and README.
+   */
+  snapMode?: 'required' | 'off';
   /** Optional: send each decision to the dashboard (kohra/dash/decisions). Best effort, never blocks an alert. */
   dash?: (decision: Record<string, unknown>) => Promise<void>;
   /** Override for the targeting call made by `candidate` (tests count the calls). */

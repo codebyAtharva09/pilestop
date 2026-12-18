@@ -32,7 +32,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
   const refuse = async (reason: string): Promise<CandidateResult> => {
     const d: Decision = {
       incidentId: `event#${ev.eventId}`, tsDevice: `${t1}#${ev.deviceId}`, decision: 'DENY',
-      determiningPolicies: [reason], context: { type: ev.type, accM: ev.accM, fixAgeMs: ev.fixAgeMs, replay: ev.replay },
+      determiningPolicies: [reason], context: { type: ev.type, accM: ev.accM, fixAgeMs: ev.fixAgeMs, replay: ev.replay, snap: deps.snapMode ?? 'required' },
       expiresAt: Math.floor(t1 / 1000) + INCIDENT_TTL_S,
     };
     await deps.repo.putDecision(d);
@@ -47,10 +47,10 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
   const any = projectAny({ lat: ev.lat, lon: ev.lon, headingDeg: null, recent: ev.trace });
   if (ev.type === 'STOP' && any.corridorId && isExcluded(loadCorridor(any.corridorId), ev.lat, ev.lon)) return refuse('EXCLUDED');
 
-  // 3. SnapToRoads on the trace; any failure fails closed
+  // 3. SnapToRoads on the trace; any failure fails closed (unless the emergency switch turned snapping off)
   const vehicle = (await deps.repo.latestPosition(ev.deviceId))?.vehicleType;
-  let snapped: { lat: number; lon: number };
-  try {
+  let snapped: { lat: number; lon: number } = { lat: ev.lat, lon: ev.lon };
+  if (deps.snapMode !== 'off') try {
     snapped = await deps.snap.snap(ev.trace.length >= 2 ? ev.trace : [...ev.trace, { ts: ev.t0, lat: ev.lat, lon: ev.lon, speedKmh: 0, headingDeg: null }], vehicle === 'BUS' || vehicle === 'TRUCK' ? 'Truck' : 'Car', SNAP_TIMEOUT_MS);
   } catch {
     return refuse(F_UNAVAILABLE);

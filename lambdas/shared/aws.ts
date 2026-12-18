@@ -116,6 +116,7 @@ export function realDeps(): Deps {
     authorizer: new AvpAuthorizer(),
     now: () => Date.now(),
     newId: () => randomUUID(),
+    snapMode: process.env.SNAP_MODE === 'off' ? 'off' : 'required',
   };
   const iot = cached.iot;
   cached.dash = (d) => iot.publish('kohra/dash/decisions', d, { qos: 0 });
