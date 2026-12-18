@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kohra-alert/schemas/fog.schema.json",
+  "title": "Fog gate state (topic kohra/fog/{corridorId}, retained). It only SUGGESTS Fog Drive.",
+  "type": "object",
+  "required": ["corridorId", "visibilityM", "armed", "source", "validAt"],
+  "properties": {
+    "corridorId": { "type": "string", "enum": ["dme-nuh", "yew-mathura"] },
+    "visibilityM": { "type": "number", "minimum": 0 },
+    "armed": { "type": "boolean" },
+    "source": { "type": "string", "const": "open-meteo" },
+    "validAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

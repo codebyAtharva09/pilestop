@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kohra-alert/schemas/alert.schema.json",
+  "title": "Alert (topic kohra/alert/{deviceId}, QoS 1). The phone ignores it after expiresAt.",
+  "type": "object",
+  "required": ["alertId", "incidentId", "level", "distanceBucketM", "clipId", "t0", "t1", "t2", "t3", "expiresAt"],
+  "properties": {
+    "alertId": { "type": "string", "minLength": 1 },
+    "incidentId": { "type": "string", "minLength": 1 },
+    "level": { "type": "string", "enum": ["POSSIBLE", "CONFIRMED"] },
+    "distanceBucketM": { "type": "integer", "enum": [500, 1000, 2000, 3000] },
+    "clipId": { "type": "string", "enum": ["possible_chime", "confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000"] },
+    "t0": { "type": "integer" },
+    "t1": { "type": "integer" },
+    "t2": { "type": "integer" },
+    "t3": { "type": "integer" },
+    "expiresAt": { "type": "integer", "description": "epoch ms, t3 + 30000" },
+    "replay": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

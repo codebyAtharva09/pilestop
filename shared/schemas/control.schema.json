@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kohra-alert/schemas/control.schema.json",
+  "title": "Control (topic kohra/control/{deviceId}, QoS 1): the laptop starts a replay trial",
+  "type": "object",
+  "required": ["cmd", "trialId", "traceId", "startAtMs"],
+  "properties": {
+    "cmd": { "type": "string", "const": "START_REPLAY" },
+    "trialId": { "type": "string", "minLength": 1 },
+    "traceId": { "type": "string", "pattern": "^(dme-nuh|yew-mathura)/[A-Za-z0-9_]+$" },
+    "startAtMs": { "type": "integer" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kohra-alert/schemas/position.schema.json",
+  "title": "Position (topic $aws/rules/kohra_pos/v1/{deviceId}, 1 Hz, written to DynamoDB by an IoT rule)",
+  "type": "object",
+  "required": ["deviceId", "ts", "lat", "lon", "accM", "speedKmh", "headingDeg", "geohash5", "fogDrive", "vehicleType", "recent", "expiresAt", "replay"],
+  "properties": {
+    "deviceId": { "type": "string", "minLength": 1, "description": "Cognito identity id; equals the MQTT client id" },
+    "ts": { "type": "integer", "description": "epoch ms, phone clock plus ClockSync offset" },
+    "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+    "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+    "accM": { "type": "number", "minimum": 0 },
+    "speedKmh": { "type": "number", "minimum": 0 },
+    "headingDeg": { "type": ["number", "null"], "minimum": 0, "exclusiveMaximum": 360 },
+    "geohash5": { "type": "string", "pattern": "^[0-9b-hjkmnp-z]{5}$" },
+    "corridorHint": { "type": ["string", "null"], "enum": ["dme-nuh", "yew-mathura", null] },
+    "fogDrive": { "type": "boolean" },
+    "vehicleType": { "type": "string", "enum": ["CAR", "BUS", "TRUCK"] },
+    "recent": { "type": "array", "maxItems": 5, "items": { "type": "object", "required": ["ts", "lat", "lon", "speedKmh"], "properties": { "ts": { "type": "integer" }, "lat": { "type": "number" }, "lon": { "type": "number" }, "speedKmh": { "type": "number" }, "headingDeg": { "type": ["number", "null"] }, "accM": { "type": "number" } }, "additionalProperties": false } },
+    "expiresAt": { "type": "integer", "description": "epoch s, DynamoDB TTL = ts/1000 + 300" },
+    "replay": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

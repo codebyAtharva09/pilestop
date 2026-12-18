@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kohra-alert/schemas/ack.schema.json",
+  "title": "Acknowledgement (topic $aws/rules/kohra_ack/v1/{deviceId}, QoS 1). Every timestamp is phone clock plus the ClockSync offset.",
+  "type": "object",
+  "required": ["alertId", "incidentId", "deviceId", "t0", "t1", "t2", "t3", "t4", "clockOffsetMs", "network"],
+  "properties": {
+    "alertId": { "type": "string", "minLength": 1 },
+    "incidentId": { "type": "string", "minLength": 1 },
+    "deviceId": { "type": "string", "minLength": 1 },
+    "t0": { "type": "integer" },
+    "t1": { "type": "integer" },
+    "t2": { "type": "integer" },
+    "t3": { "type": "integer" },
+    "t4": { "type": "integer", "description": "audio started on the receiving phone" },
+    "clockOffsetMs": { "type": ["integer", "null"], "description": "null when time sync failed; the latency report then leaves this trial out" },
+    "network": { "type": "string" },
+    "trialId": { "type": ["string", "null"] }
+  },
+  "additionalProperties": false
+}
