@@ -75,8 +75,9 @@ def main() -> int:
     if not found:
         print("No town in the list has fog forecast.")
     for e in found:
+        current = "n/a" if e["now_m"] is None else f"{e['now_m']:.0f} m"
         print(f"  {e['town']:30} lowest {e['lowest_m']:5.0f} m at {e['lowest_at']:%d %b %H:%M}   "
-              f"(fog {e['first_at']:%d %H:%M} to {e['last_at']:%d %H:%M}; now {e['now_m']:.0f} m)")
+              f"(fog {e['first_at']:%d %H:%M} to {e['last_at']:%d %H:%M}; now {current})")
     print("Model forecast, not an observation.")
     return 0
 

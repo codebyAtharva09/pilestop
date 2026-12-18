@@ -2,7 +2,7 @@ import io
 import json
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -167,6 +167,15 @@ class TestFogFinder:
     def test_hours_outside_the_window_and_missing_values_are_ignored(self):
         a = self.payload({(18, 10): 50, (18, 16): None, (20, 23): 50})
         assert fog_finder.find_fog(self.TOWNS, [a, a], self.NOW) == []
+
+    def test_a_missing_current_hour_prints_as_not_available(self, monkeypatch, capsys):
+        now = datetime.now(fog_finder.IST)
+        later = now + timedelta(hours=1)
+        payload = {"hourly": {"time": [f"{now:%Y-%m-%dT%H}:00", f"{later:%Y-%m-%dT%H}:00"], "visibility": [None, 200]}}
+        monkeypatch.setattr(fog_finder, "fetch", lambda towns, days: [payload] * len(towns))
+        monkeypatch.setattr(sys, "argv", ["fog_finder.py"])
+        assert fog_finder.main() == 0
+        assert "now n/a)" in capsys.readouterr().out
 
     def test_exactly_the_limit_is_not_fog(self):
         a = self.payload({(18, 17): 1000})
