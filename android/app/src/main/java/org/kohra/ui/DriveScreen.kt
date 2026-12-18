@@ -65,6 +65,7 @@ import org.kohra.nav.FogCoverage
 import org.kohra.nav.NavSession
 import org.kohra.nav.Place
 import org.kohra.nav.Places
+import org.kohra.nav.RouteCallouts
 import org.kohra.nav.RoutePrefs
 import uniffi.ferrostar.Route
 import kotlin.math.atan2
@@ -116,6 +117,10 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
         if (!running) { parked = true; speeds = emptyList(); return@LaunchedEffect }
         speeds = (speeds + speed).takeLast(UiRules.PARKED_FIXES)
         parked = UiRules.parkedAfter(parked, speeds)
+    }
+    // a finished replay sets speed to 0 and sends no further fix, so the hysteresis above would never see it stop
+    LaunchedEffect(replay, speed, running) {
+        if (running && replay && speed == 0f) { speeds = List(UiRules.PARKED_FIXES) { 0f }; parked = true }
     }
     val controller = remember { MapController() }
     var mode by remember { mutableStateOf(Mode.EXPLORE) }
@@ -217,8 +222,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     LaunchedEffect(mode == Mode.PLAN, destination, origin, stops, session, hasFix) {
         if (mode != Mode.PLAN) return@LaunchedEffect
         val to = destination ?: return@LaunchedEffect
-        val from = origin?.let { session.at(it) } ?: session.here()
         routes = emptyList(); infos = emptyList(); selected = 0
+        if (origin?.let { Places.same(it, to) } == true) { routeError = "The start and the destination are the same place."; return@LaunchedEffect }
+        val from = origin?.let { session.at(it) } ?: session.here()
         if (from == null) {
             routeError = if (!running) "Start Fog Drive to plan from your location, or tap From to choose a starting point." else null
             return@LaunchedEffect
@@ -246,6 +252,19 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             routeError = "Could not get a route: ${e.message ?: e.javaClass.simpleName}"
         } finally {
             routing = false
+        }
+    }
+
+    // the route time callouts: placed once per route set and selection, off the main thread (long routes)
+    var routeLabels by remember { mutableStateOf<List<Triple<RoadAhead.Point, String, Boolean>>>(emptyList()) }
+    LaunchedEffect(infos, selected) {
+        val lines = infos.map { it.lines }
+        val sel = infos.getOrNull(selected)?.durationS
+        routeLabels = withContext(Dispatchers.Default) {
+            infos.indices.mapNotNull { i ->
+                val at = RouteCallouts.anchor(lines, i, selected) ?: return@mapNotNull null
+                Triple(at, RouteCallouts.label(infos[i].durationS, sel ?: infos[i].durationS, i == selected) { UiRules.durationText(it) }, i == selected)
+            }
         }
     }
 
@@ -352,6 +371,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                         controller = controller, position = position, ahead = ahead, speedKmh = speed, accuracyM = acc,
                         headingDeg = FogDriveState.headingDeg, remainingM = remainingM,
                         routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
+                        routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
                         pins = pins, tapsEnabled = parked && search == null,
                         onTap = { lat, lon ->
                             if (mode != Mode.PLAN) {

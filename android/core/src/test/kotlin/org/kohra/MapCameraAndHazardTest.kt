@@ -37,7 +37,7 @@ class MapCameraAndHazardTest {
         assertFalse(UiRules.drivingView(true, 2f))
         assertTrue(UiRules.drivingView(true, 8f), "crawling keeps the driving view")
         assertFalse(UiRules.drivingView(false, 8f), "crawling keeps the overview")
-        assertTrue(UiRules.DRIVE_PITCH in 45.0..55.0)
+        assertTrue(UiRules.DRIVE_PITCH in 55.0..60.0, "immersive, within MapLibre 11.13.5's 60° limit")
     }
 
     @Test fun `the heading is trusted only while moving with good GPS`() {
@@ -60,7 +60,7 @@ class MapCameraAndHazardTest {
     }
 
     @Test fun `the vehicle sits low in the map's own height, never the screen's`() {
-        assertEquals(330.0, UiRules.drivingTopPaddingPx(1_100), 1e-9)     // vehicle at 65 % of a 1,100 px map
+        assertEquals(440.0, UiRules.drivingTopPaddingPx(1_100), 1e-9)     // vehicle at 70 % of a 1,100 px map
         assertEquals(0.0, UiRules.drivingTopPaddingPx(0))
         assertEquals(0.0, UiRules.drivingTopPaddingPx(-5), "a map not laid out yet gets no padding")
     }

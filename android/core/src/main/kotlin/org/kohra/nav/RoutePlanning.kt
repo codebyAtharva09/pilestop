@@ -139,3 +139,126 @@ object FogCoverage {
         return sqrt(cx * cx + cy * cy)
     }
 }
+
+/** Flat-earth helpers for short distances (metres), good to well under 1 % over a few kilometres. */
+internal object Local {
+    fun metres(a: RoadAhead.Point, b: RoadAhead.Point): Double {
+        val kx = 111_320.0 * cos(Math.toRadians((a.lat + b.lat) / 2))
+        val dx = (b.lon - a.lon) * kx
+        val dy = (b.lat - a.lat) * 110_540.0
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    fun along(a: RoadAhead.Point, b: RoadAhead.Point, t: Double) =
+        RoadAhead.Point(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)
+
+    fun length(line: List<RoadAhead.Point>) = line.zipWithNext { a, b -> metres(a, b) }.sum()
+
+    /** The point [m] metres along [line] (clamped to its ends). */
+    fun at(line: List<RoadAhead.Point>, m: Double): RoadAhead.Point {
+        var left = m.coerceAtLeast(0.0)
+        for ((a, b) in line.zipWithNext()) {
+            val d = metres(a, b)
+            if (left <= d && d > 0) return along(a, b, left / d)
+            left -= d
+        }
+        return line.last()
+    }
+
+    /** [n] + 1 points evenly spaced along [line], from start to end, in one pass (long routes have many vertices). */
+    fun samples(line: List<RoadAhead.Point>, n: Int): List<RoadAhead.Point> {
+        if (line.size < 2) return line
+        val total = length(line)
+        val out = ArrayList<RoadAhead.Point>(n + 1)
+        var k = 0
+        var walked = 0.0
+        for ((a, b) in line.zipWithNext()) {
+            val d = metres(a, b)
+            while (k <= n && total * k / n <= walked + d) {
+                val want = total * k / n
+                out += if (d > 0) along(a, b, ((want - walked) / d).coerceIn(0.0, 1.0)) else a
+                k++
+            }
+            walked += d
+        }
+        while (out.size < n + 1) out += line.last()
+        return out
+    }
+
+    /** The first [m] metres of [line]. */
+    fun head(line: List<RoadAhead.Point>, m: Double): List<RoadAhead.Point> {
+        if (line.size < 2) return line
+        val out = mutableListOf(line.first())
+        var left = m
+        for ((a, b) in line.zipWithNext()) {
+            val d = metres(a, b)
+            if (d >= left) { if (d > 0) out += along(a, b, left / d); return out }
+            out += b
+            left -= d
+        }
+        return out
+    }
+
+    /** The last [m] metres of [line]. */
+    fun tail(line: List<RoadAhead.Point>, m: Double): List<RoadAhead.Point> = head(line.reversed(), m).reversed()
+}
+
+/**
+ * Where each route choice's time callout floats: the picked route's at the middle of its length, another route's
+ * where it runs furthest from the picked one (so the bubble sits on the part that is different). The text is the
+ * router's own estimate; another route also shows its difference from the picked one ("+34 min").
+ */
+object RouteCallouts {
+    fun anchor(lines: List<List<RoadAhead.Point>>, index: Int, selected: Int): RoadAhead.Point? {
+        val line = lines.getOrNull(index)?.takeIf { it.size >= 2 } ?: return null
+        val picked = lines.getOrNull(selected)
+        if (index == selected || picked == null || picked.size < 2) return Local.samples(line, 2)[1]
+        val sample = Local.samples(line, 40)
+        val pickedPts = Local.samples(picked, 200)
+        return sample.maxByOrNull { p -> pickedPts.minOf { Local.metres(p, it) } }
+    }
+
+    fun label(durationS: Double, selectedDurationS: Double, isSelected: Boolean, duration: (Double) -> String): String {
+        if (isSelected) return duration(durationS)
+        // the difference of the minutes as shown, so "6 min" next to a "5 min" route never reads "same time"
+        val diffMin = Math.round(durationS / 60.0) - Math.round(selectedDurationS / 60.0)
+        return when {
+            diffMin > 0 -> "${duration(durationS)} · +$diffMin min"
+            diffMin < 0 -> "${duration(durationS)} · −${-diffMin} min"
+            else -> "${duration(durationS)} · same time"
+        }
+    }
+}
+
+/**
+ * The arrow drawn on the road at the next turn: the last [BEFORE_M] metres into the maneuver and the first
+ * [AFTER_M] metres out of it, from the route's own step geometry, with a head at the end pointing the way out.
+ */
+object ManeuverArrow {
+    const val BEFORE_M = 45.0
+    const val AFTER_M = 30.0
+    const val HEAD_M = 12.0
+
+    data class Arrow(val shaft: List<RoadAhead.Point>, val head: List<RoadAhead.Point>)
+
+    fun build(into: List<RoadAhead.Point>, out: List<RoadAhead.Point>): Arrow? {
+        if (into.size < 2 || out.size < 2) return null
+        val shaft = Local.tail(into, BEFORE_M) + Local.head(out, AFTER_M).drop(1)
+        if (shaft.size < 2 || Local.length(shaft) < 10.0) return null
+        val tip = shaft.last()
+        val back = Local.at(shaft, Local.length(shaft) - HEAD_M)
+        // the head: two short sides from the tip, 35° either side of the way back along the shaft
+        val kx = 111_320.0 * cos(Math.toRadians(tip.lat))
+        val ky = 110_540.0
+        val bx = (back.lon - tip.lon) * kx
+        val by = (back.lat - tip.lat) * ky
+        val len = sqrt(bx * bx + by * by).takeIf { it > 0 } ?: return null
+        fun side(deg: Double): RoadAhead.Point {
+            val r = Math.toRadians(deg)
+            val x = (bx * kotlin.math.cos(r) - by * kotlin.math.sin(r)) / len * HEAD_M
+            val y = (bx * kotlin.math.sin(r) + by * kotlin.math.cos(r)) / len * HEAD_M
+            return RoadAhead.Point(tip.lat + y / ky, tip.lon + x / kx)
+        }
+        return Arrow(shaft, listOf(side(35.0), tip, side(-35.0)))
+    }
+}

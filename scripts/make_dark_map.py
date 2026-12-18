@@ -10,8 +10,9 @@ kohra-dark.json is "Kohra night", the app's default map (MapStyle.BASE_ASSET). I
 for a driver in fog at night:
   - expressways are the brightest lines on the map, then trunk/primary, then everything else, dimmer;
   - no points of interest (shops, restaurants, etc.), so nothing competes with the road and the warning;
-  - buildings are flat and dark, and rise as low 3D blocks from zoom 15 when the tile has a height for them
-    (OpenMapTiles render_height; nothing is invented, and buildings without data stay flat);
+  - roads are dark asphalt surfaces inside lighter edges, widening with zoom like real carriageways;
+  - buildings are flat and dark, and rise as lit charcoal-to-slate 3D blocks from zoom 15 using the tiles' own
+    footprints and render_height (nothing is invented);
   - red and amber are not used by the base map at all: they belong to the app's hazard overlays.
 
 Only source layers and fields that OpenFreeMap's own styles use are referenced (OpenMapTiles schema:
@@ -31,10 +32,15 @@ OUT_DIR = Path(__file__).resolve().parents[1] / "data" / "map"
 BG_LOW, LAND = "#0A131A", "#101C25"
 WATER, VEGETATION = "#102D3D", "#142B28"
 BUILDING, BUILDING_EDGE = "#1B2C38", "#22374A"
+# 3D blocks: charcoal at street level to slate at the top, lit from the upper left (the style's "light")
+BUILDING_LOW, BUILDING_HIGH = "#202A33", "#3A4855"
 CASING = "#0A131A"
-MINOR, SERVICE = "#263845", "#1F303B"
-SECONDARY, PRIMARY = "#3A4D5B", "#526575"
-MOTORWAY, MOTORWAY_LINK = "#8295A3", "#6A7F8E"
+# Roads are drawn as surfaces: a dark asphalt fill inside a lighter edge. The edge carries the class (brightest
+# for expressways) and is all that shows when zoomed out; zoomed in, the asphalt widens like a real carriageway.
+SERVICE, MINOR, SECONDARY = "#1C262E", "#212C35", "#26323C"
+PRIMARY, MOTORWAY_LINK, MOTORWAY = "#2A3742", "#2C3A46", "#303F4C"
+EDGE_SERVICE, EDGE_MINOR, EDGE_SECONDARY = "#2E3E4A", "#364856", "#4A5E6D"
+EDGE_PRIMARY, EDGE_LINK, EDGE_MOTORWAY = "#5D7383", "#6F8696", "#8FA4B3"
 RAIL, BOUNDARY = "#22323D", "#3A4D5B"
 TEXT, TEXT_2, TEXT_3, HALO = "#EAF1F5", "#C9D6DE", "#9FB3C0", "#0A131A"
 WATER_TEXT = "#5B8BA8"
@@ -79,17 +85,26 @@ def line(id_, layer, colour, width, flt, minzoom=None, opacity=1.0, dash=None):
     return l
 
 
-# road classes from least to most important: (layer id, filter, colour, width curve, casing curve or None, minzoom)
+def surface(*stops):
+    """Width growing ~2x per zoom when zoomed in, so a road keeps its ground width like a physical surface."""
+    return ["interpolate", ["exponential", 1.6], ["zoom"], *stops]
+
+
+# road classes from least to most important:
+# (layer id, filter, asphalt colour, asphalt width, (edge colour, edge width) or None, minzoom)
 ROADS = [
-    ("service", cls("service", "track"), SERVICE, zoom(14, 0.5, 18, 6), None, 14),
-    ("minor", cls("minor"), MINOR, zoom(12.5, 0.4, 14, 1.5, 18, 10), None, 12.5),
-    ("secondary", cls("secondary", "tertiary"), SECONDARY, zoom(9, 0.4, 12, 1.4, 18, 14), zoom(12, 2.2, 18, 17), 9),
+    ("service", cls("service", "track"), SERVICE, surface(14, 0.6, 16, 2.5, 18, 8), (EDGE_SERVICE, surface(14, 1.2, 16, 3.5, 18, 10)), 14),
+    ("minor", cls("minor"), MINOR, surface(12.5, 0.5, 14, 1.6, 16, 5, 18, 16), (EDGE_MINOR, surface(12.5, 1.1, 14, 2.6, 16, 6.5, 18, 18.5)), 12.5),
+    ("secondary", cls("secondary", "tertiary"), SECONDARY, surface(9, 0.3, 12, 1.2, 15, 5, 18, 22),
+     (EDGE_SECONDARY, surface(9, 1.0, 12, 2.4, 15, 7, 18, 25)), 9),
     ("motorway_link", ["all", cls("motorway", "trunk"), ["==", ["get", "ramp"], 1]], MOTORWAY_LINK,
-     zoom(12, 0.8, 14, 2, 18, 10), zoom(12, 1.6, 14, 3.2, 18, 13), 12),
+     surface(12, 0.6, 14, 2, 16, 5, 18, 14), (EDGE_LINK, surface(12, 1.6, 14, 3.4, 16, 7, 18, 17)), 12),
     ("primary", ["all", cls("primary", "trunk"), ["!=", ["get", "ramp"], 1]], PRIMARY,
-     zoom(6, 0.4, 10, 1.4, 14, 4, 18, 18), zoom(10, 2.4, 14, 5.6, 18, 21), 6),
+     surface(6, 0.3, 10, 1.0, 13, 3, 15, 7, 18, 28), (EDGE_PRIMARY, surface(6, 1.0, 10, 2.2, 13, 4.6, 15, 9.5, 18, 32)), 6),
+    # each carriageway of an expressway is its own line in OpenStreetMap, so the two directions show as two
+    # separate surfaces when zoomed in; no lanes are drawn (the tiles carry no lane data)
     ("motorway", ["all", cls("motorway"), ["!=", ["get", "ramp"], 1]], MOTORWAY,
-     zoom(5, 0.6, 8, 1.4, 10, 2.2, 14, 5, 18, 20), zoom(8, 2.4, 10, 3.4, 14, 7, 18, 24), 5),
+     surface(5, 0.4, 8, 1.0, 11, 2.4, 14, 5.5, 16, 12, 18, 34), (EDGE_MOTORWAY, surface(5, 1.4, 8, 2.4, 11, 4.0, 14, 8, 16, 15, 18, 38)), 5),
 ]
 
 
@@ -101,11 +116,11 @@ def roads():
                            minzoom=max(mz, 12), opacity=0.35))
     layers.append(line("rail", "transportation", RAIL, zoom(11, 0.6, 18, 3), ["all", LINES, NOT_TUNNEL, cls("rail")],
                        minzoom=11))
-    # casings first, then the fills from least to most important, so expressways are drawn on top
-    for id_, flt, _, _, casing, mz in ROADS:
-        if casing is not None:
-            layers.append(line(f"road_{id_}_casing", "transportation", CASING, casing, ["all", LINES, NOT_TUNNEL, flt],
-                               minzoom=max(mz, 8)))
+    # edges first, then the asphalt from least to most important, so expressways are drawn on top
+    for id_, flt, _, _, edge, mz in ROADS:
+        if edge is not None:
+            layers.append(line(f"road_{id_}_casing", "transportation", edge[0], edge[1], ["all", LINES, NOT_TUNNEL, flt],
+                               minzoom=mz))
     for id_, flt, colour, width, _, mz in ROADS:
         layers.append(line(f"road_{id_}", "transportation", colour, width, ["all", LINES, NOT_TUNNEL, flt], minzoom=mz))
     return layers
@@ -167,12 +182,17 @@ def night(positron: dict) -> dict:
          "paint": {"fill-color": BUILDING, "fill-outline-color": BUILDING_EDGE,
                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0.3, 14.5, 0.8]}},
         *roads(),
-        # 3D blocks only where the tile gives a height; secondary to the roads (dark, semi-opaque)
+        # 3D blocks from the tiles' own footprints and heights (render_height; buildings without a height in
+        # OpenStreetMap get the OpenMapTiles default, nothing is added here); charcoal to slate with height,
+        # shaded by the style light and a vertical gradient. Drawn after the roads, so the route ribbon and the
+        # app's overlays (added later) stay on top.
         {"id": "building_3d", "type": "fill-extrusion", "source": SRC, "source-layer": "building", "minzoom": 15,
          "filter": ["!", ["has", "hide_3d"]],
-         "paint": {"fill-extrusion-color": BUILDING, "fill-extrusion-base": ["get", "render_min_height"],
+         "paint": {"fill-extrusion-color": ["interpolate", ["linear"], ["get", "render_height"], 0, BUILDING_LOW, 40, BUILDING_HIGH],
+                   "fill-extrusion-base": ["get", "render_min_height"],
                    "fill-extrusion-height": ["get", "render_height"],
-                   "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.0, 16, 0.75]}},
+                   "fill-extrusion-vertical-gradient": True,
+                   "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.0, 15.4, 0.92]}},
         line("boundary_state", "boundary", "#2A3B47", zoom(4, 0.6, 10, 1.2),
              ["all", ["==", ["typeof", ["get", "admin_level"]], "number"], [">=", ["get", "admin_level"], 3],
               ["<=", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]], minzoom=4, dash=[3, 2]),
@@ -186,6 +206,8 @@ def night(positron: dict) -> dict:
         "metadata": {"generator": "scripts/make_dark_map.py"},
         "sources": {SRC: positron["sources"][SRC]},
         "glyphs": positron["glyphs"],
+        # a cool light from the upper left, fixed to the screen so building sides read the same at any heading
+        "light": {"anchor": "viewport", "color": "#D6E2EC", "intensity": 0.42, "position": [1.4, 220, 40]},
         "layers": layers,
     }
 

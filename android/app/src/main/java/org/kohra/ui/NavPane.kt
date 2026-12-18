@@ -39,6 +39,9 @@ import com.maplibre.compose.camera.MapViewCamera
 import com.maplibre.compose.camera.models.CameraPadding
 import com.maplibre.compose.symbols.Circle
 import com.maplibre.compose.symbols.Polyline
+import com.maplibre.compose.symbols.Symbol
+import org.kohra.R
+import org.kohra.nav.ManeuverArrow
 import com.stadiamaps.ferrostar.composeui.config.VisualNavigationViewConfig
 import com.stadiamaps.ferrostar.composeui.runtime.KeepScreenOnDisposableEffect
 import com.stadiamaps.ferrostar.composeui.views.components.speedlimit.SignageStyle
@@ -88,8 +91,22 @@ fun NavPane(
         RouteOverlayBuilder { state ->
             val points = state.routeGeometry?.map { LatLng(it.lat, it.lng) }
             if (points != null && points.size >= 2) {
-                Polyline(points = points, color = "#0B2A4F", lineWidth = 13f, lineCap = "round", lineJoin = "round")
-                Polyline(points = points, color = MapStyle.ROUTE_BLUE, lineWidth = 8f, lineCap = "round", lineJoin = "round")
+                Polyline(points = points, color = MapStyle.ROUTE_EDGE, lineWidth = 19f, lineCap = "round", lineJoin = "round")
+                Polyline(points = points, color = MapStyle.ROUTE_BLUE, lineWidth = 12f, lineCap = "round", lineJoin = "round")
+            }
+            // the arrow at the next turn, on the road itself, from the route's own step geometry
+            val steps = state.remainingSteps
+            val toTurn = state.progress?.distanceToNextManeuver
+            if (steps != null && steps.size >= 2 && toTurn != null && toTurn < ARROW_FROM_M) {
+                val pts = { s: uniffi.ferrostar.RouteStep -> s.geometry.map { RoadAhead.Point(it.lat, it.lng) } }
+                ManeuverArrow.build(pts(steps[0]), pts(steps[1]))?.let { a ->
+                    val shaft = a.shaft.map { LatLng(it.lat, it.lon) }
+                    val head = a.head.map { LatLng(it.lat, it.lon) }
+                    Polyline(points = shaft, color = MapStyle.ROUTE_EDGE, lineWidth = 17f, lineCap = "round", lineJoin = "round")
+                    Polyline(points = head, color = MapStyle.ROUTE_EDGE, lineWidth = 17f, lineCap = "round", lineJoin = "round")
+                    Polyline(points = shaft, color = "#FFFFFF", lineWidth = 10f, lineCap = "round", lineJoin = "round")
+                    Polyline(points = head, color = "#FFFFFF", lineWidth = 10f, lineCap = "round", lineJoin = "round")
+                }
             }
         }
     }
@@ -100,16 +117,25 @@ fun NavPane(
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Ferrostar's default camera pads by a share of the screen; pad by this view's own height instead
         val heightPx = with(LocalDensity.current) { maxHeight.roundToPx() }
-        val navCamera = remember(heightPx) {
-            MapViewCamera.TrackingUserLocationWithBearing(
-                zoom = UiRules.DRIVE_ZOOM,
-                pitch = UiRules.DRIVE_PITCH,
-                padding = CameraPadding(0.0, UiRules.drivingTopPaddingPx(heightPx), 0.0, 0.0),
-            )
+        // the immersive camera: tilted to DRIVE_PITCH, closer when slow, wider at speed, closer near a turn, and wide
+        // enough to keep a confirmed hazard on screen; zoom moves in 0.25 steps so it does not pump on every fix
+        val hazardM = ahead?.let { a -> ui.location?.let { RoadAhead.remainingM(a, RoadAhead.Point(it.coordinates.lat, it.coordinates.lng)) } }
+        val zoom = Math.round(UiRules.immersiveZoom(speedKmh, hazardM, ui.progress?.distanceToNextManeuver) * 4) / 4.0
+        fun tracking(z: Double) = MapViewCamera.TrackingUserLocationWithBearing(
+            zoom = z,
+            pitch = UiRules.DRIVE_PITCH,
+            padding = CameraPadding(0.0, UiRules.drivingTopPaddingPx(heightPx), 0.0, 0.0),
+        )
+        val navCamera = remember(heightPx) { tracking(UiRules.DRIVE_ZOOM) }
+        val camera = remember { mutableStateOf(navCamera) }
+        // only while the camera is following: after the driver pans, Ferrostar's recenter brings it back
+        LaunchedEffect(zoom, heightPx) {
+            if (camera.value.state is com.maplibre.compose.camera.CameraState.TrackingUserLocationWithBearing) camera.value = tracking(zoom)
         }
         DynamicallyOrientingNavigationView(
             modifier = Modifier.fillMaxSize(),
             styleUrl = NavSession.MAP_STYLE,
+            camera = camera,
             navigationCamera = navCamera,
             viewModel = session.viewModel,
             config = config,
@@ -121,12 +147,13 @@ fun NavPane(
                 ahead?.let { a ->
                     val path = a.path.map { LatLng(it.lat, it.lon) }
                     if (path.size >= 2) {
-                        Polyline(points = path, color = MapStyle.CASING, lineWidth = 13f, lineCap = "round", lineJoin = "round")
-                        Polyline(points = path, color = MapStyle.HAZARD_RED, lineWidth = 8f, lineCap = "round", lineJoin = "round")
+                        Polyline(points = path, color = MapStyle.CASING, lineWidth = 19f, lineCap = "round", lineJoin = "round")
+                        Polyline(points = path, color = MapStyle.HAZARD_RED, lineWidth = 12f, lineCap = "round", lineJoin = "round")
                     }
+                    // approximate place: a soft red area and the warning sign standing on it (never a pin-point)
                     val stop = LatLng(a.stop.lat, a.stop.lon)
-                    Circle(center = stop, radius = 26f, color = MapStyle.HAZARD_RED, opacity = 0.22f)
-                    Circle(center = stop, radius = 11f, color = MapStyle.HAZARD_DEEP, borderColor = "#FFFFFF", borderWidth = 3f)
+                    Circle(center = stop, radius = 34f, color = MapStyle.HAZARD_RED, opacity = 0.20f)
+                    Symbol(center = stop, size = 1.0f, color = "#FFFFFF", imageId = R.drawable.kohra_hazard, zIndex = 10, imageAnchor = "bottom")
                 }
             },
         )
@@ -177,6 +204,9 @@ fun NavPane(
         }
     }
 }
+
+/** The turn arrow is drawn once the turn is this close (metres). */
+private const val ARROW_FROM_M = 600.0
 
 @Composable
 fun SpeedBadge(speedKmh: Float, modifier: Modifier = Modifier) {
