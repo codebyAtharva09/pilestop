@@ -39,6 +39,8 @@ export type Deps = {
   authorizer: Authorizer;
   now: () => number;
   newId: () => string;
+  /** Optional: send each decision to the dashboard (kohra/dash/decisions). Best effort, never blocks an alert. */
+  dash?: (decision: Record<string, unknown>) => Promise<void>;
   /** Override for the targeting call made by `candidate` (tests count the calls). */
   runTargets?: (incidentId: string) => Promise<unknown>;
 };
