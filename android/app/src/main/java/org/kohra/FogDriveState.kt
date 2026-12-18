@@ -18,6 +18,8 @@ object FogDriveState {
     private val _clockOffsetMs = MutableStateFlow<Long?>(null)
     private val _fogRisk = MutableStateFlow<String?>(null)
     private val _alert = MutableStateFlow<AlertShown?>(null)
+    private val _lastConfirmed = MutableStateFlow<AlertShown?>(null)
+    private val _lastPossible = MutableStateFlow<AlertShown?>(null)
     private val _message = MutableStateFlow<String?>(null)
     private val _position = MutableStateFlow<RoadAhead.Point?>(null)
     private val _ahead = MutableStateFlow<RoadAhead.Ahead?>(null)
@@ -31,6 +33,9 @@ object FogDriveState {
     val clockOffsetMs: StateFlow<Long?> = _clockOffsetMs
     val fogRisk: StateFlow<String?> = _fogRisk
     val alert: StateFlow<AlertShown?> = _alert
+    /** The latest CONFIRMED and POSSIBLE alerts, kept apart so the map can show the right one (UiRules.mapHazard). */
+    val lastConfirmed: StateFlow<AlertShown?> = _lastConfirmed
+    val lastPossible: StateFlow<AlertShown?> = _lastPossible
     val message: StateFlow<String?> = _message
     /** For the map only. [ahead] is where the latest warning says vehicles are stopped (approximate). */
     val position: StateFlow<RoadAhead.Point?> = _position
@@ -51,6 +56,13 @@ object FogDriveState {
     fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
     fun setClockOffset(v: Long?) { _clockOffsetMs.value = v }
     fun setFogRisk(v: String?) { _fogRisk.value = v }
-    fun showAlert(a: AlertShown?) { _alert.value = a }
+    fun showAlert(a: AlertShown?) {
+        _alert.value = a
+        when {
+            a == null -> { _lastConfirmed.value = null; _lastPossible.value = null }
+            a.alert.level == "CONFIRMED" -> _lastConfirmed.value = a
+            else -> _lastPossible.value = a
+        }
+    }
     fun setMessage(v: String?) { _message.value = v }
 }

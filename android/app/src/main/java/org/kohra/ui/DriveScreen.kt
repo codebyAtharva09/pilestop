@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import org.kohra.FogDriveService
 import org.kohra.FogDriveState
 import org.kohra.Prefs
+import org.kohra.geo.RoadAhead
 
 /**
  * The status screen. It shows state only: nothing here needs a touch while driving. The alert view is
@@ -62,10 +63,22 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val message by FogDriveState.message.collectAsState()
     val position by FogDriveState.position.collectAsState()
     val ahead by FogDriveState.ahead.collectAsState()
+    val lastConfirmed by FogDriveState.lastConfirmed.collectAsState()
+    val lastPossible by FogDriveState.lastPossible.collectAsState()
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var navigating by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+
+    // the hazard shown on the map and in navigation, after the full-screen warning (UiRules.mapHazard)
+    val hazard = UiRules.mapHazard(lastConfirmed?.shownAtMs, lastPossible?.shownAtMs, now)
+    val remainingM = ahead?.let { a -> position?.let { RoadAhead.remainingM(a, it) } }
+    val hazardText = when {
+        hazard != UiRules.MapHazard.CONFIRMED -> null
+        ahead != null -> UiRules.hazardDistance(remainingM)                       // counts down along the road
+        else -> UiRules.hazardDistance(lastConfirmed?.alert?.distanceBucketM)   // not on a known road: the alert's own figure
+    }
+    val hazardCard: @Composable (Modifier) -> Unit = { m -> HazardCard(hazard, hazardText, m) }
 
     fun send(action: String?, vararg extras: Pair<String, String>) {
         val i = Intent(ctx, FogDriveService::class.java).also { if (action != null) it.action = action; extras.forEach { (k, v) -> it.putExtra(k, v) } }
@@ -76,9 +89,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val mapArea: @Composable (Modifier) -> Unit = { modifier ->
         if (navigating) {
             val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
-            NavPane(running, alertOnScreen, onClose = { navigating = false }, modifier = modifier)
+            NavPane(running, alertOnScreen, ahead, hazardCard, onClose = { navigating = false }, modifier = modifier)
         } else {
-            MapPane(position, ahead, modifier)
+            MapPane(position, ahead, speed, acc, FogDriveState.headingDeg, remainingM, hazardCard, modifier)
         }
     }
 
