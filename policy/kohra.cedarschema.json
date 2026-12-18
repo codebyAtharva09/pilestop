@@ -1,0 +1,39 @@
+{
+  "Kohra": {
+    "entityTypes": {
+      "Service": {},
+      "Device": {},
+      "Incident": {}
+    },
+    "actions": {
+      "SendAlert": {
+        "appliesTo": {
+          "principalTypes": ["Service"],
+          "resourceTypes": ["Device"],
+          "context": {
+            "type": "Record",
+            "attributes": {
+              "fogArmed": { "type": "Boolean", "required": true },
+              "fogDriveOn": { "type": "Boolean", "required": true },
+              "sameCarriageway": { "type": "Boolean", "required": true },
+              "upstream": { "type": "Boolean", "required": true },
+              "alreadyAlerted": { "type": "Boolean", "required": true }
+            }
+          }
+        }
+      },
+      "SendPatrolMessage": {
+        "appliesTo": {
+          "principalTypes": ["Service"],
+          "resourceTypes": ["Incident"],
+          "context": {
+            "type": "Record",
+            "attributes": {
+              "incidentLevel": { "type": "String", "required": true }
+            }
+          }
+        }
+      }
+    }
+  }
+}
