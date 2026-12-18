@@ -1,6 +1,7 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
+import { baseStyle, layersOf, sources, type Basemap } from './basemap';
 import { stretch, type Collection } from './road';
 import type { Incident } from './state';
 
@@ -14,15 +15,20 @@ export function MapView({ corridors, incidents }: { corridors: Corridors; incide
   const markers = useRef<maplibregl.Marker[]>([]);
   const focused = useRef('');
   const [ready, setReady] = useState(false);
+  const [basemap, setBasemap] = useState<Basemap>('satellite');
+
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m) return;
+    for (const name of Object.keys(sources) as (keyof typeof sources)[]) {
+      m.setLayoutProperty(name, 'visibility', layersOf[basemap].includes(name) ? 'visible' : 'none');
+    }
+  }, [basemap, ready]);
 
   useEffect(() => {
     const m = new maplibregl.Map({
       container: el.current!,
-      style: {
-        version: 8,
-        sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, attribution: '© OpenStreetMap contributors' } },
-        layers: [{ id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-opacity': 0.55 } }],
-      },
+      style: baseStyle('satellite'),
       center: [77.0, 28.11],
       zoom: 12.5,
     });
@@ -30,7 +36,7 @@ export function MapView({ corridors, incidents }: { corridors: Corridors; incide
       for (const [id, c] of Object.entries(corridors)) {
         m.addSource(id, { type: 'geojson', data: c.road as any });
         m.addSource(`${id}-ex`, { type: 'geojson', data: c.exclusions as any });
-        m.addLayer({ id: `${id}-road`, type: 'line', source: id, filter: ['has', 'dir'], paint: { 'line-color': '#2b6ea3', 'line-width': 4 } });
+        m.addLayer({ id: `${id}-road`, type: 'line', source: id, filter: ['has', 'dir'], paint: { 'line-color': '#4fc3f7', 'line-width': 4 } });
         m.addLayer({ id: `${id}-service`, type: 'line', source: id, filter: ['==', ['get', 'kind'], 'service'], paint: { 'line-color': '#8a6f2a', 'line-width': 3, 'line-dasharray': [2, 2] } });
         m.addLayer({ id: `${id}-ex`, type: 'circle', source: `${id}-ex`, paint: { 'circle-radius': 7, 'circle-color': '#9fb3be' } });
       }
@@ -73,5 +79,16 @@ export function MapView({ corridors, incidents }: { corridors: Corridors; incide
     }
   }, [incidents, corridors, ready]);
 
-  return <div ref={el} className="map" />;
+  return (
+    <div className="mapwrap">
+      <div ref={el} className="map" />
+      <div className="switch" role="group" aria-label="Map type">
+        {(['satellite', 'street'] as Basemap[]).map((b) => (
+          <button key={b} type="button" aria-pressed={basemap === b} onClick={() => setBasemap(b)}>
+            {b === 'satellite' ? 'Satellite' : 'Map'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
