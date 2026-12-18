@@ -1,0 +1,54 @@
+import { CfnOutput, Stack, StackProps } from 'aws-cdk-lib';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import { Construct } from 'constructs';
+import { Data } from './data';
+import { Functions } from './functions';
+import { Hosting } from './hosting';
+import { Iot } from './iot';
+import { Ops } from './ops';
+import { PolicyStore } from './policy-store';
+import { IncidentWorkflow } from './workflow';
+
+/**
+ * Kohra Alert, one stack, deployed to ap-south-1 (Mumbai): IoT Core, Lambda, DynamoDB, Step Functions,
+ * Verified Permissions (Cedar), Location Routes (SnapToRoads), Polly clips (rendered by a script), EventBridge,
+ * CloudWatch, Cognito and Amplify. NO Amazon Location tracker or geofence resources: they are charged per position
+ * update, which is the cost trap at 1 Hz (TRD NFR-7).
+ *
+ *   cdk deploy        then       python scripts/write_config.py
+ */
+export class KohraStack extends Stack {
+  constructor(scope: Construct, id: string, props?: StackProps) {
+    super(scope, id, props);
+
+    const data = new Data(this, 'Data');
+    const policy = new PolicyStore(this, 'Policy');
+    const fns = new Functions(this, 'Fn', data, { POLICY_STORE_ID: policy.store.attrPolicyStoreId, POLICY_NAMES: policy.policyNames, EVENT_BUS: 'kohra' });
+    const workflow = new IncidentWorkflow(this, 'Workflow', fns.targets);
+    const iot = new Iot(this, 'Iot', data, fns.candidate);
+    const ops = new Ops(this, 'Ops', fns);
+    new Hosting(this, 'Hosting');
+
+    // ---- permissions that cross constructs
+    for (const f of [fns.candidate, fns.targets, fns.fogGate, fns.dashPublisher]) {
+      f.addEnvironment('IOT_ENDPOINT', iot.endpoint);
+    }
+    fns.candidate.addEnvironment('STATE_MACHINE_ARN', workflow.machine.stateMachineArn);
+    workflow.machine.grantStartExecution(fns.candidate);
+    ops.bus.grantPutEventsTo(fns.candidate);
+    ops.bus.grantPutEventsTo(fns.targets);
+    // targets runs inside the workflow: it must not reference the state machine (that would be circular)
+    for (const f of [fns.candidate, fns.targets]) {
+      policy.grantCheck(f);
+      f.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:SnapToRoads'], resources: ['*'] }));
+      f.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/alert/*`] }));
+    }
+    fns.fogGate.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/fog/*`] }));
+    fns.dashPublisher.addToRolePolicy(new iam.PolicyStatement({ actions: ['iot:Publish'], resources: [`arn:aws:iot:${this.region}:${this.account}:topic/kohra/dash/*`] }));
+
+    new CfnOutput(this, 'Region', { value: this.region });
+    new CfnOutput(this, 'StateMachineArn', { value: workflow.machine.stateMachineArn });
+    new CfnOutput(this, 'PolicyStoreId', { value: policy.store.attrPolicyStoreId });
+    new CfnOutput(this, 'PolicyIds', { value: policy.policyNames, description: 'Verified Permissions policy id -> F-... name' });
+  }
+}
