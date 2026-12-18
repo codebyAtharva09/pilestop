@@ -100,12 +100,12 @@ def feature(coords, props):
 def build(cid: str, spec: dict) -> tuple[dict, dict]:
     north = resample(spec["waypoints"])
     # the southbound carriageway: the same road, the other way, one carriageway-gap to the east
-    south = list(reversed(parallel(north, -CARRIAGEWAY_GAP_M)))
+    south = resample(list(reversed(parallel(north, -CARRIAGEWAY_GAP_M))))  # re-resample: bends change the spacing
     n_ch, s_ch = chainage(north), chainage(south)
     # a service road 8 m from the southbound line over a stretch (so a phone on it is AMBIGUOUS)
     lo, hi = spec["service"]
     stretch = [p for p, c in zip(south, s_ch) if lo <= c <= hi]
-    service = parallel(stretch, -SERVICE_OFFSET_M)
+    service = resample(parallel(stretch, -SERVICE_OFFSET_M))
     meta = {"source": "synthetic: " + spec["note"], "corridorId": cid}
     corridor = {"type": "FeatureCollection", "properties": meta, "features": [
         feature(north, {"dir": "N", "chainageM": n_ch}),
