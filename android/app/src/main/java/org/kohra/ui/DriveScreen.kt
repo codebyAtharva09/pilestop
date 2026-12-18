@@ -5,6 +5,10 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +57,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val fogRisk by FogDriveState.fogRisk.collectAsState()
     val shown by FogDriveState.alert.collectAsState()
     val message by FogDriveState.message.collectAsState()
+    val position by FogDriveState.position.collectAsState()
+    val ahead by FogDriveState.ahead.collectAsState()
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
@@ -62,8 +68,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
         ContextCompat.startForegroundService(ctx, i)
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // status and buttons; the map sits beside them on a wide screen and above them on a phone
+    val controls: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (running) "● FOG DRIVE ON" else "Fog Drive off", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 if (replay) Text(" REPLAY ", Modifier.background(Color(0xFFF2B84B), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp), color = Color.Black, fontWeight = FontWeight.Bold)
@@ -85,8 +92,6 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             if (running && UiRules.offlineBanner(connected, lastConnected, now)) {
                 Text("Offline: you will not get alerts", Modifier.fillMaxWidth().background(Color(0xFF5C1A1A), RoundedCornerShape(8.dp)).padding(12.dp), color = Color.White, fontWeight = FontWeight.Bold)
             }
-
-            Box(Modifier.weight(1f))
 
             Button(
                 onClick = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
@@ -110,6 +115,22 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             }
             Text("Advisory only. Not a substitute for safe driving.", style = MaterialTheme.typography.bodySmall)
         }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (maxWidth > maxHeight) {
+                Row(Modifier.fillMaxSize()) {
+                    controls(Modifier.weight(0.42f).fillMaxHeight())
+                    MapPane(position, ahead, Modifier.weight(0.58f).fillMaxHeight())
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    MapPane(position, ahead, Modifier.weight(0.45f).fillMaxWidth())
+                    controls(Modifier.weight(0.55f).fillMaxWidth())
+                }
+            }
+        }
 
         // Full-screen alert, 20 s on screen (the sound has already played)
         shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
@@ -118,12 +139,12 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                 Modifier.fillMaxSize().background(if (confirmed) Color(0xFFB3261E) else Color(0xFF8A6A12)).padding(28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("⚠ सावधान", fontSize = 44.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("⚠ CAREFUL", fontSize = 44.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(
-                    if (confirmed) "आगे ~${s.alert.distanceBucketM} मीटर पर वाहन रुके हैं" else "आगे ट्रैफिक धीमा हो सकता है",
+                    if (confirmed) "Vehicles stopped about ${s.alert.distanceBucketM} m ahead" else "Traffic ahead may be slow",
                     fontSize = 34.sp, color = Color.White, textAlign = TextAlign.Center,
                 )
-                if (confirmed) Text("गति कम करें", fontSize = 40.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                if (confirmed) Text("Reduce speed", fontSize = 40.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
         }
     }

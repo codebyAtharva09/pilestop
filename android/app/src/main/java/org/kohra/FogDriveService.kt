@@ -26,6 +26,7 @@ import org.kohra.alert.AlertPlayer
 import org.kohra.detect.Exclusions
 import org.kohra.detect.StopConfig
 import org.kohra.detect.StopDetector
+import org.kohra.geo.RoadAhead
 import org.kohra.location.FusedSource
 import org.kohra.location.LocationSource
 import org.kohra.net.Alert
@@ -158,7 +159,7 @@ class FogDriveService : Service() {
     private fun stopDrive() {
         source?.stop(); source = null
         mqtt?.disconnect(); mqtt = null
-        FogDriveState.setRunning(false); FogDriveState.setReplay(false); FogDriveState.showAlert(null)
+        FogDriveState.setRunning(false); FogDriveState.setReplay(false); FogDriveState.showAlert(null); FogDriveState.setAhead(null)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -169,7 +170,7 @@ class FogDriveService : Service() {
         source?.stop()
         source = next
         next.start { f ->
-            FogDriveState.setFix(f.speedKmh, f.accM)
+            FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg)
             pipeline?.onFix(f)
         }
     }
@@ -190,11 +191,23 @@ class FogDriveService : Service() {
         val a = runCatching { Alert.parse(json) }.getOrNull() ?: return
         if (!handler.shouldPlay(a, networkNow())) return             // expired, duplicate, or replay mismatch
         FogDriveState.showAlert(FogDriveState.AlertShown(a, System.currentTimeMillis()))
+        showAlertOnMap(a)
         showAlertNotification(a)
         player.play(handler.clipFor(a), handler.hasVoice(a)) {
             val device = identity?.identityId ?: return@play
             val t4 = networkNow()                                    // already phone clock + offset
             mqtt?.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live"), 1)   // "live": the Trials table needs a key
+        }
+    }
+
+    /** Mark "about N metres ahead" on the map for two minutes. Display only. */
+    private fun showAlertOnMap(a: Alert) {
+        val here = FogDriveState.position.value ?: return
+        val ahead = runCatching { road.from(here.lat, here.lon, FogDriveState.headingDeg, a.distanceBucketM) }.getOrNull()
+        FogDriveState.setAhead(ahead)
+        scope.launch {
+            delay(120_000L)
+            if (FogDriveState.ahead.value === ahead) FogDriveState.setAhead(null)
         }
     }
 
@@ -226,12 +239,20 @@ class FogDriveService : Service() {
         val src = ReplaySource(csv, clock = { networkNow() })
         source?.stop(); source = src
         src.startAt(startAtMs) { f ->
-            FogDriveState.setFix(f.speedKmh, f.accM)
+            FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg)
             pipeline?.onFix(f)
         }
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private val road: RoadAhead by lazy {
+        RoadAhead(
+            (assets.list("corridors") ?: emptyArray())
+                .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
+                .map { assets.open("corridors/$it").bufferedReader().readText() },
+        )
+    }
 
     private fun loadExclusions(): Exclusions {
         val texts = (assets.list("corridors") ?: emptyArray()).filter { it.endsWith(".exclusions.geojson") }
@@ -261,7 +282,7 @@ class FogDriveService : Service() {
     private fun showAlertNotification(a: Alert) {
         ensureChannels()
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val text = if (a.level == "POSSIBLE") "आगे ट्रैफिक धीमा हो सकता है" else "सावधान! आगे ${a.distanceBucketM} मीटर पर वाहन रुके हैं। गति कम करें।"
+        val text = if (a.level == "POSSIBLE") "Traffic ahead may be slow" else "Careful! Vehicles stopped ${a.distanceBucketM} m ahead. Reduce speed."
         val n = NotificationCompat.Builder(this, CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("Kohra Alert").setContentText(text).setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM).setFullScreenIntent(open, true).setAutoCancel(true).build()
