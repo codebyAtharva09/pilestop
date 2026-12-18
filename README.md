@@ -58,7 +58,7 @@ Every figure and its link is in [docs/SOURCES.md](docs/SOURCES.md). We never cla
    demo; see the status section). It **refuses** when unsure: poor GPS, the
    wrong or an ambiguous road, Fog Drive off, or an alert already sent. If a dependency fails, nothing is sent. Every
    ALLOW and DENY is logged with the policy that decided it.
-5. The phone plays a cached English clip (Amazon Polly, Kajal, Indian English) on the alarm stream with the screen off. A single
+5. The phone plays a cached English clip (or, if the driver switches the voice on the main screen, a Hindi one) (Amazon Polly, Kajal, Indian English) on the alarm stream with the screen off. A single
    unconfirmed stop gets a soft chime only, never an urgent voice.
 
 Why not Google Maps or NHAI-Jio? They warn about delays and known risk zones; this warns the vehicles behind a stop
