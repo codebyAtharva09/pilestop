@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kohra-alert/schemas/stop.schema.json",
+  "title": "Stop or SOS event (topic $aws/rules/kohra_stop/v1/{deviceId}, QoS 1)",
+  "type": "object",
+  "required": ["eventId", "deviceId", "type", "t0", "lat", "lon", "accM", "fixAgeMs", "trace", "replay"],
+  "properties": {
+    "eventId": { "type": "string", "minLength": 1 },
+    "deviceId": { "type": "string", "minLength": 1 },
+    "type": { "type": "string", "enum": ["STOP", "SOS"] },
+    "t0": { "type": "integer", "description": "epoch ms of the event that makes an alert due" },
+    "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+    "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+    "accM": { "type": "number", "minimum": 0 },
+    "fixAgeMs": { "type": "integer", "minimum": 0 },
+    "trace": { "type": "array", "maxItems": 10, "items": { "type": "object", "required": ["ts", "lat", "lon", "speedKmh"], "properties": { "ts": { "type": "integer" }, "lat": { "type": "number" }, "lon": { "type": "number" }, "speedKmh": { "type": "number" }, "headingDeg": { "type": ["number", "null"] }, "accM": { "type": "number" } }, "additionalProperties": false } },
+    "rule": { "type": "string", "enum": ["DROP_4S", "HOLD_10S"] },
+    "replay": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}
