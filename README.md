@@ -132,6 +132,9 @@ python -m pytest replay/tests scripts/tests
 cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the Android SDK
 ```
 
+What is really running in the AWS account, read from the account itself, is in [docs/AWS_EVIDENCE.md](docs/AWS_EVIDENCE.md)
+(regenerate it with `python scripts/aws_evidence.py`; ids are masked).
+
 ## What is built, and what is not (honest status)
 
 - **Deployed to AWS ap-south-1** (CDK): IoT Core, Lambda, DynamoDB, Step Functions, EventBridge, Cognito,
