@@ -18,6 +18,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from cloud_latency import _position, _stop, load_line
+from ddbscan import scan_all
 
 SPOT_M = 5600          # where vehicle A stops; clear of the toll, fuel and rest areas and of the service road
 GAP_M = 100
@@ -78,11 +79,11 @@ def main() -> int:
 
     ids = {d for d, _ in movers}
     # only this run's own incidents: another incident still open on the same road (from an earlier test) may warn these cars too
-    incidents = [i for i in table("Incidents").scan()["Items"] if any(d in i["stoppedDevices"] for d, _ in stoppers)]
+    incidents = [i for i in scan_all(table("Incidents")) if any(d in i["stoppedDevices"] for d, _ in stoppers)]
     mine = {i["incidentId"] for i in incidents}
-    alerts = [a for a in table("AlertsSent").scan()["Items"] if a["deviceId"] in ids and a["incidentId"] in mine]
+    alerts = [a for a in scan_all(table("AlertsSent")) if a["deviceId"] in ids and a["incidentId"] in mine]
     per_device = Counter(a["deviceId"] for a in alerts)
-    decisions = [d for d in table("Decisions").scan()["Items"] if d["incidentId"] in mine and int(d["tsDevice"].split("#")[0]) >= began]
+    decisions = [d for d in scan_all(table("Decisions")) if d["incidentId"] in mine and int(d["tsDevice"].split("#")[0]) >= began]
     reasons = Counter(",".join(d["determiningPolicies"]) or "(no permit matched)" for d in decisions if d["decision"] == "DENY")
 
     print(f"run {run}: {len(movers)} moving vehicles + 2 stopped, {args.seconds} s, {errors} failed publishes")

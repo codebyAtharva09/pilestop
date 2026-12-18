@@ -30,6 +30,8 @@ import time
 import uuid
 from pathlib import Path
 
+from ddbscan import scan_all
+
 ROOT = Path(__file__).resolve().parents[1]
 TRACES = ROOT / "data" / "traces" / "dme-nuh"
 B32 = "0123456789bcdefghjkmnpqrstuvwxyz"
@@ -77,6 +79,12 @@ def stop(device: str, rows: list[dict], now_ms: int) -> dict:
             "accM": r["accM"], "fixAgeMs": 500, "trace": tr, "rule": "DROP_4S", "replay": True}
 
 
+def stop_position(device: str, rows: list[dict]) -> dict:
+    """A phone reports its position before it reports a stop; the backend refuses a stop from one that never did."""
+    i = next(k for k, r in enumerate(rows) if r["speedKmh"] < 5)
+    return position(device, rows, i, int(time.time() * 1000))
+
+
 def first_stop_s(rows: list[dict]) -> float:
     return next(r["t"] for r in rows if r["speedKmh"] < 5) / 1000
 
@@ -91,11 +99,13 @@ def drive_device(pub, ddb, t_alerts: str, delay_s: float) -> int:
         wait = start + first_stop_s(rows) - time.time()
         print(f"  in {wait:4.0f} s: {label}", flush=True)
         time.sleep(max(0, wait))
+        pub(f"$aws/rules/kohra_pos/v1/smoke-{run}-{name}", stop_position(f"smoke-{run}-{name}", rows))
+        time.sleep(0.4)
         pub(f"$aws/rules/kohra_stop/v1/smoke-{run}-{name}", stop(f"smoke-{run}-{name}", rows, int(time.time() * 1000)))
         print(f"  sent: {label}", flush=True)
     for _ in range(30):
         time.sleep(1)
-        items = ddb.Table(t_alerts).scan().get("Items", [])
+        items = scan_all(ddb.Table(t_alerts))
         new = [i for i in items if int(i["t3"]) >= began and not i["deviceId"].startswith("smoke-")]
         if new:
             for i in new:
@@ -143,25 +153,29 @@ def main() -> int:
     phones()
     time.sleep(1.5)
     print("vehicle A stops (expect: incident POSSIBLE, no alert: B is 86 s away)")
+    pub(f"$aws/rules/kohra_pos/v1/{A}", stop_position(A, a_rows))
+    time.sleep(0.4)
     pub(f"$aws/rules/kohra_stop/v1/{A}", stop(A, a_rows, int(time.time() * 1000)))
     time.sleep(4)
     phones()
     time.sleep(1.5)
     print("vehicle S1 stops 100 m behind A (expect: CONFIRMED, B gets confirmed_2000, C refused)")
     t_pub = int(time.time() * 1000)
+    pub(f"$aws/rules/kohra_pos/v1/{S1}", stop_position(S1, s1_rows))
+    time.sleep(0.4)
     pub(f"$aws/rules/kohra_stop/v1/{S1}", stop(S1, s1_rows, t_pub))
 
     alert = None
     for _ in range(40):
         time.sleep(0.5)
         # only an alert from THIS run's incident counts: an older incident still open on the same road may warn B too
-        for item in ddb.Table(t_alerts).scan(FilterExpression=Attr("deviceId").eq(B)).get("Items", []):
+        for item in scan_all(ddb.Table(t_alerts), FilterExpression=Attr("deviceId").eq(B)):
             inc = ddb.Table(t_inc).get_item(Key={"incidentId": item["incidentId"]}).get("Item", {})
             if item["level"] == "CONFIRMED" and (A in inc.get("stoppedDevices", []) or S1 in inc.get("stoppedDevices", [])):
                 alert = item
         if alert:
             break
-    decisions = [d for d in ddb.Table(t_dec).scan().get("Items", []) if any(x in d["tsDevice"] for x in (B, C, A, S1))]
+    decisions = [d for d in scan_all(ddb.Table(t_dec), FilterExpression=Attr("tsDevice").contains(run)) if any(x in d["tsDevice"] for x in (B, C, A, S1))]
     print("\nDecision log for this run:")
     for d in sorted(decisions, key=lambda d: d["tsDevice"]):
         who = d["tsDevice"].split("#", 1)[1].rsplit("-", 1)[-1]

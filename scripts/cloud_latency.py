@@ -17,6 +17,7 @@ import time
 import uuid
 
 from cloud_smoke import ROOT, geohash
+from ddbscan import scan_all
 from latency_report import _stats
 
 BEHIND_M = 1800
@@ -134,16 +135,20 @@ def main() -> int:
         a, s1, b = (f"lat-{run}-{t['trial']}-{n}" for n in ("A", "S1", "B"))
         pub("kohra_pos", b, _position(b, corridor, line, x - BEHIND_M, 75))
         time.sleep(1.0)
+        pub("kohra_pos", a, _position(a, corridor, line, x, 0))
+        time.sleep(0.4)
         pub("kohra_stop", a, _stop(a, line, x))
         time.sleep(2.0)
         pub("kohra_pos", b, _position(b, corridor, line, x - BEHIND_M, 75))
+        pub("kohra_pos", s1, _position(s1, corridor, line, x - 100, 0))
+        time.sleep(0.4)
         pub("kohra_stop", s1, _stop(s1, line, x - 100))
         used[slot] = time.time()
 
         sent = None
         for _ in range(16):
             time.sleep(0.5)
-            for i in alerts.scan(FilterExpression=Attr("deviceId").eq(b))["Items"]:
+            for i in scan_all(alerts, FilterExpression=Attr("deviceId").eq(b)):
                 inc = incidents.get_item(Key={"incidentId": i["incidentId"]})["Item"]
                 if i["level"] == "CONFIRMED" and a in inc["stoppedDevices"]:     # this trial's pile-up, not an older one
                     sent = float(i["t3"]) - float(inc["t1"])
