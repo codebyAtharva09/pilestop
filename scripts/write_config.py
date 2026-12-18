@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def output(outputs: dict, name: str) -> str:
-    """CDK names an output declared inside a construct "Iot<name><8 hex digits>", a stack-level one "<name>"."""
-    pattern = re.compile(rf"(?:Iot)?{name}(?:[0-9A-F]{{8}})?")
+    """CDK names an output declared inside a construct "<Construct><name><8 hex digits>", a stack-level one "<name>"."""
+    pattern = re.compile(rf"(?:Iot|Hosting)?{name}(?:[0-9A-F]{{8}})?")
     hits = [v for k, v in outputs.items() if pattern.fullmatch(k)]
     if len(hits) != 1:
         raise SystemExit(f"expected exactly one stack output called {name}, found {len(hits)}: is the stack deployed?")

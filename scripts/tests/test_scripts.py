@@ -13,6 +13,7 @@ import fog_backtest  # noqa: E402
 import latency_report as lr  # noqa: E402
 import render_clips  # noqa: E402
 import write_config  # noqa: E402
+import deploy_dashboard  # noqa: E402
 import physics  # noqa: E402
 
 
@@ -140,6 +141,29 @@ class TestConfig:
     def test_generated_config_files_are_not_committed(self):
         gi = (SCRIPTS.parent / ".gitignore").read_text(encoding="utf-8")
         assert "config.json" in gi
+
+
+class TestDashboardDeploy:
+    def site(self, tmp_path):
+        (tmp_path / "assets").mkdir()
+        (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+        (tmp_path / "assets" / "app.js").write_text("x", encoding="utf-8")
+        (tmp_path / "config.json").write_text('{"old": true}', encoding="utf-8")
+        return tmp_path
+
+    def test_zip_holds_the_site_and_the_config_of_this_stack_only(self, tmp_path):
+        import io
+        import zipfile
+        z = zipfile.ZipFile(io.BytesIO(deploy_dashboard.build_zip(self.site(tmp_path), '{"region": "ap-south-1"}')))
+        assert sorted(z.namelist()) == ["assets/app.js", "config.json", "index.html"]
+        assert z.read("config.json") == b'{"region": "ap-south-1"}'
+
+    def test_an_unbuilt_dashboard_stops_with_a_clear_message(self, tmp_path):
+        with pytest.raises(SystemExit, match="npm run build"):
+            deploy_dashboard.build_zip(tmp_path, "{}")
+
+    def test_the_amplify_app_id_is_found_in_the_real_output_name(self):
+        assert write_config.output({"HostingAmplifyAppIdE73FD021": "d1"}, "AmplifyAppId") == "d1"
 
 
 def test_physics_matches_the_plan_table():
