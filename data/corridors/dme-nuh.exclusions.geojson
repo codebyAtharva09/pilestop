@@ -1,0 +1,48 @@
+{
+ "type": "FeatureCollection",
+ "properties": {
+  "source": "synthetic: Delhi-Mumbai Expressway near Nuh (approximate, synthetic geometry)",
+  "corridorId": "dme-nuh"
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "toll"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     76.9852163,
+     28.0773876
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "fuel"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     77.0019378,
+     28.1198222
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "rest"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     77.0063457,
+     28.1373829
+    ]
+   }
+  }
+ ]
+}
