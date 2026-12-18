@@ -165,7 +165,8 @@ def run(sc: Scenario, th: Thresholds = DEFAULTS, epoch0: float = 1_800_000_000.0
                                   decel_ms2=(v_stop / sc.decel_s) if sc.stop_at_s <= t <= sc.stop_at_s + sc.decel_s else 0.0))
         if ev is not None:
             emit(t, "stop_detected", device=sc.stopper_id, from_kmh=round(ev.from_speed_kmh, 1),
-                 drop_s=round(ev.drop_s, 1), confidence=ev.confidence)
+                 drop_s=round(ev.drop_s, 1), avg_decel_ms2=round(ev.avg_decel_ms2, 1),
+                 stopped_at_s=ev.t, confidence=ev.confidence)
             stop_report = Report(sc.stopper_id, lat, lon, 0.0, ev.heading_deg, 6.0, now)
             gate = check_report(stop_report, now, network, zones, th, check_zones=True)
             if not gate.ok:
@@ -222,7 +223,7 @@ def run(sc: Scenario, th: Thresholds = DEFAULTS, epoch0: float = 1_800_000_000.0
             if not decision.allow:
                 emit(t, "policy_denied", device=v.device_id, reasons=list(decision.reasons))
                 continue
-            msg = messages.alert(r.distance_m)
+            msg = messages.alert(r.distance_m, incident.level)
             alerted.add(v.device_id)
             v.alerted_at_s, v.alert_distance_m = t, r.distance_m
             emit(t, "alert", device=v.device_id, distance_m=round(r.distance_m),
