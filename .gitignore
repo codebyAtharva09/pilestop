@@ -41,3 +41,5 @@ __pycache__/
 .pytest_cache/
 node_modules/
 replay/devices.json
+
+cdk-outputs.json
