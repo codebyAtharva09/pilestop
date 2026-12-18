@@ -99,8 +99,24 @@ class TestRenderClips:
         class P:
             def describe_voices(self, **kw):
                 return {"Voices": [{"Id": "Aditi"}]}
+
+            def synthesize_speech(self, **kw):
+                raise RuntimeError("voice not available")
         with pytest.raises(SystemExit):
             render_clips.check_voice(P())
+
+    def test_an_empty_voice_list_is_double_checked_by_a_real_synthesis(self):
+        class P:
+            calls = 0
+
+            def describe_voices(self, **kw):
+                return {"Voices": []}          # what a brand-new account returned
+
+            def synthesize_speech(self, **kw):
+                P.calls += 1
+                return {"AudioStream": io.BytesIO(b"mp3")}
+        render_clips.check_voice(P())
+        assert P.calls == 1
 
 
 class TestConfig:
