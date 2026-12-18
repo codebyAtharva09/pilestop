@@ -154,9 +154,12 @@ def main() -> int:
     alert = None
     for _ in range(40):
         time.sleep(0.5)
-        items = ddb.Table(t_alerts).scan(FilterExpression=Attr("deviceId").eq(B)).get("Items", [])
-        if items:
-            alert = items[0]
+        # only an alert from THIS run's incident counts: an older incident still open on the same road may warn B too
+        for item in ddb.Table(t_alerts).scan(FilterExpression=Attr("deviceId").eq(B)).get("Items", []):
+            inc = ddb.Table(t_inc).get_item(Key={"incidentId": item["incidentId"]}).get("Item", {})
+            if item["level"] == "CONFIRMED" and (A in inc.get("stoppedDevices", []) or S1 in inc.get("stoppedDevices", [])):
+                alert = item
+        if alert:
             break
     decisions = [d for d in ddb.Table(t_dec).scan().get("Items", []) if any(x in d["tsDevice"] for x in (B, C, A, S1))]
     print("\nDecision log for this run:")
