@@ -56,6 +56,7 @@ class FogDriveService : Service() {
     private var mqtt: MqttClient? = null
     private var source: LocationSource? = null
     private var pipeline: Pipeline? = null
+    private var deviceId: String? = null
     private var identity: AwsCredentials? = null
     private val handler = AlertHandler { FogDriveState.replay.value }
     @Volatile private var offsetMs: Long? = null
@@ -89,20 +90,25 @@ class FogDriveService : Service() {
         override fun publish(topic: String, json: String, qos: Int) { target?.publish(topic, json, qos) }
     }
 
+    private fun newPipeline(device: String): Pipeline {
+        val config = runCatching { StopConfig.fromJson(assets.open("defaults.json").bufferedReader().readText()) }.getOrDefault(StopConfig())
+        val exclusions = loadExclusions()
+        deviceId = device
+        return Pipeline(
+            deviceId = device, vehicleType = prefs.vehicleType, publisher = outbox,
+            detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
+            isReplay = { FogDriveState.replay.value },
+        )
+    }
+
     private fun startDrive() {
         startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         FogDriveState.setRunning(true)
         val cfg = AppConfig.load(this)
         scope.launch {
             // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
-            val config = runCatching { StopConfig.fromJson(assets.open("defaults.json").bufferedReader().readText()) }.getOrDefault(StopConfig())
-            val exclusions = loadExclusions()
             val device = prefs.identityId ?: "local-${java.util.UUID.randomUUID()}"
-            pipeline = Pipeline(
-                deviceId = device, vehicleType = prefs.vehicleType, publisher = outbox,
-                detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
-                isReplay = { FogDriveState.replay.value },
-            )
+            pipeline = newPipeline(device)
             useSource(FusedSource(this@FogDriveService) { offsetMs ?: 0L })
 
             // 2. time sync, so timestamps from this phone and the other one are comparable
@@ -138,13 +144,7 @@ class FogDriveService : Service() {
             client.connect()
             launch { watchConnection(client) }
             // the pipeline was built with a provisional id when no identity was saved yet: rebuild with the real one
-            if (device != clientId) {
-                pipeline = Pipeline(
-                    deviceId = clientId, vehicleType = prefs.vehicleType, publisher = outbox,
-                    detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
-                    isReplay = { FogDriveState.replay.value },
-                )
-            }
+            if (device != clientId) pipeline = newPipeline(clientId)
 
             // 4. keep the clock offset fresh
             while (isActive) {
@@ -175,8 +175,11 @@ class FogDriveService : Service() {
     }
 
     private suspend fun watchConnection(client: MqttClient) {
+        var lastUp: Long? = null                       // the last moment the link was seen up, not when it was made
         while (scope.isActive) {
-            FogDriveState.setConnected(client.isConnected.value, client.lastConnectedMs)
+            val up = client.isConnected.value
+            if (up) lastUp = System.currentTimeMillis()
+            FogDriveState.setConnected(up, lastUp)
             delay(1_000)
         }
     }
@@ -218,6 +221,8 @@ class FogDriveService : Service() {
             FogDriveState.setMessage("Unknown trace $traceId"); return
         }
         FogDriveState.setReplay(true)
+        // a clean detector: no real-GPS history, recent fixes or stop cooldown carried into the replay
+        deviceId?.let { pipeline = newPipeline(it) }
         val src = ReplaySource(csv, clock = { networkNow() })
         source?.stop(); source = src
         src.startAt(startAtMs) { f ->
