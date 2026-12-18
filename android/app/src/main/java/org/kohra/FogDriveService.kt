@@ -34,6 +34,7 @@ import org.kohra.net.AppConfig
 import org.kohra.net.AwsCredentials
 import org.kohra.net.CognitoCredentials
 import org.kohra.net.CredentialCache
+import org.kohra.net.FogForecasts
 import org.kohra.net.HttpsPost
 import org.kohra.net.Messages
 import org.kohra.net.MqttClient
@@ -63,6 +64,7 @@ class FogDriveService : Service() {
     private val handler = AlertHandler { FogDriveState.replay.value }
     @Volatile private var offsetMs: Long? = null
     @Volatile private var trialId: String? = null
+    private val fog = FogForecasts()
 
     private fun networkNow(): Long = System.currentTimeMillis() + (offsetMs ?: 0L)
 
@@ -138,8 +140,9 @@ class FogDriveService : Service() {
                 subscriptions = listOf(
                     Topics.alert(clientId) to ::onAlertMessage,
                     Topics.control(clientId) to ::onControlMessage,
-                    Topics.FOG_ALL to ::onFogMessage,
-                ),
+                ) + corridorIds().map { id ->           // one topic per road: a "#" filter did not bring the stored forecast
+                    Topics.fog(id) to { json: String -> onFogMessage(id, json) }
+                },
                 scope = scope,
             )
             mqtt = client
@@ -220,11 +223,9 @@ class FogDriveService : Service() {
         startReplay(j.getString("traceId"), j.getLong("startAtMs"), trialId)
     }
 
-    private fun onFogMessage(json: String) {
+    private fun onFogMessage(corridorId: String, json: String) {
         val j = runCatching { JSONObject(json) }.getOrNull() ?: return
-        FogDriveState.setFogRisk(
-            if (j.optBoolean("armed")) "Fog risk HIGH (Open-Meteo, ${j.optInt("visibilityM")} m)" else "Fog risk low (forecast ${j.optInt("visibilityM")} m)",
-        )
+        FogDriveState.setFogRisk(fog.update(corridorId, j.optBoolean("armed"), j.optInt("visibilityM")))
     }
 
     /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */
@@ -255,6 +256,11 @@ class FogDriveService : Service() {
                 .map { assets.open("corridors/$it").bufferedReader().readText() },
         )
     }
+
+    private fun corridorIds(): List<String> =
+        (assets.list("corridors") ?: emptyArray())
+            .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
+            .map { it.removeSuffix(".geojson") }
 
     private fun loadExclusions(): Exclusions {
         val texts = (assets.list("corridors") ?: emptyArray()).filter { it.endsWith(".exclusions.geojson") }
