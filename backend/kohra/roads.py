@@ -24,6 +24,7 @@ class Carriageway:
     road_id: str
     name: str
     polyline: Polyline
+    towards: str = ""      # where this carriageway leads, e.g. "Agra"; used in patrol messages
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,8 @@ class RoadNetwork:
 def load_corridor(path: str | Path, th: Thresholds = DEFAULTS) -> tuple[RoadNetwork, list[ExclusionZone]]:
     """Load a corridor file: {"roads": [...], "exclusion_zones": [...]}."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    roads = [Carriageway(r["road_id"], r["name"], Polyline([tuple(p) for p in r["points"]]))
+    roads = [Carriageway(r["road_id"], r["name"], Polyline([tuple(p) for p in r["points"]]),
+                         r.get("towards", ""))
              for r in data["roads"]]
     zones = [ExclusionZone(z["name"], z["lat"], z["lon"], z["radius_m"])
              for z in data.get("exclusion_zones", [])]
