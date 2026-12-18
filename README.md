@@ -206,6 +206,7 @@ model forecast output, not an observation.
 | Errors or throttling in any alert-path function raise a CloudWatch alarm (and an email if one is given at deploy time). | CDK test on the template |
 | The public API and the archive can only read the tables; the API shows no coordinates and no full device ids. | CDK test on the IAM policies; unit tests on the output; checked on the live API |
 | A pile-up that grows over several minutes stays ONE incident, so the cars behind are not warned twice (real drives only; replayed demo takes stay separate). | Unit tests, one of which fails on the old code; live smoke test after deploying |
+| A stop or SOS from an identity that never reported a position near it is refused (NO-RECENT-POSITION). This raises the cost of a fake incident; it does not make one impossible (see Known limits). | Unit tests that fail without it; `scripts/abuse_check.py` on the live stack |
 | A stop that reaches the function late (AWS retries a throttled call for hours) is refused as STALE, and the function's retry window is capped at 2 minutes. | Unit tests that fail without the fix; the live function refused a 3-hour-old stop; `get-function-event-invoke-config` |
 | The production dependencies of the backend have no known vulnerabilities. | `npm audit --omit=dev` on 18 Dec 2026: 0 vulnerabilities (re-run before relying on it) |
 | Lambda concurrency is capped by the account at 10, so a flood cannot run up a large Lambda bill. | `aws lambda get-account-settings` |
@@ -231,7 +232,7 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 - Mobile network gaps and aggressive OEM battery managers can interrupt background location and alerts unless the app is whitelisted.
 - Android-only (no iPhone app).
 - Fog forecasts are unreliable (the Open-Meteo backtest misses the Mathura morning). So the fog gate also reads the nearest airport's real visibility report (Delhi for the Nuh road, Agra for the Mathura road; free public METAR data, ignored when older than two hours) and arms on either. The airports are tens of kilometres from the roads, and the gate only suggests Fog Drive: the driver's manual switch always works.
-- Demo-grade auth: unauthenticated Cognito identities are used for the prototype; production requires signed-in fleet accounts and rate limits.
+- **A false pile-up can still be forged.** Phones use anonymous Cognito identities, so anyone who has the app can make identities. A stop or SOS is now refused unless the sending phone has recently reported a position near it (a forged lone message fails, checked live), but an attacker who also forges positions with two identities can still create a confirmed incident. Closing that needs device attestation (Play Integrity) or signed-in fleet accounts, which this prototype does not have.
 
 ## Try it
 
