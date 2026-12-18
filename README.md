@@ -5,8 +5,8 @@
 *Kohra* is the Hindi word for fog. Built for the WeMakeDevs x AWS **Winter Hacks**, December 2026.
 
 > Status (18 Dec 2026): **deployed and tested on real AWS (Mumbai, ap-south-1).** A real tablet's replayed stop
-> reached the cloud and opened an incident; a laptop-driven run of scenario I1 got the alert to the phone behind
-> and refused the other carriageway. **No phone-to-phone latency has been measured yet**, so this README quotes no
+> got the spoken warning for two stopped vehicles simulated from a laptop; a laptop-only run of scenario I1 got
+> the alert to the phone behind and refused the other carriageway. **No phone-to-phone latency has been measured yet**, so this README quotes no
 > latency number. Advisory only: Kohra Alert does not replace safe driving and can miss stops.
 
 ![tests](https://github.com/codebyAtharva09/pilestop/actions/workflows/tests.yml/badge.svg)
@@ -30,9 +30,10 @@ Every figure and its link is in [docs/SOURCES.md](docs/SOURCES.md). We never cla
 1. The Android app (Fog Drive, started with one tap) sends the phone's position once a second.
 2. A rule on the phone detects a **sudden stop**: at least 50 km/h held for 10 s, then 10 km/h or less within 4 s
    (or 40 km/h to 5 km/h held for 10 s), with good GPS, away from toll plazas, fuel stations and rest areas.
-3. AWS snaps the stop to the road, opens an incident (POSSIBLE, then CONFIRMED by a second stop or an SOS) and finds
+3. AWS matches the stop to the carriageway, opens an incident (POSSIBLE, then CONFIRMED by a second stop or an SOS) and finds
    the phones **behind it on the same carriageway**.
-4. A **Cedar policy** (Amazon Verified Permissions) decides each alert. It **refuses** when unsure: poor GPS, the
+4. A **Cedar policy** decides each alert (Amazon Verified Permissions, or the open-source Cedar engine in the
+   demo; see the status section). It **refuses** when unsure: poor GPS, the
    wrong or an ambiguous road, Fog Drive off, or an alert already sent. If a dependency fails, nothing is sent. Every
    ALLOW and DENY is logged with the policy that decided it.
 5. The phone plays a cached English clip (Amazon Polly, Kajal, Indian English) on the alarm stream with the screen off. A single
@@ -60,6 +61,8 @@ that happened seconds ago. See the research notes in docs/SOURCES.md.
                                               EventBridge bus "kohra" -> dash-publisher -> kohra/dash/incidents
                                               Cognito, Amplify Hosting (dashboard), CDK (everything above)
 ```
+
+In the demo deployment SnapToRoads is off and Cedar runs inside the Lambdas (see the status section).
 
 Hot path: phone A stop (t0) -> IoT rule -> `candidate` (t1) -> incident updated (t2) -> `targets` publishes (t3) ->
 phone B audio starts (t4). Step Functions is **off** the hot path. **No Amazon Location tracker or geofence** is used:
@@ -112,13 +115,6 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
   satellite imagery (Esri) or OpenStreetMap. Run it with `npm run dev -w dashboard`.
 - Not done yet: the 50-trial latency run, publishing the dashboard.
 
-### Go/no-go tests (first two hours of the build)
-
-1. Background location: Fog Drive keeps sending fixes for 10 minutes with the screen off on both phones.
-2. IoT round trip: phone A publishes, a Lambda republishes, phone B receives, 10 of 10.
-3. `python scripts/render_clips.py` returns an mp3 on the account (Polly, Kajal, ap-south-1).
-4. SnapToRoads on one hand-made trace near Nuh snaps to the expected carriageway.
-
 ### Measured numbers (to be filled in by the 50-trial run)
 
 | Number | Value |
@@ -133,16 +129,13 @@ model forecast output, not an observation.
 
 ## What's real and what's simulated
 
-“In the repo” means the implementation or design is present in code. It does not mean the system has been deployed or verified in a live demo.
-
-| Real (in the repo) | Simulated or limited |
+| Real | Simulated or limited |
 |---|---|
-| Sudden-stop rules, exclusion zones, and clock sync are implemented in `android/core`; the core has unit tests. | **AWS is not deployed.** The Lambdas and CDK stack are in the repo; AWS behavior has not been verified in a live account. |
-| Road projection and targeting logic are implemented in `lambdas/`. | **Android app not tested on a phone.** The `android/app` module has not been run on a device. |
-| The Cedar refusal policies and decision logging are in `policies/` and the Lambda code. | **Latency not measured.** The 50-trial run has not been completed. |
-| Message schemas and shared settings are in `shared/`. | **Road shapes are synthetic:** hand-placed corridor data in `data/corridors/`, not surveyed road data. |
-| The AWS stack and Lambda handlers are defined in `infra/` and `lambdas/`. | **Replay data is synthetic:** traces and extra vehicles are simulated; there has been no real-drive recording or highway test. |
-| English warning text and the Polly voice rendering script are in `scripts/render_clips.py`. | **Patrol receiver is simulated.** Project research found no public NHAI / 1033 / Dial 112 patrol integration API. |
+| The AWS stack is deployed in ap-south-1 and was driven end to end. | SnapToRoads is off and Cedar runs in the Lambdas, not in Verified Permissions (reasons above). |
+| The Android app runs on a tablet and played the warning it got from that stack. | One physical device only; no phone-to-phone run and nothing on a moving vehicle. |
+| Sudden-stop rules, exclusion zones, clock sync, road projection, targeting and the refusal policies, all unit-tested. | **Road shapes are synthetic:** hand-placed in `data/corridors/`, not surveyed, so on satellite imagery the drawn line does not sit exactly on the real expressway. |
+| Fog forecasts come from Open-Meteo (model output, not observations). | **Replay data is synthetic:** the drives and the extra vehicles are simulated. |
+| English voice clips rendered with Amazon Polly (Kajal). | **The patrol receiver is simulated:** we found no public NHAI / 1033 / Dial 112 patrol API. |
 
 ## Known limits
 
@@ -154,39 +147,26 @@ model forecast output, not an observation.
 - Fog forecasts are unreliable (the Open-Meteo backtest misses the Mathura morning), so the fog gate only suggests Fog Drive and the driver's manual switch always works.
 - Demo-grade auth: unauthenticated Cognito identities are used for the prototype; production requires signed-in fleet accounts and rate limits.
 
-## Try it in 90 seconds
+## Try it
 
-*Note: Full AWS deployment, clip rendering, and two-phone setup take longer than 90 seconds and have not been run end-to-end yet.*
+The drive itself takes about 90 seconds; setting up takes longer. You need an AWS account, Node 22, Python, JDK 17,
+the Android SDK and one Android phone or tablet with USB debugging.
 
-1. **Deploy the AWS stack from CloudShell (`ap-south-1`):**
-   `bash scripts/cloudshell_deploy.sh` (runs go/no-go checks, installs `infra/`, bootstraps CDK, deploys `KohraAlert`, and checks the 8 Cedar policies and 3 IoT rules).
-2. **Write the deployment config for the app:**
-   `python3 scripts/write_config.py` (writes `android/app/src/main/assets/config.json` from the stack outputs).
-3. **Render the voice clips (Amazon Polly `Kajal`, `ap-south-1`):**
-   `python3 scripts/render_clips.py --region ap-south-1` (writes `android/app/src/main/res/raw/confirmed_*.mp3`).
-4. **Build and install the Android APK on two phones:**
-   `(TODO)` Confirm the exact Android SDK build and `adb install` commands with the team (`android/app` has not been compiled or installed on a device yet).
-5. **Pair the two phones and start Fog Drive:**
-   Copy `replay/devices.example.json` to `replay/devices.json` and fill in Phone A and Phone B's Cognito identity IDs (`(TODO)` confirm with the team how to read each phone's `identityId` for pairing). Complete the setup screen and tap **START FOG DRIVE** on both phones.
-6. **Run the replay and hear Phone B:**
-   `python3 replay/replay.py --scenario I1 --trials 1 --endpoint <iotEndpoint>` (use `--dry-run` first to preview the schedule; requires `pip install awsiotsdk` and AWS credentials). Phone B (screen off) should play `confirmed_2000.mp3`.
+1. Deploy (Mumbai): `npm install`, then in `infra/` run `npx cdk bootstrap` once and
+   `npx cdk deploy -c policyEngine=local -c snapMode=off --outputs-file ../cdk-outputs.json`
+2. Write the app config: `python scripts/write_config.py --outputs-file cdk-outputs.json`
+3. Render the voice clips: `python scripts/render_clips.py --region ap-south-1`
+4. Build and install: `cd android && ./gradlew :app:assembleDebug`, then
+   `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+5. Check the backend without a phone: `python scripts/cloud_smoke.py`
+6. With the phone: finish setup, tap **START FOG DRIVE**, tap **Replay as approaching vehicle**, and within a few
+   seconds run `python scripts/cloud_smoke.py --drive-device`. The warning plays about 80 s after the tap.
 
 ## AI coding tools used
 
 TODO(story, task T6): the hackathon rules require every AI coding tool the team used to be listed here, truthfully.
 
-## Facts for the sections above
-
-- Real: the stop rule, the corridor projection, the Cedar policy gate and its logging, the message contracts, the
-  IoT/Lambda/DynamoDB/Step Functions design as code, clip wording.
-- Simulated or limited: **road geometry is synthetic** (hand-placed, not surveyed, see `data/corridors`), **replay
-  traces are synthetic**, the extra vehicles in a replay, and the highway-patrol recipient (there is no public patrol
-  API). Nothing is a recording of a real drive. No test is run on a real highway.
-- Limits: only vehicles that carry the app are warned; Android only; fog forecasts are unreliable (the backtest may
-  show the gate staying closed), so the driver's Fog Drive switch always works; unauthenticated Cognito identities are
-  demo grade (production needs signed-in fleet accounts and rate limits); phones need battery-manager whitelisting.
-
 ## Credits and licence
 
-Geohash and Cedar are used as published; the SigV4/MQTT connection is the AWS IoT Device SDK for Java v2. Map tiles
-(dashboard, when added) are OpenStreetMap. MIT licence, see LICENSE.
+Geohash and Cedar are used as published; the SigV4/MQTT connection is the AWS IoT Device SDK for Java v2. The maps are
+MapLibre with Esri imagery and street tiles (credited on screen). Fog forecasts are from Open-Meteo. MIT licence, see LICENSE.
