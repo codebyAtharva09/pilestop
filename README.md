@@ -6,8 +6,8 @@
 
 > Status (18 Dec 2026): **deployed and tested on real AWS (Mumbai, ap-south-1).** A real tablet's replayed stop
 > got the spoken warning for two stopped vehicles simulated from a laptop; a laptop-only run of scenario I1 got
-> the alert to the phone behind and refused the other carriageway. **No phone-to-phone latency has been measured yet**, so this README quotes no
-> latency number. Advisory only: Kohra Alert does not replace safe driving and can miss stops.
+> the alert to the phone behind and refused the other carriageway. **In the cloud the decision took 113 ms at the median and 283 ms at the 95th percentile** (50 trials,
+> [docs/latency.md](docs/latency.md)); phone-to-phone time has not been measured. Advisory only: Kohra Alert does not replace safe driving and can miss stops.
 
 ![tests](https://github.com/codebyAtharva09/pilestop/actions/workflows/tests.yml/badge.svg)
 
@@ -113,15 +113,15 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
   simulated from a laptop (`python scripts/cloud_smoke.py --drive-device`). Not run on a moving vehicle.
 - **Operator dashboard** (`dashboard/`, React + MapLibre): live incidents and the decision log over MQTT, on free
   satellite imagery (Esri) or OpenStreetMap. Run it with `npm run dev -w dashboard`.
-- Not done yet: the 50-trial latency run, publishing the dashboard.
+- Not done yet: the phone-to-phone latency run (needs two phones), publishing the dashboard.
 
-### Measured numbers (to be filled in by the 50-trial run)
+### Measured numbers
 
 | Number | Value |
 |---|---|
 | Alert time p50, stopped phone at rest to audio on phone B | not measured yet |
 | Alert time p95 | not measured yet |
-| Cloud only p95 (backend receive to publish) | not measured yet |
+| Cloud only, backend receive to publish, p50 / p95 (50 warm trials) | 113 ms / 283 ms |
 | False alerts in the negative tests (N1 to N5) | not measured yet |
 
 Fog gate backtest on the Nuh and Mathura mornings: run `python scripts/fog_backtest.py > docs/backtest.csv`. It is
