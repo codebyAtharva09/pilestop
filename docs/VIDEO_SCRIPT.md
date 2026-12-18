@@ -3,14 +3,15 @@
 **Logline:** In fog, one crash becomes ten because the drivers behind cannot see the stopped vehicles. Kohra
 Alert tells exactly those drivers, out loud, within seconds, and stays silent when it is not sure.
 
-**Story arc:** a real night (hook) -> why seeing is not enough (stakes) -> the gap nobody fills -> two real phones
+**Story arc:** a real night (hook) -> why seeing is not enough (stakes) -> the gap nobody fills -> a real device on real AWS
 (proof) -> who does NOT get warned (trust) -> AWS doing real work (build) -> honest limits (credibility) -> who it
 is for (impact).
 
 **Rules for this video**
-- Every number on screen is either from `docs/SOURCES.md` or measured by us. `[MEASURE]` means: fill in only from
-  `python scripts/latency_report.py` after the 50-trial run. If the run is not done, cut the line, never guess.
-- Never film while driving. Phones lie on a table and replay traces; say so on screen.
+- Every number on screen is either from `docs/SOURCES.md` or measured by us. The only measured time is the cloud time
+  in `docs/latency.md`; never present it as phone-to-phone time.
+- Never film while driving. The device lies on a table and replays a trace; say so on screen.
+- The proof shot uses one Android device; the two stopped vehicles come from a laptop. Say exactly that.
 - Never say "prevents crashes" or "saves lives". Say "warns the drivers behind" and "measured".
 - The AWS console must be on screen for at least 30 seconds (2:05 to 2:35 below).
 - Narration: about 330 words. Speak slowly and leave the silences marked `(pause)`: the demo needs room to breathe.
@@ -27,11 +28,11 @@ is for (impact).
 | **0:30 to 0:45** | Simple animation: a 10 m bar (what you can see) next to a 67 m bar (what you need to stop at 75 km/h). | "Here is the problem. At the winter speed limit, a car needs about sixty-seven metres to stop. In this fog, the driver sees ten. *(pause)* It is not the first crash that kills. It is the fifteen minutes after it, as car after car arrives, blind." | `75 km/h: ~67 m to stop. You can see 10-15 m. (our calculation: 1.5 s reaction, 6 m/s2)` |
 | **0:45 to 0:58** | Three small cards: Signboards / Maps / Telecom alerts, each with "zones, jams, known spots". Then a fourth card lights up: "a vehicle that stopped 30 seconds ago, ahead of YOU". | "Signboards, maps and telecom alerts warn about fog zones and traffic jams. Nobody tells the driver behind that a vehicle stopped in front of them thirty seconds ago. *(pause)* That is the gap." | |
 | **0:58 to 1:02** | Title card. | "This is Kohra Alert." | **Kohra Alert** - stop one crash becoming ten |
-| **1:02 to 1:45** | Split screen: Phone A (left), Phone B (right), a stopwatch in the middle, dashboard map on top. Caption fixed for the whole segment. Phone B screen is OFF. | "Phone A plays a bus on the Delhi-Mumbai Expressway, replaying a simulated drive at highway speed. It brakes hard and stops. *(pause)* A second, simulated vehicle stops behind it. AWS confirms the incident. *(pause)* Phone B is one point eight kilometres back, on the same side of the road. Its screen is off." *(let the spoken alert play in full, no narration over it)* "No tap. No looking at a screen. Just a clear voice, and the map shows where." | Fixed: `Replayed drive - real phones - real AWS`. During the alert: `"Careful! Vehicles stopped 2 km ahead. Reduce speed."`. After: `Stop to voice on phone B: [MEASURE] s` |
-| **1:45 to 2:05** | Dashboard decision log, three rows highlighting one by one. Phone C (opposite carriageway) stays silent on screen. | "Just as important is who is NOT warned. A phone on the other carriageway: denied, wrong carriageway. A phone on the service road: denied, road unclear. A stop at a toll plaza: ignored. *(pause)* When Kohra Alert is not sure, it stays silent, and it writes down why." | `DENY  F-WRONG-CARRIAGEWAY` / `DENY  F-AMBIGUOUS-ROAD` / `toll plaza: no incident` |
-| **2:05 to 2:35** | AWS console, real account: (1) IoT Core MQTT test client showing a `kohra/alert/...` message, (2) Step Functions run graph for the incident, (3) Verified Permissions policy store with the eight Cedar policies, (4) CloudWatch latency chart. | "Under the hood, it is all AWS. IoT Core carries every phone's position. A Lambda snaps the stop to the road with Amazon Location. Step Functions runs each incident, from possible, to confirmed, to closed. And every single alert must pass a Cedar policy in Verified Permissions: seven rules that refuse, one that allows. If the policy service cannot answer, nothing is sent." | `p50 [MEASURE] s, p95 [MEASURE] s over 50 trials on 4G` |
+| **1:02 to 1:45** | Split screen: the laptop sending the two stops (left), the device on a table (right), dashboard map on top. Caption fixed for the whole segment. | "A simulated bus on the Delhi-Mumbai Expressway brakes hard and stops. *(pause)* A second vehicle stops behind it. AWS confirms the incident. *(pause)* This tablet is replaying the drive of a car two kilometres back, on the same side of the road." *(let the spoken alert play in full, no narration over it)* "No tap. No looking at a screen. Just a clear voice, and the map shows where." | Fixed: `Replayed drive - real device - real AWS - stopped vehicles simulated`. During the alert: `"Careful! Vehicles stopped 2 km ahead. Reduce speed."`. After: `Cloud decision: [p50 from docs/latency.md] (server time)` |
+| **1:45 to 2:05** | Dashboard decision log, three rows highlighting one by one. Terminal shows `cloud_smoke.py`: C (opposite carriageway) refused. | "Just as important is who is NOT warned. A phone on the other carriageway: denied, wrong carriageway. When GPS is poor or the road is unclear, denied too. A stop at a toll plaza is ignored. *(pause)* When Kohra Alert is not sure, it stays silent, and it writes down why." | `DENY  F-WRONG-CARRIAGEWAY` / `ALLOW`, then `DENY  F-DUPLICATE` |
+| **2:05 to 2:35** | AWS console, real account: (1) IoT Core MQTT test client showing a `kohra/alert/...` message, (2) Step Functions run graph for the incident, (3) the eight Cedar policy files in `policies/`, (4) the latency table from `docs/latency.md`. | "Under the hood, it is all AWS. IoT Core carries every phone's position. A Lambda works out which carriageway the stop is on. Step Functions runs each incident, from possible, to confirmed, to closed. And every single alert must pass the Cedar policies: seven rules that refuse, one that allows. If a check cannot run, nothing is sent." | `Cloud p50 / p95 over 50 trials, from docs/latency.md` |
 | **2:35 to 2:47** | Backtest chart from `docs/backtest.csv`: Nuh morning visibility line under 1,000 m from 04:00 to 08:00; Mathura line flat at 8,640 m. | "Would it have known about the fog? For the Nuh morning, the forecast said yes. For Mathura, it said no. *(pause)* So a forecast only suggests Fog Drive. The driver's own switch always works." | `Forecast model output, not an observation (Open-Meteo)` |
-| **2:47 to 3:00** | Card with two columns: Real / Simulated. Then the closing title. | "What's real: two phones, the network, AWS, every decision, the measured time. What's simulated: the other vehicles and the road traces. It only helps vehicles that carry it, so we start with bus and truck fleets, where one operator covers every vehicle on day one. *(pause)* Kohra Alert. Stop one crash becoming ten." | Real: phones, network, AWS, decisions, timing. Simulated: other vehicles, road traces. Then: repo link |
+| **2:47 to 3:00** | Card with two columns: Real / Simulated. Then the closing title. | "What's real: the app on this device, the network, AWS, every decision, the cloud time. What's simulated: the other vehicles and the road traces. It only helps vehicles that carry it, so we start with bus and truck fleets, where one operator covers every vehicle on day one. *(pause)* Kohra Alert. Stop one crash becoming ten." | Real: app, network, AWS, decisions, cloud timing. Simulated: other vehicles, road traces. Then: repo link |
 
 ---
 
@@ -55,28 +56,27 @@ Read at a calm pace. About 330 words.
 >
 > This is Kohra Alert.
 >
-> Phone A plays a bus on the Delhi-Mumbai Expressway, replaying a simulated drive at highway speed. It brakes hard
-> and stops. A second, simulated vehicle stops behind it. AWS confirms the incident. Phone B is one point eight kilometres back, on the same side
-> of the road. Its screen is off.
+> A simulated bus on the Delhi-Mumbai Expressway brakes hard and stops. A second vehicle stops behind it. AWS
+> confirms the incident. This tablet is replaying the drive of a car two kilometres back, on the same side of the
+> road.
 >
 > *(The spoken alert plays.)*
 >
 > No tap. No looking at a screen. Just a clear voice, and the map shows where.
 >
-> Just as important is who is not warned. A phone on the other carriageway: denied, wrong carriageway. A phone on
-> the service road: denied, road unclear. A stop at a toll plaza: ignored. When Kohra Alert is not sure, it stays
+> Just as important is who is not warned. A phone on the other carriageway: denied, wrong carriageway. When GPS is
+> poor or the road is unclear, denied too. A stop at a toll plaza is ignored. When Kohra Alert is not sure, it stays
 > silent, and it writes down why.
 >
-> Under the hood, it is all AWS. IoT Core carries every phone's position. A Lambda snaps the stop to the road with
-> Amazon Location. Step Functions runs each incident, from possible, to confirmed, to closed. And every single alert
-> must pass a Cedar policy in Verified Permissions: seven rules that refuse, one that allows. If the policy service
-> cannot answer, nothing is sent.
+> Under the hood, it is all AWS. IoT Core carries every phone's position. A Lambda works out which carriageway the
+> stop is on. Step Functions runs each incident, from possible, to confirmed, to closed. And every single alert must
+> pass the Cedar policies: seven rules that refuse, one that allows. If a check cannot run, nothing is sent.
 >
 > Would it have known about the fog? For the Nuh morning, the forecast said yes. For Mathura, it said no. So a
 > forecast only suggests Fog Drive. The driver's own switch always works.
 >
-> What's real: two phones, the network, AWS, every decision, the measured time. What's simulated: the other vehicles
-> and the road traces. It only helps vehicles that carry it, so we start with bus and truck fleets, where one
+> What's real: the app on this device, the network, AWS, every decision, the cloud time. What's simulated: the other
+> vehicles and the road traces. It only helps vehicles that carry it, so we start with bus and truck fleets, where one
 > operator covers every vehicle on day one.
 >
 > Kohra Alert. Stop one crash becoming ten.
@@ -90,18 +90,18 @@ Read at a calm pace. About 330 words.
 | 1 | Fog footage for the opening | Stock footage with a licence, or your own phone filming fog from a parked spot. No crash footage | 15 s |
 | 2 | Headline stills (Mathura, Nuh) | Screenshots of the articles in `docs/SOURCES.md`, headline only | 2 stills |
 | 3 | Physics bars | One slide: 10 m bar vs 67 m bar | 1 slide |
-| 4 | Two-phone run (the hero shot) | Phones flat on a table, stopwatch app on a laptop between them, overhead camera. Run `python replay/replay.py --scenario I1 --trials 1`. Record 3 takes, keep the best | 60 s |
-| 5 | Phone B screen off | Show the screen is off before the alert, then wakes | in clip 4 |
-| 6 | Negative cases | Run N2 (opposite carriageway), N3 (service road), N1 (toll plaza); screen-record the dashboard decision log | 3 x 15 s |
-| 7 | AWS console | Screen recording, signed in, region ap-south-1: IoT test client subscribed to `kohra/alert/#`, the Step Functions execution graph of the incident, Verified Permissions policies list, CloudWatch metric `Kohra/E2ELatencyMs` p50/p95. Hide the account ID (crop or blur) | 40 s |
-| 8 | Latency chart | Only after the 50-trial run (`scripts/latency_report.py`) | 10 s |
+| 4 | Device run (the hero shot) | Device flat on a table, laptop beside it, overhead camera. Tap **Replay as approaching vehicle**, then run `python scripts/cloud_smoke.py --drive-device`; the warning comes about 80 s after the tap. Record 3 takes | 60 s |
+| 5 | The map | Red marker and "Stopped vehicles about here" right after the warning (shown for 2 minutes) | in clip 4 |
+| 6 | The refusal | `python scripts/cloud_smoke.py` and screen-record the dashboard decision log: C refused, wrong carriageway | 20 s |
+| 7 | AWS console | Screen recording, region ap-south-1: IoT test client subscribed to `kohra/alert/#`, the Step Functions execution graph of the incident, Lambda list, the `policies/` folder. Hide the account ID (crop or blur) | 40 s |
+| 8 | Latency table | `docs/latency.md`, written by `scripts/cloud_latency.py` | 10 s |
 | 9 | Backtest chart | Plot `docs/backtest.csv` (Nuh 15 Dec and Mathura 16 Dec) | 1 slide |
 | 10 | Real vs simulated card, closing card | Slides | 2 slides |
 
 ## Sound
 
 - Narration: record in a quiet room, phone close to the mouth, no music under the first 10 seconds except the faint horn.
-- The spoken alert from phone B must be heard clearly: record it with a second phone near phone B, and add the clean
+- The spoken alert must be heard clearly: record it with a phone held near the device, and add the clean
   clip under it in the edit. Subtitle it in English.
 - Music: one quiet, low track from 0:45 to 2:47 only, ducked under the narration. Royalty-free.
 
@@ -114,12 +114,12 @@ Read at a calm pace. About 330 words.
 | Nuh, ~18 vehicles in 15 min, visibility 10-15 m | SOURCES.md [6] | Confirmed with caveats |
 | 67 m to stop at 75 km/h | Our calculation, `scripts/physics.py` (1.5 s, 6 m/s2) | Say "our calculation" on screen |
 | Forecast said yes for Nuh, no for Mathura | `docs/backtest.csv` (Open-Meteo historical forecast, 18 Dec 2026 run) | Model output, not an observation |
-| Stop-to-voice time | `[MEASURE]` from the 50-trial run | Not measured yet |
+| Cloud decision time | `docs/latency.md` (server timestamps, 50 trials) | Cloud only; phone-to-phone not measured |
 
 ## Title, thumbnail, description
 
 - **Title:** Kohra Alert: warning the drivers behind a stop in fog, in seconds | AWS Winter Hacks 2026
 - **Thumbnail:** grey fog, a red brake light, the words "10 metres" in large white text.
-- **Description:** one line, the repo link, and the line "Replayed drives on real phones with real AWS. The other
+- **Description:** one line, the repo link, and the line "Replayed drives on a real device with real AWS. The other
   vehicles and road traces are simulated."
 - Upload as **public or unlisted**, then open the link in a signed-out browser to check it plays.
