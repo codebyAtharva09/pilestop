@@ -1,0 +1,1 @@
+{ "eventId": "0b9c7f4e-5a39-4f4e-9a52-3d7f0f9c1111", "deviceId": "ap-south-1:11111111-2222-3333-4444-555555555555", "type": "STOP", "t0": 1766030401000, "lat": 28.1012, "lon": 77.0034, "accM": 7, "fixAgeMs": 600, "trace": [{ "ts": 1766030400123, "lat": 28.1014, "lon": 77.0034, "speedKmh": 74.2, "headingDeg": 182 }], "rule": "DROP_4S", "replay": false }
