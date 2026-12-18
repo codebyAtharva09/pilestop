@@ -4,6 +4,13 @@ package org.kohra.net
 data class AirportReading(val station: String, val visibilityM: Int)
 
 /**
+ * The latest fog message for one corridor, as received (fields of the existing fog message, unchanged):
+ * the gate state, the forecast visibility, the hour the forecast is for ([validAt], ISO-8601 with offset),
+ * the nearest airport's reading when there is one, and when this phone received it.
+ */
+data class CorridorFog(val armed: Boolean, val visibilityM: Int, val validAt: String, val airport: AirportReading?, val receivedAtMs: Long)
+
+/**
  * The latest fog state of each road, shown as one line: the foggier road wins (a road whose gate is armed first,
  * then the lower visibility), so the text does not depend on which message arrived last. The line says where the
  * number comes from: a real airport measurement, or the Open-Meteo forecast.

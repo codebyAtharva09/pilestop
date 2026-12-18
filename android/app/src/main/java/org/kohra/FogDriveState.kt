@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.kohra.geo.RoadAhead
 import org.kohra.net.Alert
+import org.kohra.net.CorridorFog
 
 /** What the screens show. Written by FogDriveService, read by Compose. Nothing here is persisted. */
 object FogDriveState {
@@ -21,6 +22,7 @@ object FogDriveState {
     private val _lastConfirmed = MutableStateFlow<AlertShown?>(null)
     private val _lastPossible = MutableStateFlow<AlertShown?>(null)
     private val _message = MutableStateFlow<String?>(null)
+    private val _corridorFog = MutableStateFlow<Map<String, CorridorFog>>(emptyMap())
     private val _position = MutableStateFlow<RoadAhead.Point?>(null)
     private val _ahead = MutableStateFlow<RoadAhead.Ahead?>(null)
 
@@ -37,6 +39,8 @@ object FogDriveState {
     val lastConfirmed: StateFlow<AlertShown?> = _lastConfirmed
     val lastPossible: StateFlow<AlertShown?> = _lastPossible
     val message: StateFlow<String?> = _message
+    /** The latest fog message of each corridor, for the route planner and the map layers sheet. */
+    val corridorFog: StateFlow<Map<String, CorridorFog>> = _corridorFog
     /** For the map only. [ahead] is where the latest warning says vehicles are stopped (approximate). */
     val position: StateFlow<RoadAhead.Point?> = _position
     val ahead: StateFlow<RoadAhead.Ahead?> = _ahead
@@ -56,6 +60,7 @@ object FogDriveState {
     fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
     fun setClockOffset(v: Long?) { _clockOffsetMs.value = v }
     fun setFogRisk(v: String?) { _fogRisk.value = v }
+    fun setCorridorFog(corridorId: String, v: CorridorFog) { _corridorFog.value = _corridorFog.value + (corridorId to v) }
     fun showAlert(a: AlertShown?) {
         _alert.value = a
         when {

@@ -231,6 +231,10 @@ class FogDriveService : Service() {
         val j = runCatching { JSONObject(json) }.getOrNull() ?: return
         val airport = j.optJSONObject("observed")?.let { AirportReading(it.optString("station"), it.optInt("visibilityM")) }?.takeIf { it.station.isNotEmpty() }
         FogDriveState.setFogRisk(fog.update(corridorId, j.optBoolean("armed"), j.optInt("visibilityM"), airport))
+        FogDriveState.setCorridorFog(
+            corridorId,
+            org.kohra.net.CorridorFog(j.optBoolean("armed"), j.optInt("visibilityM"), j.optString("validAt"), airport, System.currentTimeMillis()),
+        )
     }
 
     /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */

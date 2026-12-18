@@ -10,8 +10,8 @@ import kotlin.math.cos
  * or Esri satellite imagery with road and place names. Each needs its on-screen credit.
  *
  * The app's own overlays are added on top of either base, in this order (bottom to top):
- * the supported corridors, the GPS accuracy circle, the hazard path (dark casing, then red), the hazard marker
- * (soft halo, then the marker) and the vehicle indicator (a chevron that turns with the heading, or a dot when the
+ * the supported corridors, route choices while planning (others muted, the picked one blue), the GPS accuracy circle, the hazard path (dark casing, then red), the hazard marker
+ * (soft halo, then the marker), place pins and the vehicle indicator (a chevron that turns with the heading, or a dot when the
  * heading is not reliable). Their sources start empty and are filled by the screen. Red is used only for hazards
  * and blue only for the vehicle and the route, so the two never look alike.
  */
@@ -28,6 +28,8 @@ object MapStyle {
     const val SRC_AHEAD = "kohra-ahead"
     const val SRC_STOP = "kohra-stop"
     const val SRC_ME = "kohra-me"
+    const val SRC_ROUTES = "kohra-routes"
+    const val SRC_PINS = "kohra-pins"
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
     /** Images the screen adds to the style at run time (drawn in code, so no sprite sheet is needed). */
@@ -35,7 +37,14 @@ object MapStyle {
     const val ICON_DOT = "kohra-dot"
 
     /** Overlay layer ids, bottom to top. */
-    val OVERLAY_LAYERS = listOf("roads", "accuracy", "ahead-casing", "ahead", "stop-halo", "stop", "me")
+    val OVERLAY_LAYERS = listOf(
+        "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "accuracy",
+        "ahead-casing", "ahead", "stop-halo", "stop", "pins", "me",
+    )
+    val SOURCES = listOf(SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
+
+    /** The layer a tap on a route choice hits; its features carry the route's index as "i". */
+    const val ROUTE_TAP_LAYERS = "routes-alt"
 
     // overlay colours (the app theme, ui/Theme.kt)
     const val ROUTE_BLUE = "#2F80ED"
@@ -43,6 +52,8 @@ object MapStyle {
     const val HAZARD_DEEP = "#B3261E"
     const val CORRIDOR_TEAL = "#4BE0A5"
     const val CASING = "#0A131A"
+    const val ROUTE_ALT = "#5C7388"       // a route choice not picked: muted blue-grey, under the picked one
+    const val PIN_FILL = "#EAF1F5"
 
     private const val ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services"
     private val SATELLITE = mapOf(
@@ -58,16 +69,33 @@ object MapStyle {
         val style = if (satellite) satelliteBase() else JSONObject(base)
         val sources = style.getJSONObject("sources")
         val layers = style.getJSONArray("layers")
-        for (id in listOf(SRC_ROADS, SRC_ACCURACY, SRC_AHEAD, SRC_STOP, SRC_ME)) {
+        for (id in SOURCES) {
             sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(EMPTY)))
         }
         // supported corridors: thin and translucent, so the real expressway underneath stays the main line
         layers.put(line("roads", SRC_ROADS, CORRIDOR_TEAL, 2.5, 0.35))
+        // route choices while planning: the others muted, the picked one blue on a dark casing, above them
+        val alt = JSONArray().put("!=").put(JSONArray().put("get").put("sel")).put(true)
+        val sel = JSONArray().put("==").put(JSONArray().put("get").put("sel")).put(true)
+        layers.put(line("routes-alt-casing", SRC_ROUTES, CASING, 11.0, 0.8).put("filter", alt))
+        layers.put(line("routes-alt", SRC_ROUTES, ROUTE_ALT, 6.0, 0.95).put("filter", alt))
+        layers.put(line("route-casing", SRC_ROUTES, "#0B2A4F", 13.0, 1.0).put("filter", sel))
+        layers.put(line("route", SRC_ROUTES, ROUTE_BLUE, 8.0, 1.0).put("filter", sel))
         layers.put(accuracyLayer())
         layers.put(line("ahead-casing", SRC_AHEAD, CASING, 13.0, 0.9))
         layers.put(line("ahead", SRC_AHEAD, HAZARD_RED, 8.0, 1.0))
         layers.put(circle("stop-halo", SRC_STOP, HAZARD_RED, 26.0, 0.22, 0))
         layers.put(circle("stop", SRC_STOP, HAZARD_DEEP, 11.0, 1.0, 3))
+        // picked place, dropped pin, stops and a chosen start: light dots ringed in route blue (never red)
+        layers.put(
+            JSONObject().put("id", "pins").put("type", "circle").put("source", SRC_PINS).put(
+                "paint",
+                JSONObject().put("circle-color", PIN_FILL)
+                    .put("circle-radius", JSONArray().put("match").put(JSONArray().put("get").put("kind")).put("dest").put(10).put(7))
+                    .put("circle-stroke-color", ROUTE_BLUE).put("circle-stroke-width", 4)
+                    .put("circle-pitch-alignment", "map"),
+            ),
+        )
         layers.put(vehicleLayer())
         return style.toString()
     }
@@ -144,6 +172,24 @@ object MapStyle {
      */
     fun accuracyPixelsAtZoom22(lat: Double, metres: Double): Double =
         metres * 512.0 * (1 shl 22) / (40_075_016.686 * cos(Math.toRadians(lat)))
+
+    /** Route choices: each a LineString with its index "i" and "sel" for the picked one (drawn last). */
+    fun routes(lines: List<List<RoadAhead.Point>>, selected: Int): String {
+        val features = JSONArray()
+        val order = lines.indices.sortedBy { if (it == selected) 1 else 0 }
+        for (i in order) {
+            val coords = JSONArray().apply { lines[i].forEach { put(JSONArray().put(it.lon).put(it.lat)) } }
+            features.put(JSONObject(feature("LineString", coords, JSONObject().put("i", i).put("sel", i == selected))))
+        }
+        return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+    }
+
+    /** Pins, each with a "kind": dest (the place picked or the destination), stop or start. */
+    fun pins(points: List<Pair<RoadAhead.Point, String>>): String {
+        val features = JSONArray()
+        points.forEach { (p, kind) -> features.put(JSONObject(feature("Point", JSONArray().put(p.lon).put(p.lat), JSONObject().put("kind", kind)))) }
+        return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+    }
 
     fun path(points: List<RoadAhead.Point>): String =
         feature("LineString", JSONArray().apply { points.forEach { put(JSONArray().put(it.lon).put(it.lat)) } }, JSONObject())

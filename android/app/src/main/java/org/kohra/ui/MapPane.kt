@@ -1,20 +1,18 @@
 package org.kohra.ui
 
+import android.graphics.RectF
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,49 +30,101 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 
 /**
- * The map: "Kohra night" (dark vector) or satellite, with the supported corridors, the vehicle and, after a
- * CONFIRMED warning, the stretch up to the approximate place of the stopped vehicles.
+ * What the floating controls can do to the map, and what they need to know about it. Map settings live here so
+ * that the layers sheet, the 2D/3D button and the compass all act on the same map.
+ */
+class MapController {
+    var satellite by mutableStateOf(false)
+    var threeD by mutableStateOf(false)
+    var corridors by mutableStateOf(true)
+    /** Following the driver; any drag, pinch or rotate stops it until "recenter". */
+    var follow by mutableStateOf(true)
+    /** The map's current bearing, for the compass. */
+    var bearing by mutableDoubleStateOf(0.0)
+        internal set
+    internal var map: MapLibreMap? = null
+    internal var recentre by mutableStateOf(false)
+
+    /** The middle of the map: where "nearby" looks when the driver's own position is not known. */
+    fun centre(): RoadAhead.Point? = map?.cameraPosition?.target?.let { RoadAhead.Point(it.latitude, it.longitude) }
+
+    fun northUp() { map?.easeCamera(CameraUpdateFactory.bearingTo(0.0), 500) }
+
+    fun toggle3d() {
+        threeD = !threeD
+        // while following, the next fix applies the tilt too; ease now so the switch shows at once either way
+        map?.easeCamera(CameraUpdateFactory.tiltTo(if (threeD) UiRules.DRIVE_PITCH else 0.0), 600)
+    }
+
+    fun recenter() { follow = true; recentre = true }
+
+    fun show(p: RoadAhead.Point, zoom: Double = 15.0) {
+        follow = false
+        map?.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), zoom), 800)
+    }
+
+    /** Frame [points] with room for the floating controls (pixels: left, top, right, bottom). */
+    fun fit(points: List<RoadAhead.Point>, left: Int, top: Int, right: Int, bottom: Int) {
+        val m = map ?: return
+        if (points.isEmpty()) return
+        follow = false
+        if (points.size == 1) { show(points[0], 14.0); return }
+        val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
+        m.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 800)
+    }
+}
+
+/**
+ * The full-screen map: "Kohra night" (dark vector) or satellite, with the supported corridors (switchable), route
+ * choices while planning, place pins, the vehicle with its GPS circle and, after a CONFIRMED warning, the stretch
+ * up to the approximate place of the stopped vehicles (always shown: it cannot be switched off).
  *
- * The camera follows by itself, so nothing needs a touch while driving:
- *  - parked or crawling: a flat, north-up overview;
- *  - driving: tilted 50°, turned to a smoothed heading (only when the heading is reliable), the vehicle low on the
- *    screen so more road ahead is visible, zoomed out enough to keep a confirmed hazard in view.
- * Dragging the map pauses following until "My position" is pressed. The style is loaded once (again only when
- * the base map is switched); each GPS fix only updates two small GeoJSON sources and eases the camera.
- *
- * [hazardCard] draws the hazard card at the top (shared with navigation, so both look the same).
+ * The camera follows by itself while driving, so nothing needs a touch: tilted, turned to a smoothed heading, the
+ * vehicle low on the screen and zoomed out enough to keep a confirmed hazard in view. When parked it follows flat
+ * or in 3D as chosen. Pinch, pan and rotate work as usual and stop following. Taps (only passed on while
+ * [tapsEnabled], i.e. parked) pick a route choice when one is under the finger, otherwise drop a pin.
  */
 @Composable
 fun MapPane(
+    controller: MapController,
     position: RoadAhead.Point?,
     ahead: RoadAhead.Ahead?,
     speedKmh: Float,
     accuracyM: Float?,
     headingDeg: Float?,
     remainingM: Int?,
-    hazardCard: @Composable (Modifier) -> Unit,
+    routeLines: List<List<RoadAhead.Point>>,
+    selectedRoute: Int,
+    pins: List<Pair<RoadAhead.Point, String>>,
+    tapsEnabled: Boolean,
+    onTap: (Double, Double) -> Unit,
+    onRouteTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    var satellite by remember { mutableStateOf(false) }
-    var follow by remember { mutableStateOf(true) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var centred by remember { mutableStateOf(false) }
     var driving by remember { mutableStateOf(false) }
     var bearing by remember { mutableStateOf<Double?>(null) }
+    val taps by rememberUpdatedState(tapsEnabled)
+    val tap by rememberUpdatedState(onTap)
+    val routeTap by rememberUpdatedState(onRouteTap)
 
     val view = remember {
         MapLibre.getInstance(context)
-        // texture mode so that the full-screen warning draws on top of the map
+        // texture mode so that the full-screen warning and the sheets draw on top of the map
         MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply { onCreate(null) }
     }
 
@@ -91,29 +141,45 @@ fun MapPane(
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
+            controller.map = null
             view.onDestroy()
         }
     }
 
     LaunchedEffect(view) {
         view.getMapAsync { m ->
-            m.cameraPosition = CameraPosition.Builder().target(LatLng(22.5, 79.0)).zoom(3.6).build()
-            m.uiSettings.isCompassEnabled = false            // the map turns with the vehicle; no extra control
+            // the two supported corridors are south of Delhi: start there rather than on all of India
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(28.15, 77.25)).zoom(8.2).build()
+            m.uiSettings.isCompassEnabled = false            // our own compass, placed with the other controls
             m.uiSettings.isAttributionEnabled = false        // credited by our own label below
             m.uiSettings.isLogoEnabled = false
             m.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) follow = false
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) controller.follow = false
             }
+            m.addOnCameraMoveListener { controller.bearing = m.cameraPosition.bearing }
+            val onClick = { ll: LatLng ->
+                if (taps) {
+                    val pt = m.projection.toScreenLocation(ll)
+                    val box = RectF(pt.x - 24f, pt.y - 24f, pt.x + 24f, pt.y + 24f)
+                    val hit = m.queryRenderedFeatures(box, MapStyle.ROUTE_TAP_LAYERS).firstOrNull()
+                        ?.getNumberProperty("i")?.toInt()
+                    if (hit != null) routeTap(hit) else tap(ll.latitude, ll.longitude)
+                }
+                true
+            }
+            m.addOnMapClickListener { onClick(it) }
+            m.addOnMapLongClickListener { onClick(it) }
+            controller.map = m
             map = m
         }
     }
 
     // the style: loaded once, and again only when the base map is switched
-    LaunchedEffect(map, satellite) {
+    LaunchedEffect(map, controller.satellite) {
         val m = map ?: return@LaunchedEffect
         style = null
         val base = context.assets.open(MapStyle.BASE_ASSET).bufferedReader().use { it.readText() }
-        m.setStyle(Style.Builder().fromJson(MapStyle.json(satellite, base))) { s ->
+        m.setStyle(Style.Builder().fromJson(MapStyle.json(controller.satellite, base))) { s ->
             MapIcons.addTo(s, context)
             val corridors = (context.assets.list("corridors") ?: emptyArray())
                 .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
@@ -129,10 +195,18 @@ fun MapPane(
         }
     }
 
+    LaunchedEffect(style, controller.corridors) {
+        style?.getLayer("roads")?.setProperties(PropertyFactory.visibility(if (controller.corridors) Property.VISIBLE else Property.NONE))
+    }
+
     // each fix: the vehicle, its GPS circle, and the camera
-    LaunchedEffect(style, position, follow) {
+    LaunchedEffect(style, position, controller.follow, controller.recentre, controller.threeD) {
         val s = style ?: return@LaunchedEffect
-        val p = position ?: return@LaunchedEffect
+        val p = position ?: run {
+            s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ME)?.setGeoJson(MapStyle.EMPTY)
+            s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ACCURACY)?.setGeoJson(MapStyle.EMPTY)
+            return@LaunchedEffect
+        }
         val reliable = UiRules.headingReliable(headingDeg, speedKmh, accuracyM)
         if (reliable) bearing = UiRules.smoothBearing(bearing, headingDeg!!.toDouble())
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ME)?.setGeoJson(MapStyle.vehicle(p.lat, p.lon, if (reliable) bearing else null))
@@ -141,18 +215,23 @@ fun MapPane(
         )
 
         val m = map ?: return@LaunchedEffect
-        if (!follow) return@LaunchedEffect
+        if (!controller.follow) return@LaunchedEffect
         driving = UiRules.drivingView(driving, speedKmh)
+        val now = m.cameraPosition
         val target = if (driving) {
             CameraPosition.Builder().target(LatLng(p.lat, p.lon))
                 .zoom(UiRules.drivingZoom(remainingM))
                 .tilt(UiRules.DRIVE_PITCH)
-                .bearing(bearing ?: m.cameraPosition.bearing)
+                .bearing(bearing ?: now.bearing)
                 .padding(0.0, UiRules.drivingTopPaddingPx(view.height), 0.0, 0.0)   // the vehicle sits low: more road ahead
                 .build()
         } else {
+            // parked: flat or 3D as chosen, keeping the driver's own zoom and rotation once centred
             CameraPosition.Builder().target(LatLng(p.lat, p.lon))
-                .zoom(UiRules.OVERVIEW_ZOOM).tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0)
+                .zoom(if (centred && !controller.recentre) now.zoom else UiRules.OVERVIEW_ZOOM)
+                .tilt(if (controller.threeD) UiRules.DRIVE_PITCH else 0.0)
+                .bearing(if (centred) now.bearing else 0.0)
+                .padding(0.0, 0.0, 0.0, 0.0)
                 .build()
         }
         if (!centred) {
@@ -161,6 +240,7 @@ fun MapPane(
         } else {
             m.easeCamera(CameraUpdateFactory.newCameraPosition(target), 1_000)
         }
+        controller.recentre = false
     }
 
     // a CONFIRMED hazard: the path and the approximate place; nothing for POSSIBLE (ahead is null then)
@@ -172,24 +252,19 @@ fun MapPane(
             ?.setGeoJson(ahead?.let { MapStyle.path(it.path) } ?: MapStyle.EMPTY)
     }
 
+    // route choices and pins
+    LaunchedEffect(style, routeLines, selectedRoute) {
+        style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_ROUTES)
+            ?.setGeoJson(if (routeLines.isEmpty()) MapStyle.EMPTY else MapStyle.routes(routeLines, selectedRoute))
+    }
+    LaunchedEffect(style, pins) {
+        style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_PINS)?.setGeoJson(if (pins.isEmpty()) MapStyle.EMPTY else MapStyle.pins(pins))
+    }
+
     Box(modifier) {
         AndroidView(factory = { view })
-
-        hazardCard(Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 10.dp, end = 10.dp))
-
-        // controls for when parked (or after the map was dragged); hidden in the driving view
-        if (!driving || !follow) {
-            Row(Modifier.align(Alignment.BottomStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val chip = ButtonDefaults.buttonColors(containerColor = KohraColors.MapChip, contentColor = KohraColors.Text)
-                val pad = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                Button(onClick = { satellite = !satellite }, colors = chip, contentPadding = pad) { Text(if (satellite) "Dark map" else "Satellite", fontSize = 13.sp) }
-                if (!follow) {
-                    Button(onClick = { follow = true; centred = false }, colors = chip, contentPadding = pad) { Text("My position", fontSize = 13.sp) }
-                }
-            }
-        }
         Text(
-            MapStyle.credit(satellite),
+            MapStyle.credit(controller.satellite),
             Modifier.align(Alignment.BottomEnd).background(Color(0xAA000000)).padding(horizontal = 6.dp, vertical = 2.dp),
             color = Color.White,
             fontSize = 10.sp,
