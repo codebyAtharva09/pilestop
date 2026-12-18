@@ -59,7 +59,7 @@ that happened seconds ago. See the research notes in docs/SOURCES.md.
                                               Step Functions (Standard): wait 5 s -> targets -> loop until CLOSED
                                               EventBridge Scheduler (15 min) -> fog-gate Lambda -> kohra/fog/{corridor}
                                               EventBridge bus "kohra" -> dash-publisher -> kohra/dash/incidents
-                                              Cognito, Amplify Hosting (dashboard), CDK (everything above)
+                                              Cognito, CDK (everything above)
 ```
 
 In the demo deployment SnapToRoads is off and Cedar runs inside the Lambdas (see the status section).
@@ -79,8 +79,8 @@ they are charged per position update (the cost trap at 1 Hz); a CDK test enforce
 | `shared/` | JSON Schemas, fixtures and `config/defaults.json` (every threshold) used by all components. |
 | `data/` | Corridors (`dme-nuh`, `yew-mathura`) with exclusions, and replay traces. **Synthetic**, see below. |
 | `replay/` | Corridor and trace builders, and `replay.py`, the trial runner for the two phones. |
-| `dashboard/` | Operator view (React, MapLibre). Vitest tests. |
-| `scripts/` | Polly clips, latency report, fog backtest, config writer, cloud test, dashboard publish. |
+| `dashboard/` | An unused web view. The product and this submission are the Android app. |
+| `scripts/` | Polly clips, latency report, fog backtest, config writer, cloud test and timing. |
 
 ## Run the tests (no AWS account needed)
 
@@ -89,14 +89,13 @@ npm install
 npm test -w shared        # message schemas and defaults
 npm test -w lambdas       # corridor, targeting, Cedar policies, candidate, targets, fog gate
 npm test -w infra         # CDK template assertions (synthesises with esbuild)
-npm test -w dashboard     # dashboard state, SigV4 signing, map types
 python -m pytest replay/tests scripts/tests
 cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the Android SDK
 ```
 
 ## What is built, and what is not (honest status)
 
-- **Deployed to AWS ap-south-1** (CDK): IoT Core, Lambda, DynamoDB, Step Functions, EventBridge, Cognito, Amplify app,
+- **Deployed to AWS ap-south-1** (CDK): IoT Core, Lambda, DynamoDB, Step Functions, EventBridge, Cognito,
   CloudWatch. `python scripts/cloud_smoke.py` drives the deployed stack and checks the decisions.
 - **Verified so far on the deployed stack:** the alert reaches the phone behind on the same carriageway
   (`confirmed_2000`), the phone on the other carriageway is refused with `F-WRONG-CARRIAGEWAY`, a tablet's replayed
@@ -111,9 +110,7 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
   tiles) showing the vehicle and, after a warning, where the stopped vehicles are about to be. In a replayed drive the tablet, acting as the vehicle
   behind, got the full-screen warning ("2000 m ahead") from the deployed stack; the two stopped vehicles were
   simulated from a laptop (`python scripts/cloud_smoke.py --drive-device`). Not run on a moving vehicle.
-- **Operator dashboard** (`dashboard/`, React + MapLibre): live incidents and the decision log over MQTT, on free
-  satellite imagery (Esri) or OpenStreetMap. Run it with `npm run dev -w dashboard`.
-- Not done yet: the phone-to-phone latency run (needs two phones), publishing the dashboard.
+- Not done yet: the phone-to-phone latency run (needs two phones).
 
 ### Measured numbers
 
