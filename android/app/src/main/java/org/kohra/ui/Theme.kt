@@ -18,6 +18,11 @@ object KohraColors {
     val Danger = Color(0xFFB3261E)
     val DangerDeep = Color(0xFF8E1B14)
     val CautionDeep = Color(0xFF7A5A0E)
+    /** Blue is for the vehicle and the route only, so ordinary navigation never looks like a hazard. */
+    val Route = Color(0xFF2F80ED)
+    val RouteCasing = Color(0xFF0B2A4F)
+    /** Map controls float over the map: dark, slightly see-through. */
+    val MapChip = Color(0xE60A131A)
 }
 
 private val Dark = darkColorScheme(
@@ -26,6 +31,14 @@ private val Dark = darkColorScheme(
     background = KohraColors.Background, onBackground = KohraColors.Text,
     surface = KohraColors.Card, onSurface = KohraColors.Text,
     surfaceVariant = KohraColors.CardRaised, onSurfaceVariant = KohraColors.TextMuted,
+    // Material's default containers are purple; navigation's buttons and the vehicle chips use them, so keep them ours
+    secondary = KohraColors.CardRaised, onSecondary = KohraColors.Text,
+    tertiary = KohraColors.CardRaised, onTertiary = KohraColors.Text,
+    primaryContainer = KohraColors.CardRaised, onPrimaryContainer = KohraColors.Text,
+    secondaryContainer = KohraColors.CardRaised, onSecondaryContainer = KohraColors.Text,
+    tertiaryContainer = KohraColors.CardRaised, onTertiaryContainer = KohraColors.Text,
+    surfaceContainer = KohraColors.Card, surfaceContainerHigh = KohraColors.CardRaised,
+    surfaceContainerHighest = KohraColors.CardRaised, surfaceContainerLow = KohraColors.Card,
 )
 
 @Composable

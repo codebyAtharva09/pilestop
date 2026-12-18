@@ -49,9 +49,8 @@ import org.kohra.time.NtpClient
  * detector, the MQTT connection and the alert player. It is always started from a visible tap, so
  * ACCESS_BACKGROUND_LOCATION is not needed. Location is sent only while this service runs.
  *
- * NOTE: not compiled in the environment that produced it (no Android SDK there). The pure logic it
- * calls (org.kohra core module) is unit-tested; this wiring is verified on a phone by go/no-go
- * tests G1 and G2 and by test B1 (screen off, phone locked).
+ * The pure logic it calls (org.kohra core module) is unit-tested; this wiring was verified on real
+ * devices (a tablet and an Android 13 phone) with replayed drives against the deployed stack.
  */
 class FogDriveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -206,13 +205,17 @@ class FogDriveService : Service() {
         }
     }
 
-    /** Mark "about N metres ahead" on the map for two minutes. Display only. */
+    /**
+     * Mark "about N metres ahead" on the map for two minutes. Display only, and only for CONFIRMED: a POSSIBLE
+     * alert (one stop, not confirmed) gets the amber caution card without any place or distance.
+     */
     private fun showAlertOnMap(a: Alert) {
+        if (a.level != "CONFIRMED") return
         val here = FogDriveState.position.value ?: return
         val ahead = runCatching { road.from(here.lat, here.lon, FogDriveState.headingDeg, a.distanceBucketM) }.getOrNull()
         FogDriveState.setAhead(ahead)
         scope.launch {
-            delay(120_000L)
+            delay(org.kohra.ui.UiRules.HAZARD_ON_MAP_MS)
             if (FogDriveState.ahead.value === ahead) FogDriveState.setAhead(null)
         }
     }
