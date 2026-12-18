@@ -35,6 +35,7 @@ val copySharedAssets by tasks.registering(Copy::class) {
     val repo = rootProject.projectDir.parentFile
     from(repo.resolve("shared/config/defaults.json"))
     from(repo.resolve("data/corridors")) { include("*.geojson"); into("corridors") }
+    from(repo.resolve("data/map")) { include("*.json"); into("map") }
     from(repo.resolve("data/traces")) { include("**/*.csv"); into("traces") }
     into(layout.buildDirectory.dir("generated/shared-assets"))
 }
@@ -55,6 +56,15 @@ dependencies {
     // World map: open-source MapLibre with free satellite and street tiles (no key, no billing)
     implementation("org.maplibre.gl:android-sdk:11.13.5")
 
+    // Turn-by-turn navigation. The 0.38.0 UI uses the plain-Android MapLibre 11.x (like the
+    // map above); the 0.48 UI uses the multiplatform maplibre-compose, which needs compileSdk 37.2.
+    val ferrostar = "0.38.0"
+    implementation("com.stadiamaps.ferrostar:core:$ferrostar")
+    implementation("com.stadiamaps.ferrostar:composeui:$ferrostar")
+    implementation("com.stadiamaps.ferrostar:maplibreui:$ferrostar")
+    implementation(platform("com.squareup.okhttp3:okhttp-bom:4.12.0"))   // the HTTP client Ferrostar's router calls use
+    implementation("com.squareup.okhttp3:okhttp")
+
     // Fused location (1 Hz, high accuracy)
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
@@ -67,7 +77,7 @@ dependencies {
     }
     implementation("software.amazon.awssdk.crt:aws-crt-android:0.+")
 
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

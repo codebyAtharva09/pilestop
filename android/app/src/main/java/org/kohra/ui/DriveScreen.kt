@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -63,11 +64,22 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val ahead by FogDriveState.ahead.collectAsState()
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var navigating by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
 
     fun send(action: String?, vararg extras: Pair<String, String>) {
         val i = Intent(ctx, FogDriveService::class.java).also { if (action != null) it.action = action; extras.forEach { (k, v) -> it.putExtra(k, v) } }
         ContextCompat.startForegroundService(ctx, i)
+    }
+
+    // the map, or turn-by-turn navigation in its place
+    val mapArea: @Composable (Modifier) -> Unit = { modifier ->
+        if (navigating) {
+            val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
+            NavPane(running, alertOnScreen, onClose = { navigating = false }, modifier = modifier)
+        } else {
+            MapPane(position, ahead, modifier)
+        }
     }
 
     // status and buttons; the map sits beside them on a wide screen and above them on a phone
@@ -106,6 +118,12 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                 modifier = Modifier.fillMaxWidth().height(68.dp),
             ) { Text(if (running) "STOP" else "START FOG DRIVE", fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
 
+            if (running) {
+                OutlinedButton(onClick = { navigating = !navigating }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Text(if (navigating) "Close navigation" else "Navigate", fontSize = 18.sp)
+                }
+            }
+
             Button(
                 onClick = { send(FogDriveService.ACTION_SOS) },
                 enabled = running && UiRules.sosEnabled(speed),
@@ -139,11 +157,11 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             if (maxWidth > maxHeight) {
                 Row(Modifier.fillMaxSize()) {
                     controls(Modifier.weight(0.42f).fillMaxHeight())
-                    MapPane(position, ahead, Modifier.weight(0.58f).fillMaxHeight())
+                    mapArea(Modifier.weight(0.58f).fillMaxHeight())
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    MapPane(position, ahead, Modifier.weight(0.45f).fillMaxWidth())
+                    mapArea(Modifier.weight(0.45f).fillMaxWidth())
                     controls(Modifier.weight(0.55f).fillMaxWidth())
                 }
             }
