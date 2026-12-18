@@ -28,3 +28,8 @@ cdk.context.json
 .idea/
 .vscode/
 .DS_Store
+
+# Kotlin / Gradle build output
+android/core/build/
+android/.kotlin/
+android/build/
