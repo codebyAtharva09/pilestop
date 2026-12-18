@@ -53,7 +53,8 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
         Text(
             "While Fog Drive is on we send your phone's location, speed and a random device ID, about once a second. " +
                 "We use them only to warn drivers behind a stopped vehicle. Nothing is collected when Fog Drive is off. " +
-                "Positions are deleted after 5 minutes; incident and decision logs after 7 days. " +
+                "Positions expire after 5 minutes, incident and decision logs after 7 days. " +
+                "AWS then erases them automatically, which can take a few days. " +
                 "We store no names or phone numbers. Use the app only if you are 18 or over.",
         )
         Text(
