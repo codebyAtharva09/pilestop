@@ -123,6 +123,25 @@ describe('candidate: incidents', () => {
     expect([...repo.incidents.values()][0].sos).toBe(true);
   });
 
+  test('two vehicles that stop within 100 m of each other at the same moment still make ONE confirmed incident', async () => {
+    const { deps, repo, started } = makeDeps();
+    // both stops read the incident list before either has written: each sees nothing open (a stale read)
+    const real = repo.openIncidents.bind(repo);
+    let calls = 0;
+    // reads 1 and 3 are each stop's first look (stale); reads 2 and 4 are the second look made after creating
+    repo.openIncidents = async (dir: string, since: number) => (++calls % 2 === 1 ? [] : real(dir, since));
+    await processStop(deps, stopEvent('a', CH, T0));
+    deps.clock.advance(300);
+    const second = await processStop(deps, stopEvent('b', CH - 100, T0 + 300));
+    const all = [...repo.incidents.values()];
+    const open = all.filter((i) => i.status === 'OPEN');
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ level: 'CONFIRMED', stoppedDevices: expect.arrayContaining(['a', 'b']) });
+    expect(second).toMatchObject({ status: 'incident', level: 'CONFIRMED', incidentId: open[0].incidentId });
+    expect(all.filter((i) => i.status === 'CLOSED')).toHaveLength(1);       // the duplicate was closed, not left to warn people twice
+    expect(started).toHaveLength(1);                                         // and it never started a workflow of its own
+  });
+
   test('a stop 250 m away is a new incident', async () => {
     const { deps, repo, started } = makeDeps();
     await processStop(deps, stopEvent('a', CH, T0));

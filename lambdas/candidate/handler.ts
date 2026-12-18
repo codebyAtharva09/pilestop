@@ -75,6 +75,18 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
         t1, t2: deps.now(), sourceAccM: ev.accM, sourceFixAgeMs: ev.fixAgeMs, expiresAt: Math.floor(t1 / 1000) + INCIDENT_TTL_S,
       };
       if (await deps.repo.createIncident(inc)) {
+        // Two stops that arrive together can both read an empty list and both create an incident (their ids differ when
+        // they fall either side of a 200 m boundary). Look again: the later one closes itself and joins the earlier one,
+        // so a pile-up is one confirmed incident and nobody is warned twice.
+        const rival = (await deps.repo.openIncidents(corridorDir, t1 - DEFAULTS.confirmWindowS * 1000)).filter((i) =>
+          i.incidentId !== inc.incidentId && i.replay === ev.replay && Math.abs(i.chainageM - chainageM) <= DEFAULTS.confirmRadiusM &&
+          (i.createdAt < inc.createdAt || (i.createdAt === inc.createdAt && i.incidentId < inc.incidentId)),
+        ).sort((a, b) => a.createdAt - b.createdAt || a.incidentId.localeCompare(b.incidentId))[0];
+        if (rival) {
+          await deps.repo.updateIncident({ ...inc, status: 'CLOSED', version: inc.version + 1 });
+          join = rival;
+          continue;
+        }
         inc.executionArn = await deps.workflow.start(inc.incidentId);
         if (inc.executionArn) await deps.repo.updateIncident({ ...inc, version: inc.version + 1 });
         await (deps.runTargets ?? ((id) => runTargets(deps, id)))(inc.incidentId);
