@@ -1,8 +1,8 @@
 # AWS evidence
 
-Read from the deployed stack `KohraAlert` in `ap-south-1` on 18 Dec 2026 17:10 UTC by `scripts/aws_evidence.py` (read only). Account ids, endpoints and the API address are masked.
+Read from the deployed stack `KohraAlert` in `ap-south-1` on 18 Dec 2026 18:30 UTC by `scripts/aws_evidence.py` (read only). Account ids, endpoints and the API address are masked.
 
-Stack status: **UPDATE_COMPLETE**, last updated 18 Dec 2026 17:06 UTC.
+Stack status: **UPDATE_COMPLETE**, last updated 18 Dec 2026 18:27 UTC.
 
 ## What is deployed
 
@@ -19,6 +19,7 @@ Stack status: **UPDATE_COMPLETE**, last updated 18 Dec 2026 17:06 UTC.
 | IAM::Policy | 11 |
 | IAM::Role | 12 |
 | IoT::TopicRule | 3 |
+| Lambda::EventInvokeConfig | 1 |
 | Lambda::Function | 7 |
 | Lambda::Permission | 4 |
 | Logs::LogGroup | 5 |
@@ -33,7 +34,7 @@ Stack status: **UPDATE_COMPLETE**, last updated 18 Dec 2026 17:06 UTC.
 |---|---|---|---|---|---|
 | Api | nodejs22.x | 512 MB | 10 s | 1498 KB | 2026-12-18 |
 | Archive | nodejs22.x | 512 MB | 60 s | 1497 KB | 2026-12-18 |
-| Candidate | nodejs22.x | 512 MB | 20 s | 1508 KB | 2026-12-18 |
+| Candidate | nodejs22.x | 512 MB | 20 s | 1509 KB | 2026-12-18 |
 | FogGate | nodejs22.x | 512 MB | 30 s | 1502 KB | 2026-12-18 |
 | Targets | nodejs22.x | 512 MB | 30 s | 1507 KB | 2026-12-18 |
 
@@ -75,11 +76,11 @@ DynamoDB refreshes the item count about every six hours, so it can lag. Position
 
 ## Step Functions
 
-State machine type STANDARD; the last 100 executions: {'RUNNING': 1, 'SUCCEEDED': 99}.
+State machine type STANDARD; the last 100 executions: {'SUCCEEDED': 98, 'RUNNING': 2}.
 
 ## Archive bucket
 
-2 hourly files, 683 KB; files expire after 7 days; all four public-access blocks on: True.
+3 hourly files, 689 KB; files expire after 7 days; all four public-access blocks on: True.
 
 ## Public read-only API (live answer)
 
@@ -93,32 +94,32 @@ State machine type STANDARD; the last 100 executions: {'RUNNING': 1, 'SUCCEEDED'
       "corridorId": "dme-nuh",
       "source": "open-meteo",
       "armed": false,
-      "visibilityM": 3500,
-      "validAt": "2026-12-18T22:00:00+05:30",
+      "visibilityM": 3200,
+      "validAt": "2026-12-18T23:00:00+05:30",
       "observed": {
-        "observedAt": "2026-12-18T17:00:00.000Z",
+        "observedAt": "2026-12-18T18:00:00.000Z",
         "station": "VIDP",
-        "visibilityM": 3500
+        "visibilityM": 3200
       }
     },
     {
       "corridorId": "yew-mathura",
       "source": "open-meteo",
       "armed": false,
-      "visibilityM": 1800,
-      "validAt": "2026-12-18T22:00:00+05:30",
+      "visibilityM": 1200,
+      "validAt": "2026-12-18T23:00:00+05:30",
       "observed": {
-        "observedAt": "2026-12-18T16:30:00.000Z",
+        "observedAt": "2026-12-18T17:30:00.000Z",
         "station": "VIAG",
-        "visibilityM": 1800
+        "visibilityM": 1200
       }
     }
   ],
   "lastHour": {
-    "decisions": 4705,
-    "allowed": 433,
-    "denied": 4272,
-    "incidents": 16
+    "decisions": 200,
+    "allowed": 13,
+    "denied": 187,
+    "incidents": 5
   },
   "note": "Fog forecast is model output (Open-Meteo), not an observation. Replayed drives are labelled replay."
 }
