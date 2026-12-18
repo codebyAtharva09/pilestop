@@ -38,6 +38,24 @@ describe('IoT rules', () => {
     expect(rules().map((r) => r.RuleName).sort()).toEqual(['kohra_ack', 'kohra_pos', 'kohra_stop']);
   });
 
+  test('a phone cannot choose how long its data is kept: the server sets expiresAt from the shared TTL', () => {
+    const pos = rules().find((r) => r.RuleName === 'kohra_pos').TopicRulePayload.Sql as string;
+    const ttl = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'shared', 'config', 'defaults.json'), 'utf-8')).positionTtlS;
+    expect(pos).toContain(`floor(timestamp() / 1000) + ${ttl} AS expiresAt`);
+  });
+
+  test('impossible messages are dropped by the rules before they reach a table or a function', () => {
+    const sql = (name: string) => rules().find((r) => r.RuleName === name).TopicRulePayload.Sql as string;
+    for (const name of ['kohra_pos', 'kohra_stop']) {
+      for (const bound of ['lat >= -90', 'lat <= 90', 'lon >= -180', 'lon <= 180']) expect(sql(name)).toContain(bound);
+    }
+    expect(sql('kohra_pos')).toContain('speedKmh >= 0 AND speedKmh <= 400');
+    expect(sql('kohra_pos')).toContain('abs(ts - timestamp()) <= 300000');          // a stale or future position is not stored
+    expect(sql('kohra_stop')).toContain("(type = 'STOP' OR type = 'SOS')");
+    expect(sql('kohra_stop')).toContain('abs(t0 - timestamp()) <= 300000');
+    expect(sql('kohra_ack')).toContain('t4 >= t0');
+  });
+
   test('kohra_pos writes straight to DynamoDB (no ingest Lambda)', () => {
     const pos = rules().find((r) => r.RuleName === 'kohra_pos');
     expect(pos.TopicRulePayload.Actions).toHaveLength(1);
