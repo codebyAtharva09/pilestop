@@ -68,7 +68,11 @@ def main():
     path = ROOT / "backend" / "kohra" / "data" / "demo_corridor.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    print(f"wrote {path.relative_to(ROOT)}; agra-bound length {agra_line.length_m:.0f} m")
+    # the dashboard draws the same corridor
+    dash = ROOT / "dashboard" / "corridor.json"
+    dash.parent.mkdir(exist_ok=True)
+    dash.write_text(json.dumps(out, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print(f"wrote {path.relative_to(ROOT)} and {dash.relative_to(ROOT)}; agra-bound length {agra_line.length_m:.0f} m")
 
 
 if __name__ == "__main__":
