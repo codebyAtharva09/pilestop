@@ -76,7 +76,8 @@ they are charged per position update (the cost trap at 1 Hz); a CDK test enforce
 | `shared/` | JSON Schemas, fixtures and `config/defaults.json` (every threshold) used by all components. |
 | `data/` | Corridors (`dme-nuh`, `yew-mathura`) with exclusions, and replay traces. **Synthetic**, see below. |
 | `replay/` | Corridor and trace builders, and `replay.py`, the trial runner for the two phones. |
-| `scripts/` | Polly clips, latency report, fog backtest, config writer. |
+| `dashboard/` | Operator view (React, MapLibre). Vitest tests. |
+| `scripts/` | Polly clips, latency report, fog backtest, config writer, cloud test, dashboard publish. |
 
 ## Run the tests (no AWS account needed)
 
@@ -85,6 +86,7 @@ npm install
 npm test -w shared        # message schemas and defaults
 npm test -w lambdas       # corridor, targeting, Cedar policies, candidate, targets, fog gate
 npm test -w infra         # CDK template assertions (synthesises with esbuild)
+npm test -w dashboard     # dashboard state, SigV4 signing, map types
 python -m pytest replay/tests scripts/tests
 cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the Android SDK
 ```
@@ -102,9 +104,12 @@ cd android && ./gradlew :core:test      # Kotlin core; the :app module needs the
 - **SnapToRoads is switched OFF in the demo** (`snapMode=off`): the corridor geometry is synthetic, so snapping to the
   real road network would put the stop on a different road. Our own corridor projection (12 m, 30 degrees) and
   the refusal gate still run.
-- **The Android app** builds (debug APK), runs on a tablet (GPS, clock sync, MQTT connect, stop detection, replay)
-  and publishes to the cloud. It has not been run on a moving vehicle.
-- Not done yet: the 50-trial latency run, the operator dashboard, the Hindi clip wording check by a native speaker.
+- **The Android app** builds (debug APK) and runs on a tablet. In a replayed drive the tablet, acting as the vehicle
+  behind, got the full-screen Hindi warning ("2000 m ahead") from the deployed stack; the two stopped vehicles were
+  simulated from a laptop (`python scripts/cloud_smoke.py --drive-device`). Not run on a moving vehicle.
+- **Operator dashboard** (`dashboard/`, React + MapLibre): live incidents and the decision log over MQTT, on free
+  satellite imagery (Esri) or OpenStreetMap. Run it with `npm run dev -w dashboard`.
+- Not done yet: the 50-trial latency run, publishing the dashboard, the Hindi clip wording check by a native speaker.
 
 ### Go/no-go tests (first two hours of the build)
 
