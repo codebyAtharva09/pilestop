@@ -178,6 +178,31 @@ describe('candidate: incidents', () => {
     expect(started).toHaveLength(1);                                         // and it never started a workflow of its own
   });
 
+  describe('a pile-up that grows over several minutes', () => {
+    const grow = async (replay: boolean) => {
+      const { deps, repo } = makeDeps({ runTargets: async () => undefined });
+      await processStop(deps, stopEvent('a', CH, T0, { replay }));
+      await processStop(deps, stopEvent('b', CH - 50, T0 + 1_000, { replay }));             // confirmed
+      deps.clock.advance(5 * 60_000);                                                        // five minutes later, still open
+      const third = await processStop(deps, stopEvent('c', CH + 100, T0 + 5 * 60_000, { replay }));
+      return { repo, third };
+    };
+
+    test('a real stop within 200 m of a still-open incident joins it, so the cars behind are not warned twice for one pile-up', async () => {
+      const { repo, third } = await grow(false);
+      expect(repo.incidents.size).toBe(1);
+      const inc = [...repo.incidents.values()][0];
+      expect(inc.stoppedDevices.sort()).toEqual(['a', 'b', 'c']);
+      expect(third).toMatchObject({ status: 'incident', level: 'CONFIRMED', created: false });
+    });
+
+    test('a replayed stop does not: repeated demo takes at the same place stay separate incidents', async () => {
+      const { repo, third } = await grow(true);
+      expect(repo.incidents.size).toBe(2);
+      expect(third).toMatchObject({ status: 'incident', level: 'POSSIBLE', created: true });
+    });
+  });
+
   test('a stop 250 m away is a new incident', async () => {
     const { deps, repo, started } = makeDeps();
     await processStop(deps, stopEvent('a', CH, T0));
