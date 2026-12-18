@@ -1,7 +1,11 @@
 {
-  "alert": {
-    "hi": "सावधान! आगे {distance} मीटर पर गाड़ियाँ रुकी हैं। तुरंत धीरे करें।",
-    "en": "Careful! Vehicles stopped {distance} m ahead. Slow down now."
+  "alert_possible": {
+    "hi": "सावधान! आगे {distance} मीटर पर गाड़ी रुकी हो सकती है। गति कम करें।",
+    "en": "Careful! A vehicle may be stopped {distance} m ahead. Reduce speed."
+  },
+  "alert_confirmed": {
+    "hi": "सावधान! आगे {distance} मीटर पर गाड़ियाँ रुकी हैं। गति कम करें।",
+    "en": "Careful! Vehicles stopped {distance} m ahead. Reduce speed."
   },
   "fog_drive_on": {
     "hi": "कोहरा अलर्ट चालू है। फ़ोन को छूने की ज़रूरत नहीं।",
