@@ -11,7 +11,6 @@ object Topics {
     fun alert(deviceId: String) = "kohra/alert/$deviceId"
     fun control(deviceId: String) = "kohra/control/$deviceId"
     fun fog(corridorId: String) = "kohra/fog/$corridorId"
-    const val FOG_ALL = "kohra/fog/#"
 }
 
 /** What the phone needs from an MQTT connection. The Android side wraps the AWS IoT Device SDK. */
