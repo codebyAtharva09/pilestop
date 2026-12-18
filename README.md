@@ -130,7 +130,13 @@ model forecast output, not an observation.
 
 ## Known limits
 
-TODO(story, task T2): bullets. It only helps vehicles that carry the app. Start from the facts below.
+- It only helps vehicles that carry the app.
+- A sudden stop is not proof of a crash; a single stop triggers only a chime (`POSSIBLE`) until a second stop or SOS confirms it.
+- Poor GPS (`> 30 m` accuracy or `> 10 s` old) or ambiguous road matching (such as flyovers or parallel service roads) makes the Cedar policy gate withhold the alert.
+- Mobile network gaps and aggressive OEM battery managers can interrupt background location and alerts unless the app is whitelisted.
+- Android-only (no iPhone app).
+- Fog forecasts are unreliable (the Open-Meteo backtest misses the Mathura morning), so the fog gate only suggests Fog Drive and the driver's manual switch always works.
+- Demo-grade auth: unauthenticated Cognito identities are used for the prototype; production requires signed-in fleet accounts and rate limits.
 
 ## Try it in 90 seconds
 
