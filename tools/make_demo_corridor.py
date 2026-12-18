@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate data/demo_corridor.json: a SYNTHETIC two-carriageway demo corridor.
+"""Generate backend/kohra/data/demo_corridor.json: a SYNTHETIC two-carriageway demo corridor.
 
 The waypoints are hand-placed to roughly follow the Yamuna Expressway near Mathura.
 They are NOT surveyed. They exist so the backend, the replay and the Android mock
@@ -65,7 +65,7 @@ def main():
              "road_ids": ["agra-bound", "delhi-bound"]},
         ],
     }
-    path = ROOT / "data" / "demo_corridor.json"
+    path = ROOT / "backend" / "kohra" / "data" / "demo_corridor.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {path.relative_to(ROOT)}; agra-bound length {agra_line.length_m:.0f} m")
