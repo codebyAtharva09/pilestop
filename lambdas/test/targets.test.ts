@@ -12,6 +12,27 @@ async function setup(level: 'POSSIBLE' | 'CONFIRMED' = 'POSSIBLE', over: Paramet
   return { ...ctx, id: first.incidentId };
 }
 
+describe('decision log', () => {
+  test('every decision for a replayed drive says so, and one for a real drive says it is not', async () => {
+    const sim = makeDeps({ runTargets: async () => undefined });
+    const { incidentId } = (await processStop(sim.deps, stopEvent('sim-stopper', CH, T0, { replay: true }))) as { incidentId: string };
+    await processStop(sim.deps, stopEvent('sim-stopper', CH, T0 + 1000, { replay: true, type: 'SOS', rule: undefined }));
+    sim.repo.putPosition(phone('sim-phone', CH, 1000, sim.deps.now(), { replay: true }));
+    sim.repo.putPosition({ ...oppositePhone('sim-opposite', CH - 800, sim.deps.now()), replay: true });
+    await runTargets(sim.deps, incidentId);
+    const mine = sim.repo.decisions.filter((d) => d.incidentId === incidentId);
+    expect(mine.length).toBeGreaterThanOrEqual(2);
+    expect(mine.every((d) => d.context.replay === true)).toBe(true);
+
+    const real = await setup('CONFIRMED');
+    real.repo.putPosition(phone('real-phone', CH, 1000, real.deps.now()));
+    await runTargets(real.deps, real.id);
+    const theirs = real.repo.decisions.filter((d) => d.incidentId === real.id);
+    expect(theirs.length).toBeGreaterThanOrEqual(1);
+    expect(theirs.every((d) => d.context.replay === false)).toBe(true);
+  });
+});
+
 describe('closing', () => {
   test('POSSIBLE at 121 s is CLOSED', async () => {
     const { deps, repo, id } = await setup();

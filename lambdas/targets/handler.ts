@@ -51,7 +51,7 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
 
   const decisions: Decision[] = [];
   const log = (deviceId: string, decision: 'ALLOW' | 'DENY', policies: string[], context: Record<string, unknown>) =>
-    decisions.push({ incidentId, tsDevice: `${now}#${deviceId}`, decision, determiningPolicies: policies, context, expiresAt: Math.floor(now / 1000) + INCIDENT_TTL_S });
+    decisions.push({ incidentId, tsDevice: `${now}#${deviceId}`, decision, determiningPolicies: policies, context: { ...context, replay: inc.replay }, expiresAt: Math.floor(now / 1000) + INCIDENT_TTL_S });
 
   type Candidate = { p: Position; ctx: ReturnType<typeof buildContext>; distanceM: number; upgrade: boolean };
   const candidates: Candidate[] = [];
