@@ -1,0 +1,4 @@
+# Keep generated replay traces byte-identical on Windows and Linux
+# (the Python trace tests rewrite them, and CRLF made every run look like a change).
+data/traces/**/*.csv text eol=lf
+data/corridors/*.geojson text eol=lf
