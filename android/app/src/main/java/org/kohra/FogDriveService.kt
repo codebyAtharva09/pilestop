@@ -241,7 +241,8 @@ class FogDriveService : Service() {
         deviceId?.let { pipeline = newPipeline(it) }
         val src = ReplaySource(csv, clock = { networkNow() })
         source?.stop(); source = src
-        src.startAt(startAtMs) { f ->
+        FogDriveState.setMessage(null)
+        src.startAt(startAtMs, onEnd = { FogDriveState.replayFinished() }) { f ->
             FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg)
             pipeline?.onFix(f)
         }

@@ -45,14 +45,20 @@ class ReplaySource(
             )
         }.toList()
 
-    override fun start(onFix: (Fix) -> Unit) = startAt(clock(), onFix)
+    override fun start(onFix: (Fix) -> Unit) = startAt(clock(), onFix = onFix)
 
-    /** Start at a given network-time instant (a START_REPLAY command carries one so both phones start together). */
-    fun startAt(startMs: Long, onFix: (Fix) -> Unit) {
+    /**
+     * Start at a given network-time instant (a START_REPLAY command carries one so both phones start together).
+     * [onEnd] runs one second after the last fix, so the screen can say the drive is over instead of freezing.
+     */
+    fun startAt(startMs: Long, onEnd: (() -> Unit)? = null, onFix: (Fix) -> Unit) {
         running = true
-        for (f in fixesFrom(startMs)) {
+        val fixes = fixesFrom(startMs)
+        for (f in fixes) {
             scheduler.schedule(maxOf(0L, f.ts - clock())) { if (running) onFix(f) }
         }
+        val last = fixes.lastOrNull()
+        if (onEnd != null && last != null) { scheduler.schedule(maxOf(0L, last.ts + 1_000 - clock())) { if (running) onEnd() } }
     }
 
     override fun stop() { running = false }

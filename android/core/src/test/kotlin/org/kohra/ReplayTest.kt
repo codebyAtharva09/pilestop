@@ -54,6 +54,19 @@ class ReplayTest {
         assertEquals(1, got.size)
     }
 
+    @Test fun `the end is reported once, after the last fix, and not after stop`() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        var ends = 0
+        val src = ReplaySource(csv, { 0L }, Scheduler { d, t -> scheduled += d to t })
+        src.startAt(0, onEnd = { ends++ }) {}
+        assertEquals(listOf(0L, 1000L, 2000L, 3000L), scheduled.map { it.first })
+        scheduled.last().second.run()
+        assertEquals(1, ends)
+        src.stop()
+        scheduled.last().second.run()
+        assertEquals(1, ends)
+    }
+
     @Test fun `startAt in the future delays the first fix`() {
         val scheduled = mutableListOf<Long>()
         val src = ReplaySource(csv, { 10_000L }, Scheduler { d, _ -> scheduled += d })

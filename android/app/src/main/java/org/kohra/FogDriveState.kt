@@ -46,6 +46,7 @@ object FogDriveState {
         _position.value = RoadAhead.Point(lat, lon)
         if (heading != null) headingDeg = heading
     }
+    fun replayFinished() { _speedKmh.value = 0f; _message.value = "Replay finished" }
     fun setAhead(v: RoadAhead.Ahead?) { _ahead.value = v }
     fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
     fun setClockOffset(v: Long?) { _clockOffsetMs.value = v }
