@@ -37,7 +37,7 @@ class PlacesTest {
         val url = Places.searchUrl("  Mathura junction ", 27.5, 77.6)
         assertTrue("q=Mathura+junction&" in url)
         assertTrue("bbox=68.0,6.5,97.5,35.7" in url)
-        assertTrue(url.endsWith("&lat=27.5&lon=77.6"))
+        assertTrue(url.endsWith("&lat=27.50000&lon=77.60000"))
         assertTrue("lat=" !in Places.searchUrl("Nuh", null, null))
     }
 }

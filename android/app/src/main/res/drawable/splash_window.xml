@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Window background while the app starts: brand navy only, so there is no white flash and no default icon.
+     The video follows on the first Compose frame. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><color android:color="@color/ic_launcher_background" /></item>
+</layer-list>

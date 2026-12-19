@@ -53,9 +53,8 @@ import org.kohra.time.NtpClient
  * detector, the MQTT connection and the alert player. It is always started from a visible tap, so
  * ACCESS_BACKGROUND_LOCATION is not needed. Location is sent only while this service runs.
  *
- * NOTE: not compiled in the environment that produced it (no Android SDK there). The pure logic it
- * calls (org.kohra core module) is unit-tested; this wiring is verified on a phone by go/no-go
- * tests G1 and G2 and by test B1 (screen off, phone locked).
+ * The pure logic it calls (org.kohra core module) is unit-tested; this wiring was verified on real
+ * devices (a tablet and an Android 13 phone) with replayed drives against the deployed stack.
  */
 class FogDriveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -70,6 +69,7 @@ class FogDriveService : Service() {
     @Volatile private var offsetMs: Long? = null
     @Volatile private var trialId: String? = null
     private val fog = FogForecasts()
+    private val debuggable by lazy { (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
     private fun networkNow(): Long = System.currentTimeMillis() + (offsetMs ?: 0L)
 
@@ -94,10 +94,9 @@ class FogDriveService : Service() {
     // ---------------------------------------------------------------- start / stop
 
     /** Delegates to the MQTT client once it exists; until then (or without AWS config) messages are dropped, never queued. */
-    private val outbox = object : org.kohra.net.Publisher {
-        @Volatile var target: org.kohra.net.Publisher? = null
-        override fun publish(topic: String, json: String, qos: Int) { target?.publish(topic, json, qos) }
-    }
+    @Volatile private var link: org.kohra.net.Publisher? = null
+    // a debug build can keep everything about this device off AWS (Prefs.telemetryOff): used for visual testing
+    private val outbox = org.kohra.net.TelemetryGate({ debuggable && prefs.telemetryOff }, { link }).also { TelemetryAudit.gate = it }
 
     private fun newPipeline(device: String): Pipeline {
         val config = runCatching { StopConfig.fromJson(assets.open("defaults.json").bufferedReader().readText()) }.getOrDefault(StopConfig())
@@ -121,7 +120,10 @@ class FogDriveService : Service() {
             // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
             val device = prefs.identityId ?: "local-${java.util.UUID.randomUUID()}"
             pipeline = newPipeline(device)
-            useSource(FusedSource(this@FogDriveService) { offsetMs ?: 0L })
+            // a debug build can take only test-provider fixes (never a real one), and drops real fixes once a test one has been seen
+            val debug = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val guard = org.kohra.location.LocationGuard(simulatedOnly = debug && prefs.simulatedOnly, latch = debug)
+            useSource(FusedSource(this@FogDriveService, { offsetMs ?: 0L }, guard, { FogDriveState.replay.value }))
 
             // 2. time sync, so timestamps from this phone and the other one are comparable
             offsetMs = NtpClient.measureOffsetMs()
@@ -154,7 +156,7 @@ class FogDriveService : Service() {
                 scope = scope,
             )
             mqtt = client
-            outbox.target = client
+            link = client
             client.connect()
             launch { watchConnection(client) }
             // the pipeline was built with a provisional id when no identity was saved yet: rebuild with the real one
@@ -213,17 +215,21 @@ class FogDriveService : Service() {
         player.play(handler.clipFor(a, prefs.voice), handler.hasVoice(a)) {
             val device = identity?.identityId ?: return@play
             val t4 = networkNow()                                    // already phone clock + offset
-            mqtt?.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live"), 1)   // "live": the Trials table needs a key
+            outbox.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live"), 1)   // "live": the Trials table needs a key
         }
     }
 
-    /** Mark "about N metres ahead" on the map for two minutes. Display only. */
+    /**
+     * Mark "about N metres ahead" on the map for two minutes. Display only, and only for CONFIRMED: a POSSIBLE
+     * alert (one stop, not confirmed) gets the amber caution card without any place or distance.
+     */
     private fun showAlertOnMap(a: Alert) {
+        if (a.level != "CONFIRMED") return
         val here = FogDriveState.position.value ?: return
         val ahead = runCatching { road.from(here.lat, here.lon, FogDriveState.headingDeg, a.distanceBucketM) }.getOrNull()
         FogDriveState.setAhead(ahead)
         scope.launch {
-            delay(120_000L)
+            delay(org.kohra.ui.UiRules.HAZARD_ON_MAP_MS)
             if (FogDriveState.ahead.value === ahead) FogDriveState.setAhead(null)
         }
     }
@@ -237,7 +243,16 @@ class FogDriveService : Service() {
 
     private fun onFogMessage(corridorId: String, json: String) {
         val msg = FogMessage.fromJson(json) ?: return
+        // the one-line fog status (ours): never shows an old, unavailable or low-risk-by-default reading
         FogDriveState.setFogRisk(fog.receive(corridorId, msg, networkNow()))
+        // the per-corridor fog model behind the map screens (Sanket's): an UNAVAILABLE message must never reach it as "0 m visibility"
+        val corridorVisibility = runCatching { JSONObject(json) }.getOrNull()?.let { if (it.isNull("visibilityM") || !it.has("visibilityM")) null else it.optInt("visibilityM") }
+        // a retained message from before this phone connected is checked like any other: an old HIGH never becomes "live" here
+        if (msg.unavailable || corridorVisibility == null || !fog.isCurrent(msg, networkNow())) {
+            FogDriveState.clearCorridorFog(corridorId)
+        } else {
+            FogDriveState.setCorridorFog(corridorId, org.kohra.net.CorridorFog(msg.armed, corridorVisibility, msg.validAt ?: "", msg.airport, System.currentTimeMillis()))
+        }
     }
 
     /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */

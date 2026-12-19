@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Intentionally blank: the vehicle shape already shows the heading, so MapLibre's arrow and ring are not drawn. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="2dp" android:height="2dp" android:viewportWidth="2" android:viewportHeight="2">
+    <path android:fillColor="#00000000" android:pathData="M0,0 L1,0 L1,1 Z"/>
+</vector>

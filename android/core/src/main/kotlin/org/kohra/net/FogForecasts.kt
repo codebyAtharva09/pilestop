@@ -4,7 +4,19 @@ import org.json.JSONObject
 import java.time.OffsetDateTime
 
 /** What the nearest airport measured, from the fog message ("observed"). */
-data class AirportReading(val station: String, val visibilityM: Int)
+data class AirportReading(val station: String, val visibilityM: Int, val observedAt: String? = null)
+
+/**
+ * The latest fog message for one corridor, as received (fields of the existing fog message, unchanged):
+ * the gate state, the forecast visibility, the hour the forecast is for ([validAt], ISO-8601 with offset),
+ * the nearest airport's reading when there is one (and when it was observed, a field of the same message), and when this
+ * phone received it.
+ */
+data class CorridorFog(
+    val armed: Boolean, val visibilityM: Int, val validAt: String, val airport: AirportReading?, val receivedAtMs: Long,
+    /** True only for a preview made inside the app for testing (never for a message from AWS); the screens label it. */
+    val synthetic: Boolean = false,
+)
 
 /** One fog message as the phone understands it. Timestamps are ISO-8601 text, parsed (and refused if malformed) by [FogForecasts]. */
 data class FogMessage(
@@ -73,6 +85,9 @@ class FogForecasts(private val maxAgeMs: Long = 45 * 60_000L, private val maxVal
         byCorridor[corridorId] = State(FogMessage(armed = armed, forecastVisibilityM = visibilityM, airport = airport), assumeCurrent = true)
         return text(0L)!!
     }
+
+    /** True only for a message that [receive] would show as current at `nowMs`: not unavailable, not stale, timestamps readable. */
+    fun isCurrent(msg: FogMessage, nowMs: Long): Boolean = freshness(msg, nowMs) == Freshness.CURRENT
 
     /** The line for the clock reading `nowMs`, or null if no message has ever arrived. */
     @Synchronized

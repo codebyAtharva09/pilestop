@@ -2,6 +2,7 @@ package org.kohra.location
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
 import com.google.android.gms.location.LocationCallback
@@ -17,7 +18,12 @@ import org.kohra.model.Fix
  * with network time. Below 5 km/h the GPS heading is unreliable, so it is reported as null and the
  * backend works the heading out from recent fixes.
  */
-class FusedSource(context: Context, private val offsetMs: () -> Long) : LocationSource {
+class FusedSource(
+    context: Context,
+    private val offsetMs: () -> Long,
+    private val guard: LocationGuard = LocationGuard(simulatedOnly = false, latch = false),
+    private val replaying: () -> Boolean = { false },
+) : LocationSource {
     private val client = LocationServices.getFusedLocationProviderClient(context)
     private var callback: LocationCallback? = null
 
@@ -28,6 +34,10 @@ class FusedSource(context: Context, private val offsetMs: () -> Long) : Location
         val cb = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 for (l in result.locations) {
+                    // a test run must not take a real fix (every fix is published); a release run takes all of them
+                    val test = if (Build.VERSION.SDK_INT >= 31) l.isMock else @Suppress("DEPRECATION") l.isFromMockProvider
+                    if (!guard.accept(test, replaying())) { org.kohra.LocationAudit.dropped = guard.dropped; continue }
+                    org.kohra.LocationAudit.used++
                     val speedKmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
                     val ageMs = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
                     onFix(

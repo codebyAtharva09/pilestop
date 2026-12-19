@@ -53,29 +53,33 @@ class MapTest {
     }
 
     private val dark = File(TestFixtures.dataDir, MapStyle.BASE_ASSET).readText()
-    private val darkStyle = File(TestFixtures.dataDir, "map/kohra-dark.json").readText()
+    private val light = File(TestFixtures.dataDir, MapStyle.LIGHT_ASSET).readText()
 
     private fun layers(json: String) = JSONObject(json).getJSONArray("layers").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
 
-    @Test fun `satellite is imagery with names, and the default map is the vector street map`() {
+    private fun rgb(hex: String) = hex.removePrefix("#").take(6).chunked(2).map { it.toInt(16) }
+
+    @Test fun `satellite is imagery with names, and the default map is the dark vector map`() {
         assertEquals(listOf("imagery", "labels-roads", "labels-places"), layers(MapStyle.json(true, dark)).filter { it.getString("type") == "raster" }.map { it.getString("id") })
         val base = layers(MapStyle.json(false, dark))
         assertTrue(base.none { it.getString("type") == "raster" }, "the street map has no satellite layers")
-        assertTrue(base.any { it.getString("id") == "highway_motorway_inner" })
+        assertTrue(base.any { it.getString("id") == "road_motorway" })
+        assertEquals("map/kohra-dark.json", MapStyle.BASE_ASSET)
     }
 
-    @Test fun `both maps carry the app's own overlays on top`() {
+    @Test fun `both maps carry the app's own overlays on top, vehicle last`() {
         for (satellite in listOf(true, false)) {
             val style = MapStyle.json(satellite, dark)
             val ids = layers(style).map { it.getString("id") }
-            assertEquals(listOf("roads", "ahead", "stop", "me"), ids.takeLast(4))
+            assertEquals(MapStyle.OVERLAY_LAYERS, ids.takeLast(MapStyle.OVERLAY_LAYERS.size))
+            assertEquals("me", ids.last())
             val sources = JSONObject(style).getJSONObject("sources")
-            for (s in listOf(MapStyle.SRC_ROADS, MapStyle.SRC_AHEAD, MapStyle.SRC_STOP, MapStyle.SRC_ME)) assertTrue(sources.has(s), s)
+            for (s in MapStyle.SOURCES) assertTrue(sources.has(s), s)
         }
     }
 
     @Test fun `every layer's source exists and fonts are present, in both street styles`() {
-        for (base in listOf(dark, darkStyle)) {
+        for (base in listOf(dark, light)) {
             val style = JSONObject(MapStyle.json(false, base))
             val sources = style.getJSONObject("sources")
             for (l in layers(style.toString())) if (l.has("source")) assertTrue(sources.has(l.getString("source")), l.getString("id"))
@@ -83,12 +87,50 @@ class MapTest {
         }
     }
 
-    @Test fun `the dark style's ground is dark and the shipped one's is light`() {
-        fun ground(base: String) = layers(MapStyle.json(false, base)).first { it.getString("id") == "background" }.getJSONObject("paint").getString("background-color")
-        val darkRgb = ground(darkStyle).removePrefix("#").chunked(2).map { it.toInt(16) }
-        assertTrue(darkRgb.all { it < 0x30 }, "dark ground ${ground(darkStyle)}")
-        val light = Regex("\\d+").findAll(ground(dark)).map { it.value.toInt() }.take(3).toList()
-        assertTrue(light.all { it > 200 }, "the shipped map should be light, got ${ground(dark)}")
+    @Test fun `the default ground is dark at every zoom and the fallback style is light`() {
+        val bg = layers(dark).first { it.getString("id") == "background" }.getJSONObject("paint").get("background-color")
+        val colours = Regex("#[0-9A-Fa-f]{6}").findAll(bg.toString()).map { it.value }.toList()
+        assertTrue(colours.isNotEmpty())
+        for (c in colours) assertTrue(rgb(c).all { it < 0x30 }, "dark ground $c")
+        val lightBg = layers(light).first { it.getString("id") == "background" }.getJSONObject("paint").getString("background-color")
+        assertTrue(Regex("\\d+").findAll(lightBg).map { it.value.toInt() }.take(3).toList().all { it > 200 }, lightBg)
+    }
+
+    @Test fun `the base map keeps red and amber for hazards, no warm colour anywhere in it`() {
+        for (c in Regex("#[0-9A-Fa-f]{6}").findAll(dark).map { it.value }.toSet()) {
+            val (r, g, b) = rgb(c)
+            assertTrue(!(r > g + 40 && r > b + 40), "red or amber in the base map: $c")
+        }
+    }
+
+    @Test fun `expressways are the brightest roads`() {
+        fun brightness(id: String) = rgb(layers(dark).first { it.getString("id") == id }.getJSONObject("paint").getString("line-color")).sum()
+        val motorway = brightness("road_motorway")
+        for (other in listOf("road_primary", "road_secondary", "road_minor", "road_service", "road_motorway_link")) {
+            assertTrue(motorway > brightness(other), "road_motorway vs $other")
+        }
+    }
+
+    @Test fun `no points of interest, and 3D blocks only where the tile gives a height`() {
+        val all = layers(dark)
+        assertTrue(all.none { it.optString("source-layer") == "poi" }, "no shops, restaurants or other POIs")
+        val b3d = all.single { it.getString("type") == "fill-extrusion" }
+        assertEquals("""["get","render_height"]""", b3d.getJSONObject("paint").get("fill-extrusion-height").toString())
+        assertTrue(b3d.getInt("minzoom") >= 15, "3D blocks only when zoomed in")
+    }
+
+    @Test fun `the vehicle is a turned chevron with a heading and a dot without one`() {
+        val withHeading = JSONObject(MapStyle.vehicle(28.1, 77.0, 197.0)).getJSONObject("properties")
+        assertEquals(MapStyle.ICON_CHEVRON, withHeading.getString("icon"))
+        assertEquals(197.0, withHeading.getDouble("bearing"))
+        assertEquals(MapStyle.ICON_DOT, JSONObject(MapStyle.vehicle(28.1, 77.0, null)).getJSONObject("properties").getString("icon"))
+    }
+
+    @Test fun `the GPS circle is sized in metres on the ground`() {
+        assertEquals(53.59, MapStyle.accuracyPixelsAtZoom22(0.0, 1.0), 0.01)          // 512 x 2^22 / 40,075,016.686
+        assertEquals(2 * MapStyle.accuracyPixelsAtZoom22(0.0, 10.0), MapStyle.accuracyPixelsAtZoom22(60.0, 10.0), 0.01)
+        val r = JSONObject(MapStyle.accuracy(28.1, 77.0, 12f)).getJSONObject("properties").getDouble("r22")
+        assertEquals(MapStyle.accuracyPixelsAtZoom22(28.1, 12.0), r, 1e-6)
     }
 
     @Test fun `no tile address carries a key or token, and each map names its source`() {
