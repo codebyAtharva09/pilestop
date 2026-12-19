@@ -43,10 +43,13 @@ SERVICE, MINOR, SECONDARY = "#222C36", "#27323D", "#2E3A46"
 PRIMARY, MOTORWAY_LINK, MOTORWAY = "#35414D", "#3B4753", "#424D59"
 EDGE_SERVICE, EDGE_MINOR, EDGE_SECONDARY = "#36424E", "#3C4853", "#4D5A66"
 EDGE_PRIMARY, EDGE_LINK, EDGE_MOTORWAY = "#56636F", "#5E6B77", "#626E7B"
-RAIL, BOUNDARY = "#222C36", "#3A4652"
+RAIL, BOUNDARY = "#222C36", "#5E6F7E"
 TEXT, TEXT_2, TEXT_3, HALO = "#F1F5F9", "#CBD5DE", "#A0ADB9", "#111820"
 WATER_TEXT = "#6C8EA8"
-AERO_AREA, AERO_RUNWAY, BOUNDARY_STATE, STATE_TEXT = "#16242E", "#22323D", "#2A3B47", "#6F8593"
+AERO_AREA, AERO_RUNWAY, BOUNDARY_STATE, STATE_TEXT = "#16242E", "#22323D", "#475765", "#6F8593"
+# the Indian-viewpoint overlay: outline (strongest boundary), its casing, and the separately styled lines of control
+INDIA_LINE, INDIA_CASE, CONTROL_LINE, CONTROL_TEXT = "#5E6F7E", "#9AA0A6", "#B4C3D6", "#B4C3D6"   # the outline is the country-boundary colour, solid where the others are dashed
+INDIA_CASE_OPACITY = 0.12   # a faint glow on the dark map; a white edge on the light one
 REF_TEXT, REF_HALO = TEXT, "#2A3D4A"          # highway badges: light text on a slate badge
 LIGHT = {"anchor": "viewport", "color": "#E4ECF3", "intensity": 0.55, "position": [1.4, 215, 42]}
 THEME = "night"
@@ -63,9 +66,10 @@ DAY = dict(
     SERVICE="#FCFBF9", MINOR="#FFFFFF", SECONDARY="#FFFFFF", PRIMARY="#FFFFFF", MOTORWAY_LINK="#FFFFFF", MOTORWAY="#FFFFFF",
     EDGE_SERVICE="#E6E2DA", EDGE_MINOR="#DDD8CE", EDGE_SECONDARY="#D0CABE",
     EDGE_PRIMARY="#BFB8AB", EDGE_LINK="#B6AFA2", EDGE_MOTORWAY="#A69F92",
-    RAIL="#D9D5CD", BOUNDARY="#BCB6AA",
+    RAIL="#D9D5CD", BOUNDARY="#7C766B",
     TEXT="#1E2832", TEXT_2="#2E3A46", TEXT_3="#5A6773", HALO="#FAF9F6", WATER_TEXT="#4D7592",
-    AERO_AREA="#EBE9E3", AERO_RUNWAY="#DDD9D1", BOUNDARY_STATE="#C9C3B8", STATE_TEXT="#76828E",
+    AERO_AREA="#EBE9E3", AERO_RUNWAY="#DDD9D1", BOUNDARY_STATE="#A39D91", STATE_TEXT="#76828E",
+    INDIA_LINE="#7C766B", INDIA_CASE="#FFFFFF", INDIA_CASE_OPACITY=0.7, CONTROL_LINE="#3F4A57", CONTROL_TEXT="#3F4A57",
     REF_TEXT="#FFFFFF", REF_HALO="#3A4F62",
     LIGHT={"anchor": "viewport", "color": "#FFFFFF", "intensity": 0.42, "position": [1.4, 215, 42]},
     THEME="day", NAV_NAME="Kohra day (navigation)", NAME_FULL="Kohra day",
@@ -78,6 +82,16 @@ def use(palette: dict) -> None:
     globals().update(palette)
 
 SRC = "openmaptiles"
+SRC_INDIA = "kohra-india"
+GEOGRAPHIC_REGIONS = ["Gilgit-Baltistan", "Azad Kashmir", "Azad Jammu and Kashmir"]
+INDIA_ASSET = "asset://map/india-boundary.geojson"
+# Where OpenStreetMap's conflicting boundary lines are suppressed (lon_min, lat_min, lon_max, lat_max); keep in step with
+# scripts/make_india_boundary.py. Only features entirely inside these boxes are hidden, so every other border in the world,
+# including unrelated disputed ones, is drawn as before.
+INDIA_NORTH = (72.0, 30.0, 81.6, 37.3)       # Jammu & Kashmir, Ladakh, Gilgit-Baltistan, Aksai Chin, Siachen, the Himalayan border to Uttarakhand
+INDIA_ARUNACHAL = (91.4, 26.5, 97.6, 29.7)   # Arunachal Pradesh's northern boundary (Bhutan lies west of this box and is untouched)
+FADE_FROM = 9                                # full strength to here, then fading out
+OUTLINE_MAXZOOM = 10                         # the generalised lines fade out by here: they give no border-crossing precision
 REGULAR, BOLD, ITALIC = ["Noto Sans Regular"], ["Noto Sans Bold"], ["Noto Sans Italic"]
 NAME = ["coalesce", ["get", "name_en"], ["get", "name:latin"], ["get", "name"]]
 LINES = ["match", ["geometry-type"], ["LineString", "MultiLineString"], True, False]
@@ -85,6 +99,25 @@ POLYGONS = ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], True, False
 NOT_TUNNEL = ["!=", ["get", "brunnel"], "tunnel"]
 TUNNEL = ["==", ["get", "brunnel"], "tunnel"]
 ROUND = {"line-cap": "round", "line-join": "round"}
+
+
+def box_within(b):
+    """A [within] test for the box (lon_min, lat_min, lon_max, lat_max)."""
+    w, s_, e, n = b
+    return ["within", {"type": "Polygon", "coordinates": [[[w, s_], [e, s_], [e, n], [w, n], [w, s_]]]}]
+
+
+def pair(a, b):
+    return ["any", ["all", ["==", ["get", "adm0_l"], a], ["==", ["get", "adm0_r"], b]],
+            ["all", ["==", ["get", "adm0_l"], b], ["==", ["get", "adm0_r"], a]]]
+
+
+DISPUTED = ["==", ["get", "disputed"], 1]
+# country lines hidden: in the north box every disputed line and Pakistan-China; in the Arunachal box disputed country lines
+HIDE_COUNTRY_LINE = ["any", ["all", box_within(INDIA_NORTH), ["any", DISPUTED, pair("PAK", "CHN")]],
+                     ["all", box_within(INDIA_ARUNACHAL), DISPUTED]]
+# state lines hidden: Pakistan's and China's disputed provincial lines in the north box (Arunachal's own state line is kept)
+HIDE_STATE_LINE = ["all", box_within(INDIA_NORTH), DISPUTED]
 
 
 def zoom(*stops, base=1.2):
@@ -203,9 +236,70 @@ def labels(nav: bool = False):
         *villages,
         place("place_town", cls("town"), TEXT_2, zoom(8, 11, 13, 14), 8),
         place("place_city", cls("city"), TEXT, zoom(4, 11, 8, 14, 12, 18), 4, font=BOLD),
-        place("place_state", cls("state"), STATE_TEXT, 10, 4, maxzoom=8, upper=True),
+        place("place_state", ["all", cls("state"), ["!", ["in", ["get", "name_en"], ["literal", GEOGRAPHIC_REGIONS]]]], STATE_TEXT, 10, 4, maxzoom=8, upper=True),
+        # Gilgit-Baltistan and Azad Kashmir keep their names as plain geographic labels (no capitals), not as a state or province
+        {"id": "place_region_geographic", "type": "symbol", "source": SRC, "source-layer": "place", "minzoom": 5, "maxzoom": 9,
+         "filter": ["all", cls("state"), ["in", ["get", "name_en"], ["literal", GEOGRAPHIC_REGIONS]]],
+         "layout": {"text-field": NAME, "text-font": ITALIC, "text-size": 10, "text-max-width": 8, "text-padding": 6},
+         "paint": {"text-color": STATE_TEXT, "text-halo-color": HALO, "text-halo-width": 1.6, "text-halo-blur": 0.4}},
         place("place_country", cls("country"), TEXT_3, zoom(2, 10, 6, 13), 2, maxzoom=7, upper=True),
+        *india_labels(),
     ]
+
+
+BAND_OPACITY = 0.3
+BAND_WIDTH = ["interpolate", ["linear"], ["zoom"], FADE_FROM, 6, 13, 60]
+BAND_BLUR = ["interpolate", ["linear"], ["zoom"], FADE_FROM, 3, 13, 24]
+
+
+def india_layers():
+    """The Indian-viewpoint overlay (data/map/india-boundary.geojson): the outline where OpenStreetMap's own lines are suppressed,
+    the lines of control (dotted, labelled as such) and a note for Kalapani. Lines fade out by OUTLINE_MAXZOOM: they are generalised."""
+    fade = ["interpolate", ["linear"], ["zoom"], FADE_FROM, 1, OUTLINE_MAXZOOM, 0]
+
+    def kind(*k):
+        return ["match", ["get", "kind"], list(k), True, False]
+    return [
+        {"id": "india_outline_casing", "type": "line", "source": SRC_INDIA, "maxzoom": OUTLINE_MAXZOOM, "filter": kind("outline"),
+         "layout": dict(ROUND), "paint": {"line-color": INDIA_CASE, "line-opacity": ["interpolate", ["linear"], ["zoom"], FADE_FROM, INDIA_CASE_OPACITY, OUTLINE_MAXZOOM, 0],
+                                          "line-width": zoom(2, 3.2, 10, 5.2)}},
+        {"id": "india_outline", "type": "line", "source": SRC_INDIA, "maxzoom": OUTLINE_MAXZOOM, "filter": kind("outline"),
+         "layout": dict(ROUND), "paint": {"line-color": INDIA_LINE, "line-opacity": fade, "line-width": zoom(2, 1.3, 10, 2.3)}},
+        {"id": "india_control_loc", "type": "line", "source": SRC_INDIA, "maxzoom": OUTLINE_MAXZOOM, "filter": kind("loc"),
+         "layout": {"line-join": "round"}, "paint": {"line-color": CONTROL_LINE, "line-opacity": fade, "line-width": zoom(4, 0.9, 10, 1.7),
+                                                      "line-dasharray": [1.2, 1.6]}},
+        {"id": "india_control_lac", "type": "line", "source": SRC_INDIA, "maxzoom": OUTLINE_MAXZOOM, "filter": kind("lac", "agpl"),
+         "layout": {"line-join": "round"}, "paint": {"line-color": CONTROL_LINE, "line-opacity": fade, "line-width": zoom(4, 0.9, 10, 1.7),
+                                                      "line-dasharray": [3, 1.6]}},
+        # Past OUTLINE_MAXZOOM the crisp lines (generalised, about 400 m) would claim a precision they do not have, but a boundary that
+        # simply vanished would leave the region looking undivided, and OpenStreetMap's conflicting lines stay suppressed. So the crisp
+        # line cross-fades into a wide, soft band: a generalised cartographic representation (NOT a verified uncertainty range; its width is a design choice). It carries on at every higher zoom.
+        {"id": "india_outline_band", "type": "line", "source": SRC_INDIA, "minzoom": FADE_FROM, "filter": kind("outline"),
+         "layout": dict(ROUND), "paint": {"line-color": INDIA_LINE, "line-opacity": ["interpolate", ["linear"], ["zoom"], FADE_FROM, 0, OUTLINE_MAXZOOM, BAND_OPACITY],
+                                          "line-width": BAND_WIDTH, "line-blur": BAND_BLUR}},
+        {"id": "india_control_line_band", "type": "line", "source": SRC_INDIA, "minzoom": FADE_FROM, "filter": kind("loc", "lac", "agpl"),
+         "layout": dict(ROUND), "paint": {"line-color": CONTROL_LINE, "line-opacity": ["interpolate", ["linear"], ["zoom"], FADE_FROM, 0, OUTLINE_MAXZOOM, BAND_OPACITY],
+                                          "line-width": BAND_WIDTH, "line-blur": BAND_BLUR}},
+    ]
+
+
+def india_labels():
+    halo = {"text-halo-color": HALO, "text-halo-width": 1.6, "text-halo-blur": 0.4}
+    return [
+        {"id": "india_control_label", "type": "symbol", "source": SRC_INDIA, "minzoom": 5.5, "maxzoom": 14,
+         "filter": kind_is("label"),
+         "layout": {"text-field": ["get", "label"], "text-font": ITALIC, "text-size": 10.5, "text-letter-spacing": 0.04, "text-max-width": 12,
+                    "text-anchor": "bottom", "text-offset": [0, -0.4], "text-padding": 4},
+         "paint": dict(halo, **{"text-color": CONTROL_TEXT})},
+        {"id": "india_note", "type": "symbol", "source": SRC_INDIA, "minzoom": 7, "maxzoom": 14, "filter": kind_is("note"),
+         "layout": {"text-field": ["get", "label"], "text-font": ITALIC, "text-size": 10.5, "text-max-width": 11, "text-anchor": "top",
+                    "text-offset": [0, 0.6], "text-padding": 4},
+         "paint": dict(halo, **{"text-color": CONTROL_TEXT})},
+    ]
+
+
+def kind_is(k):
+    return ["==", ["get", "kind"], k]
 
 
 def night(positron: dict, nav: bool = False) -> dict:
@@ -235,16 +329,17 @@ def night(positron: dict, nav: bool = False) -> dict:
                    "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.0, 15.4, 0.9]}},
         line("boundary_state", "boundary", BOUNDARY_STATE, zoom(4, 0.6, 10, 1.2),
              ["all", ["==", ["typeof", ["get", "admin_level"]], "number"], [">=", ["get", "admin_level"], 3],
-              ["<=", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]], minzoom=4, dash=[3, 2]),
+              ["<=", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1], ["!", HIDE_STATE_LINE]], minzoom=4, dash=[3, 2]),
         line("boundary_country", "boundary", BOUNDARY, zoom(2, 0.8, 10, 1.6),
-             ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]], dash=[4, 2]),
+             ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1], ["!", HIDE_COUNTRY_LINE]], dash=[4, 2]),
+        *india_layers(),
         *labels(nav),
     ]
     return {
         "version": 8,
         "name": NAV_NAME if nav else NAME_FULL,
         "metadata": {"generator": "scripts/make_dark_map.py"},
-        "sources": {SRC: positron["sources"][SRC]},
+        "sources": {SRC: positron["sources"][SRC], SRC_INDIA: {"type": "geojson", "data": INDIA_ASSET}},
         "glyphs": positron["glyphs"],
         # a cool light from the upper left, fixed to the screen so building sides read the same at any heading
         "light": LIGHT,

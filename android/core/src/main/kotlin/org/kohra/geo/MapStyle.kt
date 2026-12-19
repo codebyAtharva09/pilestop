@@ -115,18 +115,26 @@ object MapStyle {
     fun overlay(dark: Boolean): Overlay = if (dark) NIGHT_OVERLAY else DAY_OVERLAY
 
     private const val ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services"
+    // Imagery and road names are Esri rasters. Esri's "World_Boundaries_and_Places" raster is NOT used: it has its own country
+    // borders and country labels baked into the pixels (including a "CHINA | INDIA" label in Ladakh), which cannot be made to agree
+    // with the Indian-viewpoint boundary. Place names and borders on the satellite view are vector layers from the street map's style.
     private val SATELLITE = mapOf(
         "imagery" to "World_Imagery",
         "labels-roads" to "Reference/World_Transportation",
-        "labels-places" to "Reference/World_Boundaries_and_Places",
     )
+
+    /** What the boundaries on the map are, for the credits and the privacy and data disclosure. */
+    const val BOUNDARY_NOTE = "Indian territorial outline: Natural Earth (India viewpoint, public domain), generalised, for display only; " +
+        "it is not an official Survey of India map. Lines of control: approximate, derived from OpenStreetMap contributors' data (ODbL); " +
+        "they are not officially surveyed boundaries. Names of regions do not show who administers them. " +
+        "Zoomed in, the lines give way to a wide soft band: a generalised cartographic representation of an approximate location, not a measured or verified margin of error."
 
     fun credit(satellite: Boolean): String = if (satellite) CREDIT else BASE_CREDIT
 
     /** [base] is the text of the [BASE_ASSET] style; it is the map unless [satellite] is asked for. */
     fun json(satellite: Boolean, base: String, dark: Boolean = true): String {
         val o = overlay(dark || satellite)
-        val style = if (satellite) satelliteBase() else JSONObject(base)
+        val style = if (satellite) satelliteBase(JSONObject(base)) else JSONObject(base)
         val sources = style.getJSONObject("sources")
         var layers = style.getJSONArray("layers")
         for (id in SOURCES) {
@@ -169,10 +177,13 @@ object MapStyle {
         return style.toString()
     }
 
-    private fun satelliteBase(): JSONObject {
+    private fun satelliteBase(base: JSONObject): JSONObject {
         val sources = JSONObject()
         val layers = JSONArray()
-        for ((id, service) in SATELLITE) {
+        val baseLayers = base.getJSONArray("layers")
+        fun baseLayer(pick: (JSONObject) -> Boolean) = (0 until baseLayers.length()).map { baseLayers.getJSONObject(it) }.filter(pick)
+        val imagery = SATELLITE.entries.first()
+        fun raster(id: String, service: String) {
             sources.put(
                 id,
                 JSONObject().put("type", "raster").put("tileSize", 256).put("maxzoom", 18).put("attribution", CREDIT)
@@ -180,7 +191,47 @@ object MapStyle {
             )
             layers.put(JSONObject().put("id", id).put("type", "raster").put("source", id))
         }
+        raster(imagery.key, imagery.value)
+        // borders: the street map's own boundary and Indian-viewpoint overlay layers, restyled for imagery
+        val baseSources = base.getJSONObject("sources")
+        for (name in listOf("openmaptiles", "kohra-india")) if (baseSources.has(name)) sources.put(name, JSONObject(baseSources.getJSONObject(name).toString()))
+        for (l in baseLayer { it.getString("id").let { id -> id.startsWith("boundary_") || id.startsWith("india_outline") || id.startsWith("india_control_l") && it.getString("type") == "line" } }) {
+            layers.put(satelliteLine(JSONObject(l.toString())))
+        }
+        for ((id, service) in SATELLITE.entries.drop(1).map { it.key to it.value }) raster(id, service)
+        // names: the street map's vector place labels (and the line-of-control labels), light on a dark halo
+        for (l in baseLayer { it.optString("type") == "symbol" && (it.optString("source-layer") == "place" || it.getString("id").startsWith("india_")) }) {
+            val c = JSONObject(l.toString())
+            c.getJSONObject("paint").put("text-color", "#F1F5F9").put("text-halo-color", "#0B111A").put("text-halo-width", 2.0)
+            layers.put(c)
+        }
         return JSONObject().put("version", 8).put("glyphs", GLYPHS).put("sources", sources).put("layers", layers)
+    }
+
+    /** Boundary lines on imagery: pale, with the dark casing kept dark, so they read on forest, desert and snow alike. */
+    private fun satelliteLine(l: JSONObject): JSONObject {
+        val paint = l.getJSONObject("paint")
+        val colour = when (l.getString("id")) {
+            "india_outline_casing" -> "#000000"
+            "india_outline", "india_outline_band" -> "#F4F7FA"
+            "boundary_state" -> "#C9D3DE"
+            "boundary_country" -> "#E6EDF5"
+            else -> "#FFF6D6"   // lines of control
+        }
+        paint.put("line-color", colour)
+        when (l.getString("id")) {
+            // country borders: solid and wide enough to read on any terrain; province lines: dashed and fainter
+            "boundary_country" -> {
+                paint.remove("line-dasharray")
+                paint.put("line-opacity", 0.9).put("line-width", JSONArray("[\"interpolate\",[\"linear\"],[\"zoom\"],2,1.4,10,2.6]"))
+            }
+            "boundary_state" -> paint.put("line-opacity", 0.6).put("line-width", JSONArray("[\"interpolate\",[\"linear\"],[\"zoom\"],4,0.9,10,1.6]"))
+            "india_outline" -> paint.put("line-width", JSONArray("[\"interpolate\",[\"linear\"],[\"zoom\"],2,1.4,10,2.6]"))
+            // the soft band must still read on bright imagery
+            "india_outline_band", "india_control_line_band" ->
+                paint.put("line-opacity", JSONArray("[\"interpolate\",[\"linear\"],[\"zoom\"],9,0,10,0.6]"))
+        }
+        return l
     }
 
     /**

@@ -555,6 +555,9 @@ fun LayersSheetContent(
     Muted("Fog risk is a forecast or an airport's report for each expressway, not the visibility measured on the road. No fog areas are drawn: the data has no geographic extent beyond these points. The map shows no live traffic.")
     SectionTitle("Legend")
     MapLegend()
+    SectionTitle("Boundaries")
+    Muted(org.kohra.geo.MapStyle.BOUNDARY_NOTE)
+    Muted("Dotted lines are lines of control (the Line of Control and the Line of Actual Control): where each side administers territory, not international boundaries. Zoomed in, boundary lines become a soft band: they are generalised and show nothing about where a border can be crossed.")
 }
 
 @Composable

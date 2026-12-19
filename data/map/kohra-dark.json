@@ -8,6 +8,10 @@
   "openmaptiles": {
    "type": "vector",
    "url": "https://tiles.openfreemap.org/planet"
+  },
+  "kohra-india": {
+   "type": "geojson",
+   "data": "asset://map/india-boundary.geojson"
   }
  },
  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
@@ -1773,13 +1777,57 @@
       "maritime"
      ],
      1
+    ],
+    [
+     "!",
+     [
+      "all",
+      [
+       "within",
+       {
+        "type": "Polygon",
+        "coordinates": [
+         [
+          [
+           72.0,
+           30.0
+          ],
+          [
+           81.6,
+           30.0
+          ],
+          [
+           81.6,
+           37.3
+          ],
+          [
+           72.0,
+           37.3
+          ],
+          [
+           72.0,
+           30.0
+          ]
+         ]
+        ]
+       }
+      ],
+      [
+       "==",
+       [
+        "get",
+        "disputed"
+       ],
+       1
+      ]
+     ]
     ]
    ],
    "layout": {
     "line-join": "round"
    },
    "paint": {
-    "line-color": "#2A3B47",
+    "line-color": "#475765",
     "line-width": [
      "interpolate",
      [
@@ -1824,13 +1872,145 @@
       "maritime"
      ],
      1
+    ],
+    [
+     "!",
+     [
+      "any",
+      [
+       "all",
+       [
+        "within",
+        {
+         "type": "Polygon",
+         "coordinates": [
+          [
+           [
+            72.0,
+            30.0
+           ],
+           [
+            81.6,
+            30.0
+           ],
+           [
+            81.6,
+            37.3
+           ],
+           [
+            72.0,
+            37.3
+           ],
+           [
+            72.0,
+            30.0
+           ]
+          ]
+         ]
+        }
+       ],
+       [
+        "any",
+        [
+         "==",
+         [
+          "get",
+          "disputed"
+         ],
+         1
+        ],
+        [
+         "any",
+         [
+          "all",
+          [
+           "==",
+           [
+            "get",
+            "adm0_l"
+           ],
+           "PAK"
+          ],
+          [
+           "==",
+           [
+            "get",
+            "adm0_r"
+           ],
+           "CHN"
+          ]
+         ],
+         [
+          "all",
+          [
+           "==",
+           [
+            "get",
+            "adm0_l"
+           ],
+           "CHN"
+          ],
+          [
+           "==",
+           [
+            "get",
+            "adm0_r"
+           ],
+           "PAK"
+          ]
+         ]
+        ]
+       ]
+      ],
+      [
+       "all",
+       [
+        "within",
+        {
+         "type": "Polygon",
+         "coordinates": [
+          [
+           [
+            91.4,
+            26.5
+           ],
+           [
+            97.6,
+            26.5
+           ],
+           [
+            97.6,
+            29.7
+           ],
+           [
+            91.4,
+            29.7
+           ],
+           [
+            91.4,
+            26.5
+           ]
+          ]
+         ]
+        }
+       ],
+       [
+        "==",
+        [
+         "get",
+         "disputed"
+        ],
+        1
+       ]
+      ]
+     ]
     ]
    ],
    "layout": {
     "line-join": "round"
    },
    "paint": {
-    "line-color": "#3A4652",
+    "line-color": "#5E6F7E",
     "line-width": [
      "interpolate",
      [
@@ -1849,6 +2029,351 @@
     "line-dasharray": [
      4,
      2
+    ]
+   }
+  },
+  {
+   "id": "india_outline_casing",
+   "type": "line",
+   "source": "kohra-india",
+   "maxzoom": 10,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "outline"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#9AA0A6",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     0.12,
+     10,
+     0
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.2
+     ],
+     [
+      "zoom"
+     ],
+     2,
+     3.2,
+     10,
+     5.2
+    ]
+   }
+  },
+  {
+   "id": "india_outline",
+   "type": "line",
+   "source": "kohra-india",
+   "maxzoom": 10,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "outline"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#5E6F7E",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     10,
+     0
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.2
+     ],
+     [
+      "zoom"
+     ],
+     2,
+     1.3,
+     10,
+     2.3
+    ]
+   }
+  },
+  {
+   "id": "india_control_loc",
+   "type": "line",
+   "source": "kohra-india",
+   "maxzoom": 10,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "loc"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#B4C3D6",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     10,
+     0
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.2
+     ],
+     [
+      "zoom"
+     ],
+     4,
+     0.9,
+     10,
+     1.7
+    ],
+    "line-dasharray": [
+     1.2,
+     1.6
+    ]
+   }
+  },
+  {
+   "id": "india_control_lac",
+   "type": "line",
+   "source": "kohra-india",
+   "maxzoom": 10,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "lac",
+     "agpl"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#B4C3D6",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     10,
+     0
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.2
+     ],
+     [
+      "zoom"
+     ],
+     4,
+     0.9,
+     10,
+     1.7
+    ],
+    "line-dasharray": [
+     3,
+     1.6
+    ]
+   }
+  },
+  {
+   "id": "india_outline_band",
+   "type": "line",
+   "source": "kohra-india",
+   "minzoom": 9,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "outline"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#5E6F7E",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     0,
+     10,
+     0.3
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     6,
+     13,
+     60
+    ],
+    "line-blur": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     3,
+     13,
+     24
+    ]
+   }
+  },
+  {
+   "id": "india_control_line_band",
+   "type": "line",
+   "source": "kohra-india",
+   "minzoom": 9,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "loc",
+     "lac",
+     "agpl"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#B4C3D6",
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     0,
+     10,
+     0.3
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     6,
+     13,
+     60
+    ],
+    "line-blur": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     3,
+     13,
+     24
     ]
    }
   },
@@ -2262,16 +2787,37 @@
    "source-layer": "place",
    "minzoom": 4,
    "filter": [
-    "match",
+    "all",
     [
-     "get",
-     "class"
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "state"
+     ],
+     true,
+     false
     ],
     [
-     "state"
-    ],
-    true,
-    false
+     "!",
+     [
+      "in",
+      [
+       "get",
+       "name_en"
+      ],
+      [
+       "literal",
+       [
+        "Gilgit-Baltistan",
+        "Azad Kashmir",
+        "Azad Jammu and Kashmir"
+       ]
+      ]
+     ]
+    ]
    ],
    "layout": {
     "text-field": [
@@ -2305,6 +2851,73 @@
     "text-color": "#6F8593"
    },
    "maxzoom": 8
+  },
+  {
+   "id": "place_region_geographic",
+   "type": "symbol",
+   "source": "openmaptiles",
+   "source-layer": "place",
+   "minzoom": 5,
+   "maxzoom": 9,
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "state"
+     ],
+     true,
+     false
+    ],
+    [
+     "in",
+     [
+      "get",
+      "name_en"
+     ],
+     [
+      "literal",
+      [
+       "Gilgit-Baltistan",
+       "Azad Kashmir",
+       "Azad Jammu and Kashmir"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name_en"
+     ],
+     [
+      "get",
+      "name:latin"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Italic"
+    ],
+    "text-size": 10,
+    "text-max-width": 8,
+    "text-padding": 6
+   },
+   "paint": {
+    "text-color": "#6F8593",
+    "text-halo-color": "#111820",
+    "text-halo-width": 1.6,
+    "text-halo-blur": 0.4
+   }
   },
   {
    "id": "place_country",
@@ -2369,6 +2982,83 @@
     "text-color": "#A0ADB9"
    },
    "maxzoom": 7
+  },
+  {
+   "id": "india_control_label",
+   "type": "symbol",
+   "source": "kohra-india",
+   "minzoom": 5.5,
+   "maxzoom": 14,
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "label"
+   ],
+   "layout": {
+    "text-field": [
+     "get",
+     "label"
+    ],
+    "text-font": [
+     "Noto Sans Italic"
+    ],
+    "text-size": 10.5,
+    "text-letter-spacing": 0.04,
+    "text-max-width": 12,
+    "text-anchor": "bottom",
+    "text-offset": [
+     0,
+     -0.4
+    ],
+    "text-padding": 4
+   },
+   "paint": {
+    "text-halo-color": "#111820",
+    "text-halo-width": 1.6,
+    "text-halo-blur": 0.4,
+    "text-color": "#B4C3D6"
+   }
+  },
+  {
+   "id": "india_note",
+   "type": "symbol",
+   "source": "kohra-india",
+   "minzoom": 7,
+   "maxzoom": 14,
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "note"
+   ],
+   "layout": {
+    "text-field": [
+     "get",
+     "label"
+    ],
+    "text-font": [
+     "Noto Sans Italic"
+    ],
+    "text-size": 10.5,
+    "text-max-width": 11,
+    "text-anchor": "top",
+    "text-offset": [
+     0,
+     0.6
+    ],
+    "text-padding": 4
+   },
+   "paint": {
+    "text-halo-color": "#111820",
+    "text-halo-width": 1.6,
+    "text-halo-blur": 0.4,
+    "text-color": "#B4C3D6"
+   }
   }
  ]
 }

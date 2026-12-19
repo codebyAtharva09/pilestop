@@ -60,7 +60,7 @@ class MapTest {
     private fun rgb(hex: String) = hex.removePrefix("#").take(6).chunked(2).map { it.toInt(16) }
 
     @Test fun `satellite is imagery with names, and the default map is the dark vector map`() {
-        assertEquals(listOf("imagery", "labels-roads", "labels-places"), layers(MapStyle.json(true, dark)).filter { it.getString("type") == "raster" }.map { it.getString("id") })
+        assertEquals(listOf("imagery", "labels-roads"), layers(MapStyle.json(true, dark)).filter { it.getString("type") == "raster" }.map { it.getString("id") })
         val base = layers(MapStyle.json(false, dark))
         assertTrue(base.none { it.getString("type") == "raster" }, "the street map has no satellite layers")
         assertTrue(base.any { it.getString("id") == "road_motorway" })

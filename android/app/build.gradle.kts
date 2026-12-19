@@ -35,11 +35,12 @@ val copySharedAssets by tasks.registering(Copy::class) {
     val repo = rootProject.projectDir.parentFile
     from(repo.resolve("shared/config/defaults.json"))
     from(repo.resolve("data/corridors")) { include("*.geojson"); into("corridors") }
-    from(repo.resolve("data/map")) { include("*.json"); into("map") }
+    from(repo.resolve("data/map")) { include("*.json", "*.geojson"); into("map") }
     from(repo.resolve("data/traces")) { include("**/*.csv"); into("traces") }
     into(layout.buildDirectory.dir("generated/shared-assets"))
 }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(copySharedAssets) }
+tasks.matching { it.name.startsWith("lint") || it.name.startsWith("generate") && it.name.endsWith("LintReportModel") }.configureEach { dependsOn(copySharedAssets) }
 
 dependencies {
     implementation(project(":core"))

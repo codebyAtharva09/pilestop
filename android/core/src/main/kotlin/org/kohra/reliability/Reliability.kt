@@ -224,7 +224,7 @@ object Disclosure {
             "place search (Photon, photon.komoot.io) receives what you type and the map's centre; " +
             "route planning (a public Valhalla server, valhalla1.openstreetmap.de) receives the start, stops and destination of a route, " +
             "which can be your current position; " +
-            "map tiles (OpenFreeMap, and Esri for the satellite view) receive the map areas you view. " +
+            "map tiles (OpenFreeMap, and Esri for the satellite imagery) receive the map areas you view. " +
             "These services have their own privacy terms; we do not control them."
 
     const val ADVISORY =
