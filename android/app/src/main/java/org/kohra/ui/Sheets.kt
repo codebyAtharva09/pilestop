@@ -120,8 +120,10 @@ fun FogDriveSheet(
         Text("${speed.toInt()}", fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Bold)
         Text(" km/h", Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.titleMedium, color = KohraColors.TextMuted)
     }
-    val gps = when { !running || acc == null -> "Waiting"; acc > 30f -> "Weak, ${acc.toInt()} m: alerts paused"; else -> "Good, ${acc.toInt()} m" }
-    val gpsTone = when { !running || acc == null -> Tone.Neutral; acc > 30f -> Tone.Warn; else -> Tone.Good }
+    // the last accuracy must not stay on screen as "Good" after fixes stop arriving
+    val gpsLost = running && !replay && acc != null && org.kohra.ui.UiRules.gpsLost(org.kohra.FogDriveState.lastFixMs, nowMs)
+    val gps = when { !running || acc == null -> "Waiting"; gpsLost -> "Lost: alerts paused"; acc > 30f -> "Weak, ${acc.toInt()} m: alerts paused"; else -> "Good, ${acc.toInt()} m" }
+    val gpsTone = when { !running || acc == null -> Tone.Neutral; gpsLost || acc > 30f -> Tone.Warn; else -> Tone.Good }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatusCard("GPS", gps, gpsTone, Modifier.weight(1f))
         StatusCard("NETWORK", if (running && connected) "Connected" else "Not connected", if (running && connected) Tone.Good else if (running) Tone.Warn else Tone.Neutral, Modifier.weight(1f))
