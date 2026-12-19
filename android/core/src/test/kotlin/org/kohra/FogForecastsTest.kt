@@ -51,7 +51,7 @@ class FogFreshnessTest {
     }
 
     @Test fun `a fresh airport report is named and the forecast is kept apart`() {
-        assertEquals("Fog risk HIGH: airport VIDP sees 600 m", FogForecasts().receive("dme-nuh", msg(armed = true, forecast = 8000, airport = AirportReading("VIDP", 600)), now))
+        assertEquals("Fog risk HIGH: airport VIDP sees 600 m", FogForecasts().receive("dme-nuh", msg(armed = true, forecast = 8000, airport = AirportReading("VIDP", 600, "2026-12-18T23:30:00.000Z")), now))
     }
 
     @Test fun `no forecast and a clear airport says the forecast is missing, not that fog is low`() {
@@ -135,7 +135,7 @@ class FogMessageCompatibilityTest {
     @Test fun `the new format is read field by field`() {
         val m = org.kohra.net.FogMessage.fromJson("""{"corridorId":"dme-nuh","status":"OK","visibilityM":600,"forecastVisibilityM":8000,"armed":true,"source":"open-meteo","validAt":"2026-12-19T05:00:00+05:30","issuedAt":"2026-12-18T23:45:00.000Z","observed":{"station":"VIDP","visibilityM":600,"observedAt":"2026-12-18T23:30:00.000Z"}}""")!!
         assertEquals(8000, m.forecastVisibilityM)
-        assertEquals(org.kohra.net.AirportReading("VIDP", 600), m.airport)
+        assertEquals(org.kohra.net.AirportReading("VIDP", 600, "2026-12-18T23:30:00.000Z"), m.airport)
         assertEquals(false, m.unavailable)
         val u = org.kohra.net.FogMessage.fromJson("""{"corridorId":"dme-nuh","status":"UNAVAILABLE","visibilityM":null,"forecastVisibilityM":null,"armed":false,"source":"open-meteo","validAt":"2026-12-19T05:00:00+05:30","issuedAt":"2026-12-18T23:45:00.000Z"}""")!!
         assertEquals(true, u.unavailable)
