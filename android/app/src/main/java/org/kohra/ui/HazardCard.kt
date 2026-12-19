@@ -1,6 +1,7 @@
 package org.kohra.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,7 @@ fun HazardCard(hazard: UiRules.MapHazard, distanceText: String?, modifier: Modif
     when (hazard) {
         UiRules.MapHazard.NONE -> Unit
         UiRules.MapHazard.CONFIRMED -> Card(
-            modifier, background = AlertColors.Danger, mark = Color.White, markText = AlertColors.Danger,
+            modifier, background = STOP_RED, mark = Color.White, markText = STOP_RED,
             title = "STOPPED VEHICLES AHEAD" + if (synthetic) " · SYNTHETIC PREVIEW" else "", main = distanceText, detail = "Reduce speed", text = Color.White,
         )
         UiRules.MapHazard.POSSIBLE -> Card(
@@ -38,6 +39,9 @@ fun HazardCard(hazard: UiRules.MapHazard, distanceText: String?, modifier: Modif
         )
     }
 }
+
+/** The red of the stopped-vehicle cards: strong and saturated; white text on it is 4.98:1 (above the 4.5:1 a small text needs). */
+val STOP_RED = Color(0xFFD32F2F)
 
 @Composable
 private fun Card(
@@ -84,9 +88,10 @@ fun FogAheadCard(level: org.kohra.weather.FogLevel, distanceText: String, visibi
  */
 @Composable
 fun GuidanceCard(g: org.kohra.weather.HazardGuidance.Guidance, speedKmh: Int?, fogLabel: String?, modifier: Modifier = Modifier, synthetic: Boolean = false) {
-    val bg = if (g.stop || g.tooFast) AlertColors.Danger else AlertColors.CautionDeep
+    // always the strong red: a stopped vehicle ahead is the most serious warning; a white edge keeps it clear on a dark map and a light one
     Row(
-        modifier.widthIn(max = 460.dp).background(bg.copy(alpha = 0.97f), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.widthIn(max = 460.dp).background(STOP_RED, RoundedCornerShape(16.dp))
+            .border(2.dp, Color.White, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -108,5 +113,19 @@ fun GuidanceCard(g: org.kohra.weather.HazardGuidance.Guidance, speedKmh: Int?, f
                 Text("km/h", color = Color.Black.copy(alpha = 0.7f), fontSize = 11.sp, lineHeight = 12.sp)
             }
         }
+    }
+}
+
+/** Once the vehicle has reached the yellow stretch: the distance warning goes, and a short plain message stays while the fog lasts. */
+@Composable
+fun FogCareCard(dark: Boolean, modifier: Modifier = Modifier) {
+    val bg = if (dark) Color(0xFFFFC857) else Color(0xFFF5B942)
+    val ink = Color(0xFF1A1300)
+    Row(
+        modifier.widthIn(max = 460.dp).background(bg, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(30.dp).background(ink, CircleShape), contentAlignment = Alignment.Center) { Text("~", color = bg, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        Text("Drive carefully. Fog ahead.", color = ink, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
     }
 }

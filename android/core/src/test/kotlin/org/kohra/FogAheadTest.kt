@@ -75,6 +75,26 @@ class FogAheadTest {
         assertEquals(2, two.length(), "a clear gap in between: two stretches")
     }
 
+    @Test fun `stretches are counted from the phone, and the driven part is cut off`() {
+        val s = FogAhead.samples(here, 90.0)
+        val res = FogAhead.Result(here, 90.0, assertNotNull(FogAhead.parse(answer(8000.0, 8000.0, 8000.0, 450.0, 150.0, 9000.0, 9000.0, 9000.0), s, now)), now)
+        val st = FogAhead.stretches(res); assertEquals(1, st.size); assertEquals(8_750, st[0].fromM); assertEquals(13_750, st[0].toM)
+        val at6 = FogAhead.stretchesFrom(res, FogAhead.destination(here, 90.0, 6_000.0))[0]
+        assertEquals(2_750.0, at6.fromM.toDouble(), 30.0); assertEquals(7_750.0, at6.toM.toDouble(), 30.0)
+        val inside = FogAhead.stretchesFrom(res, FogAhead.destination(here, 90.0, 10_000.0))[0]
+        assertEquals(0, inside.fromM); assertEquals(3_750.0, inside.toM.toDouble(), 30.0)
+        assertTrue(FogAhead.stretchesFrom(res, FogAhead.destination(here, 90.0, 15_000.0)).isEmpty(), "driven through: nothing left")
+    }
+
+    @Test fun `on a road the yellow follows the road's bend`() {
+        val road = listOf(here, FogAhead.destination(here, 90.0, 1_000.0), FogAhead.destination(FogAhead.destination(here, 90.0, 1_000.0), 0.0, 1_000.0))
+        val gj = JSONObject(FogAhead.yellowOnRoadGeoJson(listOf(FogAhead.Stretch(500, 1_500, FogLevel.HIGH)), road)).getJSONArray("features")
+        assertEquals(1, gj.length())
+        val c = gj.getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
+        assertEquals(3, c.length(), "start, the corner, the end: not a straight line")
+        assertEquals(0, JSONObject(FogAhead.yellowOnRoadGeoJson(listOf(FogAhead.Stretch(5_000, 6_000, FogLevel.LOW)), road)).getJSONArray("features").length(), "the known road does not reach it")
+    }
+
     @Test fun `the yellows are the owner's colours`() {
         assertEquals("#F5B942", org.kohra.geo.MapStyle.FOG_YELLOW_LIGHT); assertEquals("#FFC857", org.kohra.geo.MapStyle.FOG_YELLOW_DARK)
     }

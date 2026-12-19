@@ -92,16 +92,14 @@ object FogAhead {
      * Stretches to draw in yellow: each foggy reading stands for the 5 km around it (2.5 km either side) along the direction of travel;
      * neighbouring ones are joined. A GeoJSON FeatureCollection of LineStrings, each with its level ("high", "medium", "low").
      */
-    fun yellowGeoJson(r: Result): String {
-        val features = JSONArray()
+    /** A foggy stretch, in metres along the direction of travel from where the request was made, with its densest level. */
+    data class Stretch(val fromM: Int, val toM: Int, val level: FogLevel)
+
+    /** The foggy stretches: each foggy reading stands for the STEP_M around it; neighbouring ones are joined. */
+    fun stretches(r: Result): List<Stretch> {
+        val out = ArrayList<Stretch>()
         var start: Int? = null; var end = 0; var level: FogLevel? = null
-        fun flush() {
-            val s = start ?: return
-            val a = destination(r.origin, r.headingDeg, s.toDouble()); val b = destination(r.origin, r.headingDeg, end.toDouble())
-            features.put(JSONObject().put("type", "Feature").put("properties", JSONObject().put("level", level!!.name.lowercase()))
-                .put("geometry", JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(JSONArray().put(a.lon).put(a.lat)).put(JSONArray().put(b.lon).put(b.lat)))))
-            start = null
-        }
+        fun flush() { val s = start ?: return; out.add(Stretch(s, end, level!!)); start = null }
         for (x in r.readings) {
             val lv = x.level
             if (lv == null) { flush(); continue }
@@ -109,6 +107,36 @@ object FogAhead {
             if (start != null && from <= end) { end = to; if (lv.ordinal < level!!.ordinal) level = lv } else { flush(); start = from; end = to; level = lv }
         }
         flush()
+        return out
+    }
+
+    /** The same stretches counted from where the phone is now: the part already driven is cut off; stretches behind the phone are dropped. */
+    fun stretchesFrom(r: Result, now: Point): List<Stretch> {
+        val driven = org.kohra.weather.HazardGuidance.haversineM(r.origin, now).toInt()
+        return stretches(r).mapNotNull { s -> if (s.toM - driven <= 0) null else Stretch((s.fromM - driven).coerceAtLeast(0), s.toM - driven, s.level) }
+    }
+
+    /** Straight-line yellow lines (used only when no road is known under the phone); each with its level ("high", "medium", "low"). */
+    fun yellowGeoJson(r: Result): String {
+        val features = JSONArray()
+        for (st in stretches(r)) {
+            val a = destination(r.origin, r.headingDeg, st.fromM.toDouble()); val b = destination(r.origin, r.headingDeg, st.toM.toDouble())
+            features.put(JSONObject().put("type", "Feature").put("properties", JSONObject().put("level", st.level.name.lowercase()))
+                .put("geometry", JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(JSONArray().put(a.lon).put(a.lat)).put(JSONArray().put(b.lon).put(b.lat)))))
+        }
+        return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+    }
+
+    /** Yellow lines that follow the road: each stretch cut out of the road path ahead (see [org.kohra.geo.RoadSnap]), bends and all. */
+    fun yellowOnRoadGeoJson(stretches: List<Stretch>, path: List<Point>): String {
+        val features = JSONArray()
+        for (st in stretches) {
+            val cut = org.kohra.geo.RoadSnap.slice(path, st.fromM.toDouble(), st.toM.toDouble())
+            if (cut.size < 2) continue
+            val c = JSONArray(); for (p in cut) c.put(JSONArray().put(p.lon).put(p.lat))
+            features.put(JSONObject().put("type", "Feature").put("properties", JSONObject().put("level", st.level.name.lowercase()))
+                .put("geometry", JSONObject().put("type", "LineString").put("coordinates", c)))
+        }
         return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
     }
 }

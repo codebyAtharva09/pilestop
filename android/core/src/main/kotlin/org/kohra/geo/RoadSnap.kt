@@ -1,0 +1,152 @@
+package org.kohra.geo
+
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import org.kohra.weather.HazardGuidance
+import org.kohra.weather.HazardGuidance.Point
+
+/**
+ * Keeps the vehicle on the road and follows the road ahead, from road lines the map has already drawn (nothing is asked of any server).
+ *
+ * [snap] puts a GPS position on the nearest road that runs the way the vehicle is heading; [pathAhead] walks along that road, through
+ * the junctions where it carries on (always the smallest turn), so a bend in the road is a bend in the path. [slice] cuts a stretch out
+ * of a path by distance, so a stretch of fog can be drawn on the road itself. The road lines only cover what the map has loaded: a
+ * path stops where the known roads stop, and callers must not pretend otherwise.
+ */
+object RoadSnap {
+    /** A position on a road line: [point] on the road, [bearingDeg] the way the vehicle runs along it, and where it is. */
+    data class Snap(val point: Point, val bearingDeg: Double, val road: Int, val segment: Int, val forward: Boolean, val offsetM: Double)
+
+    private const val M_PER_DEG = 111_195.0
+
+    private fun diff(a: Double, b: Double): Double { val d = abs(((a - b) % 360 + 540) % 360 - 180); return d }
+    private fun len(a: Point, b: Point) = HazardGuidance.haversineM(a, b)
+
+    /**
+     * The nearest road within [maxOffsetM] of [p] whose direction (either way along it) is within [maxTurnDeg] of [headingDeg].
+     * With no heading, the nearest road at all, and the bearing is along the line as drawn.
+     */
+    fun snap(roads: List<List<Point>>, p: Point, headingDeg: Double?, maxOffsetM: Double = 25.0, maxTurnDeg: Double = 50.0): Snap? {
+        val kx = M_PER_DEG * cos(Math.toRadians(p.lat))
+        var best: Snap? = null
+        for ((ri, line) in roads.withIndex()) {
+            for (i in 0 until line.size - 1) {
+                val a = line[i]; val b = line[i + 1]
+                val ax = (a.lon - p.lon) * kx; val ay = (a.lat - p.lat) * M_PER_DEG
+                val bx = (b.lon - p.lon) * kx; val by = (b.lat - p.lat) * M_PER_DEG
+                val dx = bx - ax; val dy = by - ay; val l2 = dx * dx + dy * dy
+                if (l2 < 1e-6) continue
+                val t = (-(ax * dx + ay * dy) / l2).coerceIn(0.0, 1.0)
+                val off = hypot(ax + t * dx, ay + t * dy)
+                if (off > maxOffsetM || (best != null && off >= best.offsetM)) continue
+                val along = HazardGuidance.bearing(a, b)
+                val fwd: Boolean
+                if (headingDeg == null) fwd = true
+                else {
+                    val back = (along + 180) % 360
+                    val tf = diff(along, headingDeg); val tb = diff(back, headingDeg)
+                    if (minOf(tf, tb) > maxTurnDeg) continue
+                    fwd = tf <= tb
+                }
+                val q = Point(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon))
+                best = Snap(q, if (fwd) along else (along + 180) % 360, ri, i, fwd, off)
+            }
+        }
+        return best
+    }
+
+    /**
+     * The road ahead of [from], [lengthM] long at most: points from the snapped position onwards, along the road and on through
+     * junctions where another road line starts within [joinM], taking the smallest turn (at most [maxTurnDeg], so a right-angle bend is followed but a U-turn is not). Stops where the known
+     * roads stop. The first point is the snapped position itself.
+     */
+    fun pathAhead(roads: List<List<Point>>, from: Snap, lengthM: Double, joinM: Double = 30.0, maxTurnDeg: Double = 135.0): List<Point> {
+        val out = ArrayList<Point>(); out.add(from.point)
+        var road = from.road; var seg = from.segment; var fwd = from.forward
+        var total = 0.0; var steps = 0
+        val seen = HashSet<Long>()
+        var cur = from.point
+        var index: VertexGrid? = null
+        while (total < lengthM && steps++ < 20_000) {
+            val line = roads[road]
+            // the end of this segment in the direction of travel
+            val endIdx = if (fwd) seg + 1 else seg
+            val end = line[endIdx]
+            total += len(cur, end); out.add(end); cur = end
+            if (total >= lengthM) break
+            val nextSeg = if (fwd) seg + 1 else seg - 1
+            if (nextSeg in 0 until line.size - 1) { seg = nextSeg; continue }
+            // the line ends here: carry on to another road line that starts (or passes) within joinM, with the smallest turn
+            val outBearing = if (out.size >= 2) HazardGuidance.bearing(out[out.size - 2], end) else from.bearingDeg
+            var bestTurn = Double.MAX_VALUE; var bestGap = Double.MAX_VALUE; var bestRoad = -1; var bestSeg = 0; var bestFwd = true
+            val grid = index ?: buildIndex(roads, joinM).also { index = it }
+            for (hit in grid.near(end)) {
+                val ri = (hit shr 24).toInt(); val vi = (hit and 0xFFFFFF).toInt()
+                if (ri == road) continue
+                val other = roads[ri]
+                val gap = len(other[vi], end)
+                if (gap > joinM) continue
+                if (vi < other.size - 1) {
+                    val t = diff(HazardGuidance.bearing(other[vi], other[vi + 1]), outBearing)
+                    if (t < bestTurn || (t == bestTurn && gap < bestGap)) { bestTurn = t; bestGap = gap; bestRoad = ri; bestSeg = vi; bestFwd = true }
+                }
+                if (vi > 0) {
+                    val t = diff(HazardGuidance.bearing(other[vi], other[vi - 1]), outBearing)
+                    if (t < bestTurn || (t == bestTurn && gap < bestGap)) { bestTurn = t; bestGap = gap; bestRoad = ri; bestSeg = vi - 1; bestFwd = false }
+                }
+            }
+            if (bestRoad < 0 || bestTurn > maxTurnDeg) break
+            val key = bestRoad.toLong() * 1_000_000L + bestSeg * 2 + if (bestFwd) 1 else 0
+            if (!seen.add(key)) break
+            road = bestRoad; seg = bestSeg; fwd = bestFwd
+            // step onto the new line's start point so the path stays connected
+            val startPt = if (fwd) roads[road][seg] else roads[road][seg + 1]
+            total += len(cur, startPt); out.add(startPt); cur = startPt
+        }
+        return out
+    }
+
+    /** Road vertices by map cell, so that "which roads start near here" does not look at every road (a city view holds thousands of lines). */
+    private class VertexGrid(val cellDeg: Double) {
+        val cells = HashMap<Long, MutableList<Long>>()
+        fun key(latCell: Long, lonCell: Long) = latCell * 4_000_000L + lonCell
+        fun add(p: Point, packed: Long) { cells.getOrPut(key(Math.floor(p.lat / cellDeg).toLong(), Math.floor(p.lon / cellDeg).toLong())) { ArrayList(2) }.add(packed) }
+        fun near(p: Point): List<Long> {
+            val la = Math.floor(p.lat / cellDeg).toLong(); val lo = Math.floor(p.lon / cellDeg).toLong()
+            val out = ArrayList<Long>()
+            for (dy in -1L..1L) for (dx in -1L..1L) cells[key(la + dy, lo + dx)]?.let { out.addAll(it) }
+            return out
+        }
+    }
+
+    private fun buildIndex(roads: List<List<Point>>, joinM: Double): VertexGrid {
+        val g = VertexGrid(maxOf(joinM, 10.0) * 1.2 / M_PER_DEG)
+        for ((ri, line) in roads.withIndex()) for (vi in line.indices) g.add(line[vi], (ri.toLong() shl 24) or vi.toLong())
+        return g
+    }
+
+    /** Length of the path in metres. */
+    fun length(path: List<Point>): Double = (0 until path.size - 1).sumOf { len(path[it], path[it + 1]) }
+
+    /** The part of [path] between [fromM] and [toM] along it (empty when the path is shorter than [fromM]). */
+    fun slice(path: List<Point>, fromM: Double, toM: Double): List<Point> {
+        if (path.size < 2 || toM <= fromM) return emptyList()
+        val out = ArrayList<Point>(); var acc = 0.0
+        for (i in 0 until path.size - 1) {
+            val a = path[i]; val b = path[i + 1]; val l = len(a, b)
+            if (l <= 0.0) continue
+            val s = acc; val e = acc + l
+            if (e > fromM && s < toM) {
+                val t0 = ((fromM - s) / l).coerceIn(0.0, 1.0); val t1 = ((toM - s) / l).coerceIn(0.0, 1.0)
+                val p0 = Point(a.lat + t0 * (b.lat - a.lat), a.lon + t0 * (b.lon - a.lon))
+                val p1 = Point(a.lat + t1 * (b.lat - a.lat), a.lon + t1 * (b.lon - a.lon))
+                if (out.isEmpty()) out.add(p0)
+                out.add(p1)
+            }
+            acc = e
+            if (acc >= toM) break
+        }
+        return if (out.size >= 2) out else emptyList()
+    }
+}

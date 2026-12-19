@@ -1,0 +1,75 @@
+package org.kohra
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.kohra.geo.RoadSnap
+import org.kohra.weather.HazardGuidance
+import org.kohra.weather.HazardGuidance.Point
+
+class RoadSnapTest {
+    private val o = Point(13.60, 79.40)
+    private fun east(m: Double, north: Double = 0.0) = Point(o.lat + north / 111_195.0, o.lon + m / (111_195.0 * Math.cos(Math.toRadians(o.lat))))
+
+    /** A road that runs east 1 km, then bends north for 1 km (as two separate lines that meet at the bend), and a side road crossing it. */
+    private val first = listOf(east(0.0), east(500.0), east(1000.0))
+    private val second = listOf(east(1000.0), east(1000.0, 500.0), east(1000.0, 1000.0))
+    private val cross = listOf(east(500.0, -300.0), east(500.0, 300.0))
+    private val roads = listOf(first, second, cross)
+
+    @Test fun `a position a little off the road is put on it, with the road's direction`() {
+        val s = assertNotNull(RoadSnap.snap(roads, east(200.0, 10.0), 90.0))
+        assertEquals(0, s.road)
+        assertEquals(0.0, HazardGuidance.haversineM(s.point, east(200.0)), 1.0)
+        assertEquals(90.0, s.bearingDeg, 1.0)
+        assertEquals(10.0, s.offsetM, 1.0)
+    }
+
+    @Test fun `driving the other way along the road gives the opposite direction`() {
+        val s = assertNotNull(RoadSnap.snap(roads, east(200.0, 5.0), 270.0))
+        assertEquals(270.0, s.bearingDeg, 1.0)
+    }
+
+    @Test fun `too far from any road, or on a road that runs the wrong way, is not snapped`() {
+        assertNull(RoadSnap.snap(roads, east(200.0, 80.0), 90.0))
+        assertNull(RoadSnap.snap(listOf(first), east(200.0, 5.0), 0.0), "a road running east is not one the vehicle heading north is on")
+    }
+
+    @Test fun `at the crossing the road that matches the heading wins`() {
+        val east = assertNotNull(RoadSnap.snap(roads, east(500.0, 3.0), 90.0)); assertEquals(0, east.road)
+        val north = assertNotNull(RoadSnap.snap(roads, east(497.0, 5.0), 0.0)); assertEquals(2, north.road)
+    }
+
+    @Test fun `the path ahead follows the bend instead of going straight on`() {
+        val s = assertNotNull(RoadSnap.snap(roads, east(100.0, 2.0), 90.0))
+        val path = RoadSnap.pathAhead(roads, s, 1_800.0)
+        assertTrue(RoadSnap.length(path) in 1_790.0..1_950.0, "length ${RoadSnap.length(path)}")
+        // 1.5 km along: the road has turned north, so the point is 600 m north of the east-west line, not 1.5 km east of the start
+        val p = RoadSnap.slice(path, 1_500.0, 1_501.0).first()
+        assertEquals(1000.0, HazardGuidance.haversineM(Point(o.lat, p.lon), o) , 60.0)
+        assertTrue(p.lat > o.lat + 400.0 / 111_195.0, "turned north")
+    }
+
+    @Test fun `the path stops where the known roads stop`() {
+        val s = assertNotNull(RoadSnap.snap(listOf(first), east(100.0, 2.0), 90.0))
+        assertEquals(900.0, RoadSnap.length(RoadSnap.pathAhead(listOf(first), s, 5_000.0)), 30.0)
+    }
+
+    @Test fun `a sharp turn off is not taken - the road goes on only where it carries on`() {
+        val back = listOf(east(1000.0), east(500.0, 1.0)) // doubles back: a turn of about 180 degrees
+        val s = assertNotNull(RoadSnap.snap(listOf(first, back), east(100.0, 2.0), 90.0))
+        assertEquals(900.0, RoadSnap.length(RoadSnap.pathAhead(listOf(first, back), s, 5_000.0)), 30.0)
+    }
+
+    @Test fun `a stretch is cut out of the path by distance, and follows the bend`() {
+        val s = assertNotNull(RoadSnap.snap(roads, east(0.0, 1.0), 90.0))
+        val path = RoadSnap.pathAhead(roads, s, 2_000.0)
+        val cut = RoadSnap.slice(path, 800.0, 1_400.0)
+        assertTrue(cut.size >= 3, "it has a corner in it: ${cut.size} points")
+        assertEquals(600.0, RoadSnap.length(cut), 5.0)
+        assertTrue(RoadSnap.slice(path, 5_000.0, 6_000.0).isEmpty(), "beyond the known road: nothing")
+        assertTrue(RoadSnap.slice(path, 100.0, 100.0).isEmpty())
+    }
+}
