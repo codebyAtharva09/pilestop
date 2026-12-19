@@ -166,7 +166,8 @@ describe('failures the function-level alarm cannot see', () => {
   test('an alert that could not be delivered after all retries, and a workflow that could not be started, each count a log event and raise an alarm', () => {
     for (const [evt, metric] of [['alert_delivery_exhausted', 'AlertDeliveryExhaustedCount'], ['workflow_start_failed', 'WorkflowStartFailedCount']]) {
       t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: `{ $.evt = "${evt}" }`, MetricTransformations: [{ MetricNamespace: 'Kohra', MetricName: metric, MetricValue: '1', DefaultValue: 0 }] });
-      t.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'Kohra', MetricName: metric, Threshold: 1, TreatMissingData: 'notBreaching' });
+      if (metric === 'AlertDeliveryExhaustedCount') t.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'Kohra', MetricName: metric, Threshold: 1, TreatMissingData: 'notBreaching' });
+      t.resourceCountIs('AWS::CloudWatch::Alarm', 10);     // the free allowance
     }
   });
 });

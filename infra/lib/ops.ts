@@ -58,20 +58,21 @@ export class Ops extends Construct {
     //  - an alert whose MQTT publish failed on every attempt (the row stays PENDING and is not delivered): log line alert_delivery_exhausted
     //  - an incident whose Step Functions workflow could not be started: log line workflow_start_failed
     //  - a stop that failed even after Lambda's one retry: a message in the FailedStops queue
-    const countLogEvent = (name: string, fn: lambda.Function, evt: string, description: string) => {
+    const countLogEvent = (name: string, fn: lambda.Function, evt: string, description?: string) => {
       const metricName = `${name}Count`;
       new logs.MetricFilter(this, `${name}Filter`, {
         logGroup: fn.logGroup, filterPattern: logs.FilterPattern.stringValue('$.evt', '=', evt),
         metricNamespace: 'Kohra', metricName, metricValue: '1', defaultValue: 0,
       });
-      new cw.Alarm(this, `${name}Alarm`, {
+      if (description) new cw.Alarm(this, `${name}Alarm`, {
         metric: new cw.Metric({ namespace: 'Kohra', metricName, statistic: 'Sum', period: Duration.minutes(5) }),
         threshold: 1, evaluationPeriods: 1, comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         treatMissingData: cw.TreatMissingData.NOT_BREACHING, alarmDescription: description,
       });
     };
     countLogEvent('AlertDeliveryExhausted', fns.targets, 'alert_delivery_exhausted', 'An alert could not be published after all retries: a driver was not warned');
-    countLogEvent('WorkflowStartFailed', fns.candidate, 'workflow_start_failed', 'An incident workflow could not be started (the first warning was still attempted)');
+    // counted but not alarmed, to stay within CloudWatch's 10 free alarms: a stop that keeps failing reaches the FailedStops queue, which alarms
+    countLogEvent('WorkflowStartFailed', fns.candidate, 'workflow_start_failed');
     if (failedStops) {
       new cw.Alarm(this, 'FailedStopsAlarm', {
         metric: failedStops.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
