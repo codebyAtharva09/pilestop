@@ -1,5 +1,6 @@
 package org.kohra.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +91,7 @@ private fun Muted(text: String, modifier: Modifier = Modifier) =
 fun FogDriveSheet(
     running: Boolean, replay: Boolean, speed: Float, acc: Float?, connected: Boolean, fog: CoverageFog.Status,
     message: String?, offline: Boolean, clockOffset: Long?, parked: Boolean,
-    onStartStop: () -> Unit, onSos: () -> Unit, onReplay: (String) -> Unit,
+    onStartStop: () -> Unit, onSos: () -> Unit, onReplay: (String) -> Unit, onFogReport: (Boolean) -> Unit = {},
     corridorFog: Map<String, CorridorFog> = emptyMap(), nowMs: Long = 0L, decorate: Boolean = false,
     preview: org.kohra.WeatherPreview = org.kohra.WeatherPreview.OFF, onPreview: (org.kohra.WeatherPreview) -> Unit = {},
 ) = SheetColumn {
@@ -152,6 +153,15 @@ fun FogDriveSheet(
         shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(56.dp),
     ) { Text("SOS (only when stopped)", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
 
+    // a driver's own report that there is fog here: only when stopped (never while driving)
+    val reportedAt by org.kohra.FogDriveState.fogReportedAt.collectAsState()
+    val leftMin = reportedAt?.let { (org.kohra.FogReport.WINDOW_MS - (System.currentTimeMillis() - it)) / 60_000 }?.takeIf { running && it >= 0 }
+    OutlinedButton(
+        onClick = { onFogReport(leftMin == null) },
+        enabled = running && UiRules.sosEnabled(speed),
+        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
+    ) { Text(if (leftMin != null) "Fog reported, $leftMin min left (tap to undo)" else "Report fog here (only when stopped)", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    Muted("Your report is your observation, not a measurement. It lasts 30 minutes and counts only while you stay stopped near the spot; it is shared when the phone is online.")
     Muted("Advisory only. Not a substitute for safe driving.")
 
     // replay controls and the clock offset are for testing: only in a debug build, folded away until asked for

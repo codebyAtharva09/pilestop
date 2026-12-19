@@ -82,6 +82,7 @@ fun NavPane(
     alertOnScreen: Boolean,
     hazard: UiRules.MapHazard,
     hazardText: String?,
+    hazardCause: String? = null,
     ahead: RoadAhead.Ahead?,
     speedKmh: Float,
     accuracyM: Float?,
@@ -230,7 +231,7 @@ fun NavPane(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                HazardCard(hazard, hazardText, Modifier.fillMaxWidth())
+                HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), hazardCause)
                 ui.visualInstruction?.let { v ->
                     val dist = ui.progress?.distanceToNextManeuver?.let { UiRules.distanceText(it) }
                     Surface(shape = RoundedCornerShape(14.dp), color = KohraColors.MapChip, modifier = Modifier.fillMaxWidth()) {

@@ -27,6 +27,10 @@ object FogDriveState {
     private val _lastPossible = MutableStateFlow<AlertShown?>(null)
     private val _message = MutableStateFlow<String?>(null)
     private val _corridorFog = MutableStateFlow<Map<String, CorridorFog>>(emptyMap())
+    private val _fogReportedAt = MutableStateFlow<Long?>(null)
+    /** When the driver last reported fog (network clock), or null. */
+    val fogReportedAt: StateFlow<Long?> = _fogReportedAt
+    fun setFogReportedAt(v: Long?) { _fogReportedAt.value = v }
     private val _weatherPreview = MutableStateFlow(WeatherPreview.OFF)
     private val _position = MutableStateFlow<RoadAhead.Point?>(null)
     private val _ahead = MutableStateFlow<RoadAhead.Ahead?>(null)
@@ -64,8 +68,12 @@ object FogDriveState {
         _accM.value = accM
         _position.value = RoadAhead.Point(lat, lon)
         if (heading != null) headingDeg = heading
+        lastFixMs = System.currentTimeMillis()
     }
-    fun replayFinished() { _speedKmh.value = 0f; _message.value = "Replay finished" }
+    /** When the last location fix arrived: a position that stopped updating must not count as "watching". */
+    @Volatile var lastFixMs = 0L
+        private set
+    fun replayFinished() { _speedKmh.value = 0f; _message.value = "Replay finished. Tap Stop, then Start, to use real GPS." }
     fun setAhead(v: RoadAhead.Ahead?) { _ahead.value = v }
     fun setCoverage(v: Coverage?) { _coverage.value = v }
     fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
