@@ -44,6 +44,7 @@ object MapStyle {
     const val SRC_ROUTES = "kohra-routes"
     const val SRC_PINS = "kohra-pins"
     const val SRC_ROUTE_LABELS = "kohra-route-labels"
+    const val SRC_WEATHER = "kohra-weather"
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
     /** Images the screen adds to the style at run time (drawn in code, so no sprite sheet is needed). */
@@ -71,7 +72,7 @@ object MapStyle {
         "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "accuracy", "route-labels",
         "ahead-casing", "ahead", "stop-halo", "stop", "pins", "me",
     )
-    val SOURCES = listOf(SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_ROUTE_LABELS, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
+    val SOURCES = listOf(SRC_WEATHER, SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_ROUTE_LABELS, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
 
     /** The layer a tap on a route choice hits; its features carry the route's index as "i". */
     const val ROUTE_TAP_LAYERS = "routes-alt"
@@ -99,12 +100,15 @@ object MapStyle {
     data class Overlay(
         val routeBlue: String, val routeEdge: String, val routeAlt: String, val altCasing: String,
         val corridor: String, val calloutText: String, val calloutTextSelected: String, val dark: Boolean,
+        /** Weather points: a soft cool halo, a ring, and the label with its halo (silver-blue on dark, slate on light). */
+        val wxHalo: String = "#B8C7D9", val wxRing: String = "#D5E0EC", val wxText: String = "#E4ECF4", val wxTextHalo: String = "#0E151D",
     )
 
     private val NIGHT_OVERLAY = Overlay(ROUTE_BLUE, ROUTE_EDGE, ROUTE_ALT, CASING, CORRIDOR_TEAL, "#FFFFFF", "#FFFFFF", dark = true)
     private val DAY_OVERLAY = Overlay(
         routeBlue = ROUTE_BLUE_DAY, routeEdge = ROUTE_EDGE_DAY, routeAlt = ROUTE_ALT_DAY, altCasing = "#FFFFFF",
         corridor = CORRIDOR_DAY, calloutText = "#1E2832", calloutTextSelected = "#FFFFFF", dark = false,
+        wxHalo = "#7F90A3", wxRing = "#4E6176", wxText = "#24323F", wxTextHalo = "#FFFFFF",
     )
 
     /** The overlay colours for the dark or light appearance. Satellite imagery is dark whichever the appearance: it uses the night set. */
@@ -124,10 +128,19 @@ object MapStyle {
         val o = overlay(dark || satellite)
         val style = if (satellite) satelliteBase() else JSONObject(base)
         val sources = style.getJSONObject("sources")
-        val layers = style.getJSONArray("layers")
+        var layers = style.getJSONArray("layers")
         for (id in SOURCES) {
             sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(EMPTY)))
         }
+        // weather points go under every label of the base map (and under all the overlays below), so they never hide a
+        // road name, a route, the vehicle or an incident
+        val firstLabel = (0 until layers.length()).firstOrNull { layers.getJSONObject(it).optString("type") == "symbol" } ?: layers.length()
+        val withWeather = JSONArray()
+        for (i in 0 until firstLabel) withWeather.put(layers.getJSONObject(i))
+        weatherLayers(o).forEach { withWeather.put(it) }
+        for (i in firstLabel until layers.length()) withWeather.put(layers.getJSONObject(i))
+        style.put("layers", withWeather)
+        layers = withWeather
         // supported corridors: a dashed line, because the shapes are approximate drawings of the corridors (not the road
         // surface, which the base map draws where its data has it); clear enough to read at driving speed
         layers.put(line("roads", SRC_ROADS, o.corridor, 3.0, 0.75).also {
@@ -168,6 +181,39 @@ object MapStyle {
             layers.put(JSONObject().put("id", id).put("type", "raster").put("source", id))
         }
         return JSONObject().put("version", 8).put("glyphs", GLYPHS).put("sources", sources).put("layers", layers)
+    }
+
+    /**
+     * Weather points: a soft halo of fixed screen size (it does not stand for an area), a ring that is heavier where the
+     * risk is HIGH and fainter where the data is stale, and a label saying what it is. Airport reports are solid dots.
+     */
+    private fun weatherLayers(o: Overlay): List<JSONObject> {
+        fun flag(name: String) = JSONArray().put("==").put(JSONArray().put("get").put(name)).put(true)
+        fun airport() = JSONArray().put("==").put(JSONArray().put("get").put("kind")).put("airport")
+        val halo = JSONObject().put("id", "wx-halo").put("type", "circle").put("source", SRC_WEATHER).put(
+            "paint",
+            JSONObject().put("circle-color", o.wxHalo).put("circle-radius", 24).put("circle-blur", 1.0)
+                .put("circle-opacity", JSONArray().put("case").put(flag("stale")).put(0.12).put(0.30))
+                .put("circle-pitch-alignment", "viewport"),
+        )
+        val ring = JSONObject().put("id", "wx-point").put("type", "circle").put("source", SRC_WEATHER).put(
+            "paint",
+            JSONObject()
+                .put("circle-color", JSONArray().put("case").put(airport()).put(o.wxRing).put("rgba(0,0,0,0)"))
+                .put("circle-radius", JSONArray().put("case").put(airport()).put(5).put(9))
+                .put("circle-stroke-color", o.wxRing)
+                .put("circle-stroke-width", JSONArray().put("case").put(flag("high")).put(4).put(2))
+                .put("circle-stroke-opacity", JSONArray().put("case").put(flag("stale")).put(0.5).put(1.0))
+                .put("circle-pitch-alignment", "viewport"),
+        )
+        val label = JSONObject().put("id", "wx-label").put("type", "symbol").put("source", SRC_WEATHER).put(
+            "layout",
+            JSONObject().put("text-field", JSONArray().put("get").put("label")).put("text-font", JSONArray().put("Noto Sans Bold"))
+                .put("text-size", 12).put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(1.5))
+                .put("text-max-width", 14).put("text-allow-overlap", true)
+                .put("text-pitch-alignment", "viewport").put("text-rotation-alignment", "viewport"),
+        ).put("paint", JSONObject().put("text-color", o.wxText).put("text-halo-color", o.wxTextHalo).put("text-halo-width", 1.6))
+        return listOf(halo, ring, label)
     }
 
     /** Line width by zoom (z8, z12, z15, z17), exponential so it grows like the ground does. */

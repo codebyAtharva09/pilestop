@@ -23,6 +23,7 @@ object FogDriveState {
     private val _lastPossible = MutableStateFlow<AlertShown?>(null)
     private val _message = MutableStateFlow<String?>(null)
     private val _corridorFog = MutableStateFlow<Map<String, CorridorFog>>(emptyMap())
+    private val _weatherPreview = MutableStateFlow(false)
     private val _position = MutableStateFlow<RoadAhead.Point?>(null)
     private val _ahead = MutableStateFlow<RoadAhead.Ahead?>(null)
 
@@ -41,6 +42,8 @@ object FogDriveState {
     val message: StateFlow<String?> = _message
     /** The latest fog message of each corridor, for the route planner and the map layers sheet. */
     val corridorFog: StateFlow<Map<String, CorridorFog>> = _corridorFog
+    /** Debug builds only: show a clearly labelled SYNTHETIC stale forecast instead of the real messages, to review that state. */
+    val weatherPreview: StateFlow<Boolean> = _weatherPreview
     /** For the map only. [ahead] is where the latest warning says vehicles are stopped (approximate). */
     val position: StateFlow<RoadAhead.Point?> = _position
     val ahead: StateFlow<RoadAhead.Ahead?> = _ahead
@@ -60,6 +63,7 @@ object FogDriveState {
     fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
     fun setClockOffset(v: Long?) { _clockOffsetMs.value = v }
     fun setFogRisk(v: String?) { _fogRisk.value = v }
+    fun setWeatherPreview(v: Boolean) { _weatherPreview.value = v }
     fun setCorridorFog(corridorId: String, v: CorridorFog) { _corridorFog.value = _corridorFog.value + (corridorId to v) }
     fun showAlert(a: AlertShown?) {
         _alert.value = a

@@ -2,6 +2,7 @@ package org.kohra.ui
 
 import android.graphics.RectF
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -48,6 +49,8 @@ class MapController {
     var satellite by mutableStateOf(false)
     var threeD by mutableStateOf(false)
     var corridors by mutableStateOf(true)
+    /** The labelled weather points (forecast and airport report); there are no fog areas to draw. */
+    var fogPoints by mutableStateOf(true)
     /** Following the driver; any drag, pinch or rotate stops it until "recenter". */
     var follow by mutableStateOf(true)
     /** The map's current bearing, for the compass. */
@@ -117,6 +120,9 @@ fun MapPane(
     modifier: Modifier = Modifier,
     /** How far the credit stands off the bottom edge: above the peeking sheet and the system navigation bar. */
     creditLift: androidx.compose.ui.unit.Dp = 0.dp,
+    creditCompact: Boolean = false,
+    /** GeoJSON of the weather points (forecast and airport), from org.kohra.weather.WeatherMap. */
+    weather: String = MapStyle.EMPTY,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -205,6 +211,12 @@ fun MapPane(
         }
     }
 
+    LaunchedEffect(style, weather) { style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_WEATHER)?.setGeoJson(weather) }
+    LaunchedEffect(style, controller.fogPoints) {
+        listOf("wx-halo", "wx-point", "wx-label").forEach {
+            style?.getLayer(it)?.setProperties(PropertyFactory.visibility(if (controller.fogPoints) Property.VISIBLE else Property.NONE))
+        }
+    }
     LaunchedEffect(style, controller.corridors) {
         style?.getLayer("roads")?.setProperties(PropertyFactory.visibility(if (controller.corridors) Property.VISIBLE else Property.NONE))
     }
@@ -296,11 +308,31 @@ fun MapPane(
                 ),
             )
         }
-        Text(
-            MapStyle.credit(controller.satellite),
-            Modifier.align(Alignment.BottomEnd).padding(bottom = creditLift).background(KohraColors.CreditBack).padding(horizontal = 6.dp, vertical = 2.dp),
-            color = KohraColors.CreditText,
-            fontSize = 10.sp,
-        )
+        var creditOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        if (creditCompact) {
+            // the sheet is up and the map shows in the strip beside it: the credit shortens to "© OSM" and a tap shows it in full
+            Text(
+                "© OSM ⓘ",
+                Modifier.align(Alignment.BottomEnd).padding(bottom = creditLift).background(KohraColors.CreditBack)
+                    .clickable { creditOpen = true }.padding(horizontal = 6.dp, vertical = 4.dp),
+                color = KohraColors.CreditText,
+                fontSize = 10.sp,
+            )
+        } else {
+            Text(
+                MapStyle.credit(controller.satellite),
+                Modifier.align(Alignment.BottomEnd).padding(bottom = creditLift).background(KohraColors.CreditBack).padding(horizontal = 6.dp, vertical = 2.dp),
+                color = KohraColors.CreditText,
+                fontSize = 10.sp,
+            )
+        }
+        if (creditOpen) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { creditOpen = false },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { creditOpen = false }) { Text("Close") } },
+                title = { Text("Map credits") },
+                text = { Text(MapStyle.credit(controller.satellite)) },
+            )
+        }
     }
 }

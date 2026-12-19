@@ -304,12 +304,12 @@ fun Indicators(running: Boolean, accuracyM: Float?, connected: Boolean, fogHigh:
         items.forEach { (label, colour) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(9.dp).background(colour, CircleShape))
-                Text(label, fontSize = 12.sp, color = KohraColors.Text)
+                Text(label, fontSize = 12.sp, color = KohraColors.Text, maxLines = 1, softWrap = false)   // one line at 360 dp too
             }
         }
     }
     Surface(modifier, shape = RoundedCornerShape(14.dp), color = KohraColors.MapChip) {
         if (vertical) Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
-        else Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { content() }
+        else Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }

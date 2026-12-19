@@ -232,7 +232,7 @@ class FogDriveService : Service() {
 
     private fun onFogMessage(corridorId: String, json: String) {
         val j = runCatching { JSONObject(json) }.getOrNull() ?: return
-        val airport = j.optJSONObject("observed")?.let { AirportReading(it.optString("station"), it.optInt("visibilityM")) }?.takeIf { it.station.isNotEmpty() }
+        val airport = j.optJSONObject("observed")?.let { AirportReading(it.optString("station"), it.optInt("visibilityM"), it.optString("observedAt").ifEmpty { null }) }?.takeIf { it.station.isNotEmpty() }
         FogDriveState.setFogRisk(fog.update(corridorId, j.optBoolean("armed"), j.optInt("visibilityM"), airport))
         FogDriveState.setCorridorFog(
             corridorId,
