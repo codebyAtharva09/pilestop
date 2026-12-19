@@ -16,6 +16,8 @@ data class CorridorFog(
     val armed: Boolean, val visibilityM: Int, val validAt: String, val airport: AirportReading?, val receivedAtMs: Long,
     /** True only for a preview made inside the app for testing (never for a message from AWS); the screens label it. */
     val synthetic: Boolean = false,
+    /** The model forecast on its own (null if unknown). [visibilityM] is the lowest of this and the airport's reading. */
+    val forecastVisibilityM: Int? = null,
 )
 
 /** One fog message as the phone understands it. Timestamps are ISO-8601 text, parsed (and refused if malformed) by [FogForecasts]. */
@@ -37,14 +39,16 @@ data class FogMessage(
          */
         fun fromJson(json: String): FogMessage? {
             val j = runCatching { JSONObject(json) }.getOrNull() ?: return null
-            val airport = j.optJSONObject("observed")?.let { AirportReading(it.optString("station"), it.optInt("visibilityM")) }?.takeIf { it.station.isNotEmpty() }
+            val airport = j.optJSONObject("observed")?.takeIf { it.has("visibilityM") && !it.isNull("visibilityM") }
+                ?.let { AirportReading(it.optString("station"), it.optInt("visibilityM"), it.optString("observedAt").ifEmpty { null }) }?.takeIf { it.station.isNotEmpty() }
             val forecast = when {
                 j.has("forecastVisibilityM") -> if (j.isNull("forecastVisibilityM")) null else j.optInt("forecastVisibilityM")
                 j.isNull("visibilityM") || !j.has("visibilityM") || airport != null -> null
                 else -> j.optInt("visibilityM")
             }
             return FogMessage(
-                armed = j.optBoolean("armed"), unavailable = j.optString("status") == "UNAVAILABLE", forecastVisibilityM = forecast, airport = airport,
+                // the server's "armed" is only its suggestion to turn Fog Drive on (winter mornings); the RISK is the visibility itself, at any hour
+                armed = j.optBoolean("armed") || (forecast != null && forecast < 1000) || (airport != null && airport.visibilityM < 1000), unavailable = j.optString("status") == "UNAVAILABLE", forecastVisibilityM = forecast, airport = airport,
                 validAt = j.optString("validAt").takeIf { it.isNotEmpty() }, issuedAt = j.optString("issuedAt").takeIf { it.isNotEmpty() },
             )
         }
