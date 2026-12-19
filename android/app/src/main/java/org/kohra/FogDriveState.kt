@@ -61,7 +61,13 @@ object FogDriveState {
     var headingDeg: Float? = null
         private set
 
-    fun setRunning(v: Boolean) { _running.value = v; if (!v) _coverage.value = null }
+    fun setRunning(v: Boolean) {
+        _running.value = v
+        if (!v) {      // nothing of this drive may greet the next one: no old speed, accuracy, position or message
+            _coverage.value = null; _position.value = null; _accM.value = null; _speedKmh.value = 0f; _message.value = null
+            headingDeg = null
+        }
+    }
     fun setReplay(v: Boolean) { _replay.value = v }
     fun setFix(speedKmh: Float, accM: Float, lat: Double, lon: Double, heading: Float?) {
         _speedKmh.value = speedKmh
