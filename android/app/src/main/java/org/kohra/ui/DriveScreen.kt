@@ -242,12 +242,22 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     // the phone was 15 m or more ago, so that vehicles already passed are recognised
     var trail by remember { mutableStateOf<org.kohra.weather.HazardGuidance.Point?>(null) }
     var derivedHeading by remember { mutableStateOf<Double?>(null) }
+    var trailAtMs by remember { mutableStateOf(0L) }
+    var derivedSpeedKmh by remember { mutableStateOf(0f) }
     LaunchedEffect(position) {
         val p = position?.let { org.kohra.weather.HazardGuidance.Point(it.lat, it.lon) } ?: return@LaunchedEffect
         val t = trail
-        if (t == null) trail = p
-        else if (org.kohra.weather.HazardGuidance.haversineM(t, p) >= 15.0) { derivedHeading = org.kohra.weather.HazardGuidance.bearing(t, p); trail = p }
+        val at = System.currentTimeMillis()
+        if (t == null) { trail = p; trailAtMs = at }
+        else if (org.kohra.weather.HazardGuidance.haversineM(t, p) >= 15.0) {
+            derivedHeading = org.kohra.weather.HazardGuidance.bearing(t, p)
+            if (trailAtMs > 0 && at > trailAtMs) derivedSpeedKmh = (org.kohra.weather.HazardGuidance.haversineM(t, p) / ((at - trailAtMs) / 1000.0) * 3.6).toFloat().coerceAtMost(250f)
+            trail = p; trailAtMs = at
+        }
     }
+    // for the map only (the arrow and the turning view): the speed the phone reports, or when it reports none, the speed worked out from the last
+    // positions. The warnings and the recommended speed still use only a speed the phone really reported.
+    val mapSpeed = if (speedUsable) speed else if (now - trailAtMs < 6_000) derivedSpeedKmh else 0f
     val guidance = lastConfirmed?.takeIf { now - it.shownAtMs < 15 * 60_000L && it.alert.hazardLat != null && it.alert.hazardLon != null }?.let { a ->
         position?.let { p ->
             org.kohra.weather.HazardGuidance.compute(
@@ -261,6 +271,22 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val fogAheadNow = fogAheadRes?.takeIf { running && !org.kohra.net.FogAhead.isStale(it, now) }
     val nearestFogAhead = fogAheadNow?.let { r -> org.kohra.net.FogAhead.nearestFog(r)?.let { f -> r to f } }
     val fogAheadGeoJson = remember(fogAheadNow) { fogAheadNow?.let { org.kohra.net.FogAhead.yellowGeoJson(it) } ?: org.kohra.geo.MapStyle.EMPTY }
+    // the foggy stretches counted from the phone: drawn on the road by the map, and they say how far the fog is (none left once driven through)
+    val fogStretches = if (fogAheadNow != null && position != null) org.kohra.net.FogAhead.stretchesFrom(fogAheadNow, org.kohra.weather.HazardGuidance.Point(position!!.lat, position!!.lon)) else emptyList()
+    // a new fog alert (fog appears ahead, or gets denser): the map zooms out for 5 s to show it
+    var fogSeenLevel by remember { mutableStateOf<org.kohra.weather.FogLevel?>(null) }
+    var overviewKey by remember { mutableStateOf(0L) }
+    var overviewTo by remember { mutableStateOf<RoadAhead.Point?>(null) }
+    val fogLevelNow = fogStretches.firstOrNull()?.level
+    LaunchedEffect(fogLevelNow) {
+        val before = fogSeenLevel; fogSeenLevel = fogLevelNow
+        val r = fogAheadNow
+        if (fogLevelNow != null && r != null && (before == null || fogLevelNow.ordinal < before.ordinal)) {
+            val st = org.kohra.net.FogAhead.stretches(r).firstOrNull() ?: return@LaunchedEffect
+            val far = org.kohra.net.FogAhead.destination(r.origin, r.headingDeg, minOf(st.toM, 15_000).toDouble())
+            overviewTo = RoadAhead.Point(far.lat, far.lon); overviewKey = System.currentTimeMillis()
+        }
+    }
     // fog evidence for a POSSIBLE warning: only from a current forecast for the corridor this phone is on, labelled a forecast, never a cause
     val possibleEvidence = org.kohra.reliability.PossibleEvidence.line(
         coverageFog.corridorId?.takeIf { coverageFog.scope == org.kohra.weather.CoverageFog.Scope.CURRENT }
@@ -557,7 +583,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         else -> emptyList()
                     }
                     MapPane(
-                        controller = controller, position = position, ahead = ahead, speedKmh = speed, accuracyM = acc,
+                        controller = controller, position = position, ahead = ahead, speedKmh = mapSpeed, accuracyM = acc,
                         headingDeg = FogDriveState.headingDeg ?: derivedHeading?.toFloat(), remainingM = null, limitedDetail = limitedDetail,
                         routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
                         routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
@@ -575,7 +601,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         onRouteTap = { if (mode == Mode.PLAN) selected = it },
                         modifier = Modifier.fillMaxSize(),
                         weather = weatherJson,
-                        fogAhead = fogAheadGeoJson,
+                        fogAhead = fogAheadGeoJson, fogStretches = fogStretches, overviewKey = overviewKey, overviewTo = overviewTo,
                         // the required map credit rides on the top edge of the sheet, peeking or dragged up, so it is never
                         // under the sheet or the gesture bar
                         creditLift = run {
@@ -617,10 +643,11 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                 },
                             )
                         }
-                        if (nearestFogAhead != null && position != null) {
-                            val (r, f) = nearestFogAhead
-                            val m = org.kohra.net.FogAhead.distanceAheadM(r, org.kohra.weather.HazardGuidance.Point(position!!.lat, position!!.lon), f)
-                            FogAheadCard(f.level!!, org.kohra.net.FogAhead.distanceText(m), f.visibilityM, isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
+                        val st0 = fogStretches.firstOrNull()
+                        if (st0 != null && nearestFogAhead != null) {
+                            // before the fog: how far. Once the vehicle reaches the start of the yellow stretch, the distance goes and a short message stays
+                            if (st0.fromM <= 30) FogCareCard(isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
+                            else FogAheadCard(st0.level, org.kohra.net.FogAhead.distanceText(st0.fromM), nearestFogAhead.second.visibilityM, isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
                         }
                         if (guidance != null) {
                             GuidanceCard(guidance, if (speedUsable) speed.toInt() else null, org.kohra.weather.FogLevel.of(visibilityNow)?.let { "${it.label} (forecast, about ${visibilityNow} m)" }, Modifier.fillMaxWidth().padding(end = 64.dp), synthetic = guidanceSynthetic)

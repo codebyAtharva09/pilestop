@@ -12,6 +12,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -28,6 +30,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.kohra.geo.MapStyle
 import org.kohra.geo.RoadAhead
+import org.kohra.geo.RoadSnap
+import org.kohra.net.FogAhead
+import org.kohra.weather.HazardGuidance
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -125,6 +132,11 @@ fun MapPane(
     weather: String = MapStyle.EMPTY,
     /** Road stretches with fog ahead, drawn in yellow (see FogAhead.yellowGeoJson). */
     fogAhead: String = MapStyle.EMPTY,
+    /** The foggy stretches counted from the phone, to be drawn on the road itself (see FogAhead.stretchesFrom); [fogAhead] is the straight fallback. */
+    fogStretches: List<FogAhead.Stretch> = emptyList(),
+    /** A new fog alert: when its key changes, the map zooms out for 5 s to show the phone and [overviewTo] (the far end of the fog). */
+    overviewKey: Long = 0L,
+    overviewTo: RoadAhead.Point? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -133,6 +145,15 @@ fun MapPane(
     var centred by remember { mutableStateOf(false) }
     var driving by remember { mutableStateOf(false) }
     var bearing by remember { mutableStateOf<Double?>(null) }
+    // the roads the map has drawn around the phone, and where the phone is on them; the wide fog view holds the camera for a few seconds
+    var lastRoads by remember { mutableStateOf<List<List<HazardGuidance.Point>>>(emptyList()) }
+    var lastSnap by remember { mutableStateOf<RoadSnap.Snap?>(null) }
+    var holdUntil by remember { mutableLongStateOf(0L) }
+    var idleTick by remember { mutableIntStateOf(0) }
+    var yellowOnRoad by remember { mutableStateOf<String?>(null) }
+    var yellowOnRoadAt by remember { mutableLongStateOf(0L) }
+    val stretchesNow by rememberUpdatedState(fogStretches)
+    val straightNow by rememberUpdatedState(fogAhead)
     val taps by rememberUpdatedState(tapsEnabled)
     val tap by rememberUpdatedState(onTap)
     val routeTap by rememberUpdatedState(onRouteTap)
@@ -172,6 +193,7 @@ fun MapPane(
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) controller.follow = false
             }
             m.addOnCameraMoveListener { controller.bearing = m.cameraPosition.bearing }
+            m.addOnCameraIdleListener { idleTick++ }   // new tiles are in: the road under the fog may now be known
             val onClick = { ll: LatLng ->
                 if (taps) {
                     val pt = m.projection.toScreenLocation(ll)
@@ -214,7 +236,47 @@ fun MapPane(
     }
 
     LaunchedEffect(style, weather) { style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_WEATHER)?.setGeoJson(weather) }
-    LaunchedEffect(style, fogAhead) { style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_FOG_AHEAD)?.setGeoJson(fogAhead) }
+    // the yellow follows the road: each foggy stretch is cut out of the road ahead of the phone, bends and all. Where no road is known under the
+    // phone, the straight line is drawn instead (better a rough warning than none); where the known road stops short of a stretch, that part waits
+    // (worked out off the main thread, and dropped when a newer fix arrives: a city view holds thousands of road lines)
+    LaunchedEffect(style, fogStretches, straightNow, lastSnap, lastRoads) {
+        val src = style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_FOG_AHEAD) ?: return@LaunchedEffect
+        val st = fogStretches; val snap = lastSnap; val roads = lastRoads; val straight = straightNow
+        val nowMs = System.currentTimeMillis()
+        val json = when {
+            st.isEmpty() -> { yellowOnRoad = null; MapStyle.EMPTY }
+            // no road under the phone for a moment (a junction, a bend): keep the yellow that followed the road; the straight line only when no road was ever known
+            snap == null -> yellowOnRoad?.takeIf { nowMs - yellowOnRoadAt < 8_000 } ?: if (yellowOnRoad == null) straight else MapStyle.EMPTY
+            else -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                FogAhead.yellowOnRoadGeoJson(st, RoadSnap.pathAhead(roads, snap, st.maxOf { it.toM } + 100.0))
+            }.also { yellowOnRoad = it; yellowOnRoadAt = nowMs }
+        }
+        src.setGeoJson(json)
+    }
+    LaunchedEffect(idleTick) {
+        val m = map ?: return@LaunchedEffect
+        val p = position ?: return@LaunchedEffect
+        if (stretchesNow.isEmpty()) return@LaunchedEffect
+        val roads = queryRoads(m, view)
+        lastSnap = RoadSnap.snap(roads, HazardGuidance.Point(p.lat, p.lon), headingDeg?.toDouble(), maxOffsetM = 35.0, maxTurnDeg = 70.0)
+        lastRoads = roads   // the yellow is worked out again from these
+    }
+    // a new fog alert: the map zooms out for about 5 s, showing the phone low on the screen and the fog ahead of it, then follows the phone again
+    LaunchedEffect(overviewKey) {
+        if (overviewKey == 0L) return@LaunchedEffect
+        val m = map ?: return@LaunchedEffect
+        val p = position ?: return@LaunchedEffect
+        val to = overviewTo ?: return@LaunchedEffect
+        if (!controller.follow || !centred) return@LaunchedEffect
+        val bounds = LatLngBounds.Builder().include(LatLng(p.lat, p.lon)).include(LatLng(to.lat, to.lon)).build()
+        val cp = m.getCameraForLatLngBounds(bounds, intArrayOf(120, 420, 120, 560), bearing ?: m.cameraPosition.bearing, 0.0) ?: return@LaunchedEffect
+        holdUntil = System.currentTimeMillis() + 5_200
+        m.easeCamera(CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder(cp).zoom(cp.zoom.coerceIn(8.5, 15.0)).padding(0.0, 0.0, 0.0, 0.0).build()), 900)
+        kotlinx.coroutines.delay(5_000)
+        holdUntil = 0L
+        controller.recentre = true   // back to the normal view on the driver's position
+    }
     LaunchedEffect(style, controller.fogPoints) {
         listOf("wx-halo", "wx-point", "wx-label").forEach {
             style?.getLayer(it)?.setProperties(PropertyFactory.visibility(if (controller.fogPoints) Property.VISIBLE else Property.NONE))
@@ -233,18 +295,25 @@ fun MapPane(
             return@LaunchedEffect
         }
         val reliable = UiRules.headingReliable(headingDeg, speedKmh, accuracyM)
-        if (reliable) bearing = UiRules.smoothBearing(bearing, headingDeg!!.toDouble())
-        s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ME)?.setGeoJson(MapStyle.vehicle(p.lat, p.lon, if (reliable) bearing else null))
+        // the vehicle stays on the road: put on the nearest road that runs the way it is heading, and turned along that road
+        val raw = HazardGuidance.Point(p.lat, p.lon)
+        val roads = map?.let { queryRoads(it, view) } ?: emptyList()
+        val snap = if (headingDeg != null) RoadSnap.snap(roads, raw, headingDeg.toDouble(), maxOffsetM = 35.0, maxTurnDeg = 70.0) else null
+        lastRoads = roads; lastSnap = snap
+        val shown = if (reliable && snap != null) snap.point else raw
+        if (reliable) bearing = UiRules.smoothBearing(bearing, snap?.bearingDeg ?: headingDeg!!.toDouble())
+        s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ME)?.setGeoJson(MapStyle.vehicle(shown.lat, shown.lon, if (reliable) bearing else null))
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ACCURACY)?.setGeoJson(
             accuracyM?.let { MapStyle.accuracy(p.lat, p.lon, it) } ?: MapStyle.EMPTY,
         )
 
         val m = map ?: return@LaunchedEffect
         if (!controller.follow) return@LaunchedEffect
+        if (System.currentTimeMillis() < holdUntil) return@LaunchedEffect   // the wide fog view is on: leave the camera alone
         driving = UiRules.drivingView(driving, speedKmh)
         val now = m.cameraPosition
         val target = if (driving) {
-            CameraPosition.Builder().target(LatLng(p.lat, p.lon))
+            CameraPosition.Builder().target(LatLng(shown.lat, shown.lon))
                 .zoom(UiRules.immersiveZoom(speedKmh, remainingM, null))   // closer when slow, wider at speed
                 .tilt(UiRules.drivePitch(speedKmh, null, limitedDetail))   // flatter where the map has little to show
                 .bearing(bearing ?: now.bearing)
@@ -252,7 +321,7 @@ fun MapPane(
                 .build()
         } else {
             // parked: flat or 3D as chosen, keeping the driver's own zoom and rotation once centred
-            CameraPosition.Builder().target(LatLng(p.lat, p.lon))
+            CameraPosition.Builder().target(LatLng(shown.lat, shown.lon))
                 .zoom(if (centred && !controller.recentre) now.zoom else UiRules.OVERVIEW_ZOOM)
                 .tilt(if (controller.threeD) UiRules.EXPLORE_PITCH else 0.0)
                 .bearing(if (centred) now.bearing else 0.0)
@@ -338,4 +407,20 @@ fun MapPane(
             )
         }
     }
+}
+
+private val ROAD_LAYERS = arrayOf("road_motorway", "road_motorway_link", "road_primary", "road_secondary", "road_minor", "road_service")
+
+/** The road lines the map has drawn in the current view (nothing is asked of any server): used to keep the vehicle and the fog on the road. */
+private fun queryRoads(m: MapLibreMap, view: MapView): List<List<HazardGuidance.Point>> {
+    if (view.width == 0 || view.height == 0) return emptyList()
+    val out = ArrayList<List<HazardGuidance.Point>>()
+    for (f in m.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), *ROAD_LAYERS)) {
+        when (val g = f.geometry()) {
+            is LineString -> out.add(g.coordinates().map { HazardGuidance.Point(it.latitude(), it.longitude()) })
+            is MultiLineString -> g.coordinates().forEach { line -> out.add(line.map { HazardGuidance.Point(it.latitude(), it.longitude()) }) }
+            else -> {}
+        }
+    }
+    return out
 }
