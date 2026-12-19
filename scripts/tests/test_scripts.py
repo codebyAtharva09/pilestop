@@ -47,9 +47,27 @@ class TestLatencyReport:
         assert s["n"] == 0 and s["p95"] is None
         assert "no data" in lr.render(s)
 
-    def test_fewer_than_50_trials_is_flagged(self):
-        assert "NOT ENOUGH TRIALS" in lr.render(lr.summarise([trial(1500)] * 49))
-        assert "NOT ENOUGH TRIALS" not in lr.render(lr.summarise([trial(1500)] * 50))
+    def test_fewer_than_50_trials_is_flagged_as_a_small_sample_not_hidden(self):
+        small = lr.render(lr.summarise([trial(1500)] * 49))
+        assert "SMALL SAMPLE: 49 trials" in small and "never as a guarantee" in small
+        assert "1500 ms" in small                      # the number is still printed: the sample size is what is flagged
+        assert "SMALL SAMPLE" not in lr.render(lr.summarise([trial(1500)] * 50))
+
+    def test_stages_add_up_to_end_to_end(self):
+        s = lr.summarise([trial(1000, cloud=300)])
+        assert s["to_aws"]["p50"] == 200 and s["cloud"]["p50"] == 300 and s["p50"] == 1000
+        assert s["to_sound"]["p50"] == 1000 - 200 - 300      # t4 - t3
+
+    def test_a_run_that_joined_an_older_incident_is_counted_and_only_dropped_on_request(self):
+        rows = [trial(900)] * 3 + [dict(trial(900), t0=-60_000)]          # t1 - t0 = 60 s: the incident was opened a minute earlier
+        kept, dropped = lr.summarise(rows), lr.summarise(rows, exclude_joined=True)
+        assert kept["n"] == 4 and kept["joined_older"] == 1
+        assert dropped["n"] == 3 and dropped["joined_older"] == 1
+        assert "INCLUDED" in lr.render(kept) and "left out" in lr.render(dropped)
+
+    def test_no_clock_offset_is_always_left_out_and_counted(self):
+        s = lr.summarise([trial(900)] * 2 + [trial(900, offset=None)])
+        assert s["n"] == 2 and s["excluded"] == 1
 
     def test_bad_p(self):
         with pytest.raises(ValueError):
@@ -79,10 +97,18 @@ class TestFogBacktest:
 
 class TestRenderClips:
     def test_one_generic_clip_that_states_no_point_distance(self):
-        c = render_clips.clips()
+        c = render_clips.clips("generic")
         assert list(c) == ["confirmed_generic"]
         import re
         assert not re.search(r"\d|metre|kilomet", c["confirmed_generic"])
+
+    def test_hindi_clips_have_their_own_ids_say_reduce_speed_and_never_brake(self):
+        c = render_clips.clips("hi")
+        assert list(c) == ["confirmed_500_hi", "confirmed_1000_hi", "confirmed_2000_hi", "confirmed_3000_hi"]
+        for text in c.values():
+            assert "सावधान" in text and "गति कम करें" in text           # "careful" ... "reduce speed"
+            assert "ब्रेक" not in text and "तुरंत" not in text          # never "brake" or "immediately"
+        assert "500 मीटर" in c["confirmed_500_hi"] and "3 किलोमीटर" in c["confirmed_3000_hi"]
 
     def test_wording_is_english_and_never_says_brake_or_immediately(self):
         for text in render_clips.clips().values():
@@ -231,13 +257,32 @@ class TestLoadTest:
 class TestEvidenceMasking:
     def test_account_ids_endpoints_api_ids_and_pools_never_get_through(self):
         import aws_evidence
-        raw = ("arn:aws:iam::473845347687:role/x a17vex9ykehjyp-ats.iot.ap-south-1.amazonaws.com https://5rquku7pbl.execute-api.ap-south-1.amazonaws.com "
-               "ap-south-1:94be844f-63c2-409b-86a6-f44bc1e46c5a")
+        raw = ("arn:aws:iam::123456789012:role/x a1example2fake-ats.iot.ap-south-1.amazonaws.com https://abcde12345.execute-api.ap-south-1.amazonaws.com "
+               "ap-south-1:00000000-1111-4222-8333-444444444444")
         out = aws_evidence.mask(raw)
-        for secret in ("473845347687", "a17vex9ykehjyp", "5rquku7pbl", "94be844f"):
+        for secret in ("123456789012", "a1example2fake", "abcde12345", "00000000"):
             assert secret not in out
         assert "<account-id>" in out and "<iot-endpoint>" in out and "<identity-pool-id>" in out
 
     def test_ordinary_numbers_are_left_alone(self):
         import aws_evidence
         assert aws_evidence.mask("113 ms, 50 trials, 1797606949514") == "113 ms, 50 trials, 1797606949514"
+
+
+class TestScanAll:
+    def test_every_page_is_read_not_just_the_first(self):
+        import ddbscan
+
+        class Table:
+            pages = [{"Items": [1, 2], "LastEvaluatedKey": {"k": 1}}, {"Items": [3], "LastEvaluatedKey": {"k": 2}}, {"Items": [4]}]
+
+            def __init__(self):
+                self.calls = []
+
+            def scan(self, **kw):
+                self.calls.append(kw)
+                return self.pages[len(self.calls) - 1]
+
+        t = Table()
+        assert ddbscan.scan_all(t, FilterExpression="x") == [1, 2, 3, 4]
+        assert t.calls[0] == {"FilterExpression": "x"} and t.calls[1]["ExclusiveStartKey"] == {"k": 1} and t.calls[2]["ExclusiveStartKey"] == {"k": 2}

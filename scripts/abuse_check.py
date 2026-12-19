@@ -11,12 +11,15 @@ credentials), waits a few seconds, and reads the Positions and Decisions tables:
   3. a position with a speed of 9,000 km/h   -> must NOT be stored
   4. a good position that asks to be kept until the year 2286 -> stored, but expiring about 5 minutes from now
   5. a stop of type "HACK"                   -> must not start an incident (no decision at all)
+  6. a well-formed stop from an identity that never reported a position -> refused NO-RECENT-POSITION, no incident
 Everything uses ids starting "abuse-", so it cannot be mistaken for a real phone.
 """
 import json
 import sys
 import time
 import uuid
+
+from ddbscan import scan_all
 
 TTL_S = 300
 
@@ -55,6 +58,9 @@ def main() -> int:
     bad_stop = {"eventId": str(uuid.uuid4()), "deviceId": f"abuse-{run}-stop", "type": "HACK", "t0": int(time.time() * 1000), "lat": 28.1, "lon": 77.0,
                 "accM": 5, "fixAgeMs": 0, "trace": [], "replay": True}
     iot.publish(topic=f"$aws/rules/kohra_stop/v1/{bad_stop['deviceId']}", qos=1, payload=json.dumps(bad_stop).encode())
+    forged = {"eventId": str(uuid.uuid4()), "deviceId": f"abuse-{run}-forged", "type": "SOS", "t0": int(time.time() * 1000), "lat": 28.1012, "lon": 77.0034,
+              "accM": 5, "fixAgeMs": 0, "trace": [{"ts": int(time.time() * 1000) - 1000, "lat": 28.1012, "lon": 77.0034, "speedKmh": 0, "headingDeg": None}], "replay": True}
+    iot.publish(topic=f"$aws/rules/kohra_stop/v1/{forged['deviceId']}", qos=1, payload=json.dumps(forged).encode())
     time.sleep(8)
     ok = True
     for label, msg, should in plan:
@@ -67,9 +73,13 @@ def main() -> int:
             good = item is None
             print(("OK   " if good else "FAIL ") + f"{label}: stored={item is not None}")
         ok &= good
-    seen = [d for d in ddb.Table(table("Decisions")).scan()["Items"] if bad_stop["deviceId"] in d["tsDevice"]]
+    seen = [d for d in scan_all(ddb.Table(table("Decisions"))) if bad_stop["deviceId"] in d["tsDevice"]]
     print(("OK   " if not seen else "FAIL ") + f"stop of type HACK: {len(seen)} decisions recorded")
-    return 0 if ok and not seen else 1
+    refused = [d for d in scan_all(ddb.Table(table("Decisions"))) if forged["deviceId"] in d["tsDevice"]]
+    made = [i for i in scan_all(ddb.Table(table("Incidents"))) if forged["deviceId"] in i.get("stoppedDevices", [])]
+    good = bool(refused) and all("NO-RECENT-POSITION" in d["determiningPolicies"] for d in refused) and not made
+    print(("OK   " if good else "FAIL ") + f"forged SOS with no position history: {len(refused)} refusal(s) {sorted({p for d in refused for p in d['determiningPolicies']})}, {len(made)} incident(s)")
+    return 0 if ok and not seen and good else 1
 
 
 if __name__ == "__main__":

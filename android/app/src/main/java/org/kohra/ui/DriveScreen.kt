@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
@@ -55,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.kohra.FogDriveService
+import androidx.compose.ui.input.pointer.pointerInput
 import org.kohra.FogDriveState
 import org.kohra.Prefs
 import org.kohra.geo.LimitedDetail
@@ -89,7 +93,7 @@ private enum class Mode { EXPLORE, NEARBY, PLACE, PLAN, NAVIGATE }
 
 /**
  * The app's one main screen, map first: the full-screen map with floating controls and Material 3 bottom sheets.
- *  - Explore: search, nearby categories, place pins, compass / 2D-3D / layers / recenter, and the Fog Drive sheet.
+ *  - Explore: the warning-first home card (search behind its icon), place pins, compass / layers / recenter, and the Fog Drive sheet.
  *  - Route planning: from / stops / to, route choices on the map and in the sheet, preferences, fog coverage.
  *  - Active navigation: [NavPane], full screen.
  *  - Hazard warning: the full-screen alert for 20 s, then the hazard stays on the map and in navigation.
@@ -125,6 +129,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    var voice by remember { mutableStateOf(prefs.voice) }          // the spoken warning's language: "en" (default) or "hi"
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
     // GPS as of now, so a fix that stopped arriving is "lost" within 5 s; the stale speed and accuracy are then not shown (FE-06, FE-07)
@@ -239,6 +244,13 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         previewAlert = hazardSynthetic || shown?.synthetic == true,
     )
     // over a corridor the base map does not draw: say so, and keep the camera flatter
+    // what may be said about fog under the warning: only the corridor the driver is on, only readings still fresh now
+    val alertFog = here.on?.let { corridorFog[it] }
+    val hazardCause = org.kohra.alert.FogEvidence.text(
+        org.kohra.alert.FogEvidence.assess(alertFog, (shown ?: lastConfirmed)?.alert?.fogReports ?: 0, now),
+        airportName = alertFog?.airport?.let { org.kohra.weather.Airports.shortName(it.station) },
+        synthetic = alertFog?.synthetic == true,
+    )
     val limitedDetail = LimitedDetail.applies(position, corridorLines)
     val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
 
@@ -246,15 +258,16 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         val i = Intent(ctx, FogDriveService::class.java).also { if (action != null) it.action = action; extras.forEach { (k, v) -> it.putExtra(k, v) } }
         ContextCompat.startForegroundService(ctx, i)
     }
-    // FE-08: Start is refused with a reason when the location permission is off, instead of starting a service that cannot run
+    val locationPermissions = arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+    val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted.values.any { it }) send(null)
+        else FogDriveState.setMessage("Location is off for Kohra Alert. Allow it in Settings, then tap Start.")
+    }
     fun startFogDrive() {
-        if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            FogDriveState.setLocationEnv(false, true)
-            FogDriveState.setMessage("Location permission is off: Fog Drive cannot start. Allow location in the app's settings.", persistent = true)
-        } else {
-            FogDriveState.setMessage(null)
-            send(null)
-        }
+        val allowed = locationPermissions.any { ContextCompat.checkSelfPermission(ctx, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (allowed) send(null) else askLocation.launch(locationPermissions)
     }
     fun addRecent(p: Place) { recent = Places.remember(recent, p); prefs.recent = recent }
     fun near(): RoadAhead.Point? = position ?: controller.centre()
@@ -369,7 +382,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     Box(Modifier.fillMaxSize()) {
         if (mode == Mode.NAVIGATE) {
             NavPane(
-                session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, ahead = ahead,
+                session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, hazardCause = hazardCause, ahead = ahead,
                 speedKmh = speed, accuracyM = acc, running = running, connected = connected, fog = coverageFog,
                 replay = replay, limitedDetail = limitedDetail, gpsStatus = gpsStatus, speedKnown = speedUsable, hazardEvidence = possibleEvidence, hazardSynthetic = hazardSynthetic,
                 onExit = { backToExplore() },
@@ -419,6 +432,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             onSosPreview = { FogDriveState.setSos(it) },
                             gps = gpsStatus, speedKnown = speedUsable, sos = sosState, clockWarning = org.kohra.reliability.ClockHealth.warning(clockStatus),
                             vehicleType = prefs.vehicleType.takeIf { !running }, onVehicle = { prefs.vehicleType = it }, audio = audioStatus,
+                            onFogReport = { send(if (it) FogDriveService.ACTION_FOG_REPORT else FogDriveService.ACTION_FOG_UNDO) },
                             onReplay = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to it) },
                             corridorFog = corridorFog, nowMs = now, decorate = decorate,
                             preview = weatherPreview, onPreview = { FogDriveState.setWeatherPreview(it) },
@@ -553,14 +567,33 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     )
 
                     // floating controls, clear of the status bar and cut-outs
+                    var topHeight by remember { mutableIntStateOf(0) }      // the right-hand controls start below whatever is up here
                     Column(
-                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing).onSizeChanged { topHeight = it.height }.padding(12.dp)
                             .then(if (wide) Modifier.widthIn(max = 520.dp) else Modifier.fillMaxWidth()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (parked && mode != Mode.PLAN) {
+                        if (parked && mode == Mode.EXPLORE && hazard == UiRules.MapHazard.NONE) {
+                            // "watching" is said only when a warning could actually arrive
+                            val problem = when {
+                                !connected -> "No connection: warnings are off"
+                                position == null -> "Waiting for GPS"
+                                !replay && UiRules.gpsLost(FogDriveState.lastFixMs, now) -> "No GPS signal: warnings are paused"
+                                (acc ?: 0f) > 30f -> "GPS is weak: warnings are paused"
+                                here.on == null -> "Not on a covered stretch: no warnings here"
+                                else -> null
+                            }
+                            HomeCard(
+                                status = if (!running) null else problem ?: "Watching the road ahead", ready = problem == null,
+                                // fog with no stopped vehicle: an advisory for the road the phone is on; if Start failed, why
+                                note = if (!running) message else here.on?.let { id ->
+                                    corridorFog[id].let { f -> org.kohra.alert.FogEvidence.advisory(f, now, f?.airport?.let { org.kohra.weather.Airports.shortName(it.station) }) }
+                                },
+                                onStart = { startFogDrive() }, onSearch = { search = SearchTarget.DEST },
+                            )
+                        } else if (parked && mode != Mode.PLAN) {
                             SearchBar(onOpen = { search = SearchTarget.DEST })
-                            CategoryChips(category, onPick = { c -> if (c == null) backToExplore() else category = c })
+                            if (mode == Mode.NEARBY) CategoryChips(category, onPick = { c -> if (c == null) backToExplore() else category = c })
                         }
                         if (mode == Mode.PLAN) destination?.let { d ->
                             PlanHeader(
@@ -581,20 +614,21 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             )
                         }
                         AnimatedVisibility(hazard != UiRules.MapHazard.NONE, enter = fadeIn(), exit = fadeOut()) {
-                            HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), evidence = possibleEvidence, synthetic = hazardSynthetic)
+                            HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), cause = hazardCause, evidence = possibleEvidence.takeIf { hazardCause.isBlank() }, synthetic = hazardSynthetic)
                         }
                     }
 
                     // map controls on the right
                     Column(
                         Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing)
-                            .padding(top = if (parked || mode == Mode.PLAN) (if (wide) 12.dp else 140.dp) else 12.dp, end = 12.dp),
+                            .padding(top = if (wide) 12.dp else with(density) { topHeight.toDp() }.coerceAtLeast(12.dp), end = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.End,
                     ) {
                         if (kotlin.math.abs(controller.bearing) > 1.0) Compass(controller.bearing) { controller.northUp() }
                         if (parked) {
-                            MapTextButton(if (controller.threeD) "2D" else "3D", "Switch between flat and 3D view") { controller.toggle3d() }
+                            // on the home screen the flat/3D choice stays in the layers sheet
+                            if (mode != Mode.EXPLORE) MapTextButton(if (controller.threeD) "2D" else "3D", "Switch between flat and 3D view") { controller.toggle3d() }
                             MapButton({ showLayers = true }, "Map layers") { LayersGlyph() }
                         }
                         if (position != null && !controller.follow) {
@@ -623,6 +657,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         }
                     },
                     onClose = { search = null },
+                    onCategory = if (target == SearchTarget.DEST && mode != Mode.PLAN) ({ c -> search = null; category = c }) else null,
                 )
             }
         }
@@ -640,6 +675,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now, running = running, connected = linkUp,
                     appearance = appearance, canChangeAppearance = Appearance.canChangeByHand(parked, mode == Mode.NAVIGATE),
                     onAppearance = onAppearance,
+                    voice = voice, onVoice = { voice = it; prefs.voice = it },
                     replay = replay, decorate = decorate,
                     weatherControls = org.kohra.weather.FogWeather.controlsAvailable(parked, mode == Mode.NAVIGATE),
                 )
@@ -647,7 +683,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         }
 
         // the base map has no road data under this corridor: the dashed line is an approximate drawing, and the screen says so
-        if (limitedDetail && !parked && mode != Mode.NAVIGATE) {
+        if (limitedDetail && !parked && mode != Mode.NAVIGATE && !alertOnScreen) {
             LimitedDetailNotice(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
         }
 
@@ -688,6 +724,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     )
                     Text(org.kohra.reliability.AlertDistance.sentence(bucket), fontSize = if (landscape) 18.sp else 24.sp, lineHeight = if (landscape) 24.sp else 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
+                    if (hazardCause.isNotBlank()) Text(hazardCause, Modifier.padding(top = 12.dp), fontSize = 18.sp, lineHeight = 24.sp, color = Color.White, textAlign = TextAlign.Center)
                     Text(
                         "Reduce speed", Modifier.padding(top = if (landscape) 12.dp else 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
                         fontSize = if (landscape) 22.sp else 28.sp, lineHeight = 34.sp, color = AlertColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
@@ -695,7 +732,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                 } else {
                     Text("Traffic ahead may be slow", Modifier.padding(top = 16.dp), fontSize = if (landscape) 24.sp else 32.sp, lineHeight = 40.sp, color = Color.White, textAlign = TextAlign.Center)
                     // one stop, not confirmed: no place and no distance. Fog evidence only from a current forecast, said as a forecast, never as the cause
-                    possibleEvidence?.let { Text(it, Modifier.padding(top = 12.dp), fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center) }
+                    if (hazardCause.isNotBlank()) Text(hazardCause, Modifier.padding(top = 12.dp), fontSize = 18.sp, lineHeight = 24.sp, color = Color.White, textAlign = TextAlign.Center)
+                    else possibleEvidence?.let { Text(it, Modifier.padding(top = 12.dp), fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center) }
                 }
             }
         }

@@ -25,16 +25,16 @@ import androidx.compose.ui.unit.sp
  * because one stop is not confirmed; it may add one line of fog evidence, only when this phone holds a current forecast ([evidence]). Nothing to touch.
  */
 @Composable
-fun HazardCard(hazard: UiRules.MapHazard, distanceText: String?, modifier: Modifier = Modifier, evidence: String? = null, synthetic: Boolean = false) {
+fun HazardCard(hazard: UiRules.MapHazard, distanceText: String?, modifier: Modifier = Modifier, cause: String? = null, evidence: String? = null, synthetic: Boolean = false) {
     when (hazard) {
         UiRules.MapHazard.NONE -> Unit
         UiRules.MapHazard.CONFIRMED -> Card(
             modifier, background = AlertColors.Danger, mark = Color.White, markText = AlertColors.Danger,
-            title = "STOPPED VEHICLES AHEAD" + if (synthetic) " · SYNTHETIC PREVIEW" else "", main = distanceText, detail = "Reduce speed", text = Color.White,
+            title = "STOPPED VEHICLES AHEAD" + if (synthetic) " · SYNTHETIC PREVIEW" else "", main = distanceText, detail = "Reduce speed", text = Color.White, cause = cause,
         )
         UiRules.MapHazard.POSSIBLE -> Card(
             modifier, background = AlertColors.Caution, mark = AlertColors.CautionInk, markText = AlertColors.Caution,
-            title = "CAUTION" + if (synthetic) " · SYNTHETIC PREVIEW" else "", main = "Traffic ahead may be slow", detail = evidence, text = AlertColors.CautionInk,
+            title = "CAUTION" + if (synthetic) " · SYNTHETIC PREVIEW" else "", main = "Traffic ahead may be slow", detail = evidence, text = AlertColors.CautionInk, cause = cause,
         )
     }
 }
@@ -42,7 +42,7 @@ fun HazardCard(hazard: UiRules.MapHazard, distanceText: String?, modifier: Modif
 @Composable
 private fun Card(
     modifier: Modifier, background: Color, mark: Color, markText: Color,
-    title: String, main: String?, detail: String?, text: Color,
+    title: String, main: String?, detail: String?, text: Color, cause: String? = null,
 ) {
     Row(
         modifier.widthIn(max = 420.dp).background(background.copy(alpha = 0.96f), RoundedCornerShape(16.dp))
@@ -57,6 +57,7 @@ private fun Card(
             Text(title, color = text.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             if (main != null) Text(main, color = text, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
             if (detail != null) Text(detail, color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (cause != null) Text(cause, color = text.copy(alpha = 0.92f), fontSize = 13.sp, lineHeight = 17.sp)
         }
     }
 }

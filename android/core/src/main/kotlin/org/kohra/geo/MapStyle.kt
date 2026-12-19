@@ -16,7 +16,7 @@ import kotlin.math.cos
  * and blue only for the vehicle and the route, so the two never look alike.
  */
 object MapStyle {
-    const val CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics"
+    const val CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics. Roads © OpenStreetMap contributors"
     const val BASE_CREDIT = "© OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
 
     /** The street map the app shows, bundled into the APK's assets from data/map/. */

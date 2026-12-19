@@ -30,7 +30,12 @@ class Pipeline(
     var stopsPublished = 0
         private set
 
-    fun onFix(f: Fix) {
+    /** A parked phone has no GPS heading, and the server cannot tell which carriageway it is on without one. */
+    private var movingHeading: Float? = null
+
+    fun onFix(raw: Fix) {
+        if (raw.headingDeg != null) movingHeading = raw.headingDeg
+        val f = if (raw.headingDeg == null) raw.copy(headingDeg = movingHeading) else raw
         lastFix = f
         // no speed reading: nothing is published for this fix and it takes no part in stop detection. Publishing 0 km/h would tell the
         // cloud the vehicle stopped; the next fix with a speed carries on as usual (FE-06)
@@ -40,7 +45,7 @@ class Pipeline(
 
         publisher.publish(
             Topics.position(deviceId),
-            Messages.position(f, recent.toList().dropLast(1), deviceId, isFogDrive(), vehicleType, isReplay(), corridorHint = corridorHint()),
+            Messages.position(f, recent.toList().dropLast(1), deviceId, isFogDrive(), vehicleType, isReplay(), corridorHint = corridorHint(), fogReport = FogReport.active(f.ts)),
             qos = 0,
         )
         detector.onFix(f)?.let { ev ->
@@ -64,6 +69,17 @@ class Pipeline(
         if (!f.speedKnown) return SosPrep.Refused(SosUi.Refusal.SPEED_UNKNOWN)
         if (!UiRules.sosEnabled(f.speedKmh)) return SosPrep.Refused(SosUi.Refusal.MOVING)
         return SosPrep.Ready(Topics.stop(deviceId), Messages.sos(f, recent.toList(), deviceId, f.ts, isReplay()))
+    }
+
+    /**
+     * "Report fog here": accepted only with a fresh, accurate fix with a KNOWN speed that shows the vehicle stopped. The service also
+     * requires a supported road. Returns false if refused.
+     */
+    fun reportFog(nowMs: Long): Boolean {
+        val f = lastFix ?: return false
+        if (nowMs - f.ts > 10_000 || f.accM > 30f || !f.speedKnown || !UiRules.sosEnabled(f.speedKmh)) return false
+        FogReport.mark(f.ts, f.lat, f.lon)
+        return true
     }
 
     /** Fire-and-forget form (the offline replay run and older callers): publishes at once and says only whether it was built. */

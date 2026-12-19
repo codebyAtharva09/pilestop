@@ -1,7 +1,7 @@
 {
  "type": "FeatureCollection",
  "properties": {
-  "source": "synthetic: Delhi-Mumbai Expressway near Nuh (approximate, synthetic geometry)",
+  "source": "OpenStreetMap contributors (ODbL), Delhi-Mumbai Expressway (OpenStreetMap: Delhi - Vadodara Expressway, NE-4) near Nuh. Service road and exclusion points are synthetic placeholders.",
   "corridorId": "dme-nuh"
  },
  "features": [
@@ -13,8 +13,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     76.9852163,
-     28.0773876
+     77.1123191,
+     28.0229075
     ]
    }
   },
@@ -26,8 +26,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     77.0019378,
-     28.1198222
+     77.1311401,
+     28.0632468
     ]
    }
   },
@@ -39,8 +39,8 @@
    "geometry": {
     "type": "Point",
     "coordinates": [
-     77.0063457,
-     28.1373829
+     77.134179,
+     28.0809139
     ]
    }
   }

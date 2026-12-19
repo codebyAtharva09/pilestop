@@ -10,7 +10,12 @@ export interface SnapClient {
 }
 
 export interface WorkflowStarter {
-  /** Start the Step Functions run for an incident; the execution name is the incident id so it cannot start twice. */
+  /**
+   * Start the Step Functions run for an incident. The execution name is the incident id. For a STANDARD workflow, AWS documents that a
+   * repeated StartExecution with the same name and the same input returns the existing execution instead of starting another (and
+   * a different input is rejected as ExecutionAlreadyExists, which is handled). That is AWS's documented behaviour; it has not been
+   * confirmed against the live stack by this project.
+   */
   start(incidentId: string): Promise<string | undefined>;
 }
 
@@ -40,6 +45,12 @@ export type Deps = {
    * Use it only if SnapToRoads is unavailable in the account, and say so in the video and README.
    */
   snapMode?: 'required' | 'off';
+  /**
+   * A stop or SOS is accepted only from a phone with a fresh position (under a minute old, same mode) within 300 m of it.
+   * This stops a single forged message from an identity that never reported anything. It does not stop a determined
+   * attacker who also forges positions: that needs device attestation or signed-in accounts (README, known limits).
+   */
+  requireRecentPosition?: boolean;
   /** Override for the targeting call made by `candidate` (tests count the calls). */
   runTargets?: (incidentId: string) => Promise<unknown>;
 };

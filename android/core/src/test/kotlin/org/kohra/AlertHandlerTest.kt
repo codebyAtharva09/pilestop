@@ -38,6 +38,23 @@ class AlertHandlerTest {
         assertTrue(h.shouldPlay(base, base.expiresAt))
     }
 
+    @Test fun `a legitimate update plays even though a repeat of the earlier alertId does not`() {
+        val h = AlertHandler()
+        val possible = base.copy(alertId = "p1", level = "POSSIBLE", clipId = "possible_chime")
+        val confirmed = base.copy(alertId = "c1", level = "CONFIRMED")
+        assertTrue(h.shouldPlay(possible, 200))                 // the chime
+        assertFalse(h.shouldPlay(possible, 210))                // a retry of the same chime: silent
+        assertTrue(h.shouldPlay(confirmed, 220))                // the upgrade has a new alertId: it plays
+        assertFalse(h.shouldPlay(confirmed, 230))               // and its own repeat does not
+    }
+
+    @Test fun `a late POSSIBLE chime after the CONFIRMED warning is dropped, and another incident is unaffected`() {
+        val h = AlertHandler()
+        assertTrue(h.shouldPlay(base.copy(alertId = "c1", incidentId = "i1", level = "CONFIRMED"), 200))
+        assertFalse(h.shouldPlay(base.copy(alertId = "p-late", incidentId = "i1", level = "POSSIBLE", clipId = "possible_chime"), 210))
+        assertTrue(h.shouldPlay(base.copy(alertId = "p-other", incidentId = "i2", level = "POSSIBLE", clipId = "possible_chime"), 220))
+    }
+
     @Test fun `a stale alert does not use up its id`() {
         val h = AlertHandler()
         h.shouldPlay(base, base.expiresAt + 5)
@@ -59,7 +76,25 @@ class AlertHandlerTest {
         assertTrue(h.shouldPlay(base.copy(alertId = "r3", replay = true), 200))
     }
 
-    @Test fun `the clip list matches the clip script and the files in res raw`() {
-        assertEquals(listOf("possible_chime", "confirmed_generic"), AlertHandler.CLIPS)
+    @Test fun `the clip list matches the Polly script`() {
+        assertEquals(listOf("possible_chime", "confirmed_generic", "confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000", "confirmed_500_hi", "confirmed_1000_hi", "confirmed_2000_hi", "confirmed_3000_hi"), AlertHandler.CLIPS)
+    }
+
+    @Test fun `the Hindi voice uses its own clips, and the chime has no language`() {
+        val h = AlertHandler()
+        for (b in listOf(500, 1000, 2000, 3000)) {
+            assertEquals("confirmed_$b", h.clipFor(base.copy(distanceBucketM = b), pointDistance = true))                       // English is the default
+            assertEquals("confirmed_$b", h.clipFor(base.copy(distanceBucketM = b), "en", pointDistance = true))
+            assertEquals("confirmed_${b}_hi", h.clipFor(base.copy(distanceBucketM = b), "hi", pointDistance = true))
+        }
+        assertEquals("possible_chime", h.clipFor(base.copy(level = "POSSIBLE"), "hi"))
+        assertEquals("confirmed_2000", h.clipFor(base.copy(distanceBucketM = 2000), "anything else", pointDistance = true))    // an unknown language falls back to English
+    }
+
+    @Test fun `every clip the app can ask for is listed, in both languages`() {
+        for (b in AlertHandler.BUCKETS) {
+            assertEquals(true, "confirmed_$b" in AlertHandler.CLIPS)
+            assertEquals(true, "confirmed_${b}_hi" in AlertHandler.CLIPS)
+        }
     }
 }

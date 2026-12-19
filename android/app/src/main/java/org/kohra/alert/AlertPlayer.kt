@@ -29,20 +29,25 @@ class AlertPlayer(private val ctx: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
     private var focus: AudioFocusRequest? = null
+    private var chimeNow: AudioTrack? = null
+    private var clipNow: MediaPlayer? = null
 
     fun play(clipName: String, withVoice: Boolean, onStarted: () -> Unit) {
+        stopCurrent()          // one sound at a time: an earlier play's pending steps must not release this one's focus
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(attrs).setAcceptsDelayedFocusGain(false).build()
         focus = req
         audio.requestAudioFocus(req)
 
         val chime = chimeTrack()
+        chimeNow = chime
         chime.setVolume(0.3f)
         chime.play()
         onStarted()                                                  // t4: the first sound has started
         ramp(1_000) { chime.setVolume(it) }
         main.postDelayed({
             runCatching { chime.stop(); chime.release() }
+            chimeNow = null
             if (withVoice) playClip(clipName) else abandon()
         }, CHIME_MS + 50L)
     }
@@ -52,9 +57,20 @@ class AlertPlayer(private val ctx: Context) {
         if (id == 0) { abandon(); return }                           // clip not rendered yet: chime only
         val mp = MediaPlayer.create(ctx, id, attrs, audio.generateAudioSessionId()) ?: run { abandon(); return }
         mp.setVolume(0.3f, 0.3f)
-        mp.setOnCompletionListener { it.release(); abandon() }
+        clipNow = mp
+        mp.setOnCompletionListener { it.release(); clipNow = null; abandon() }
         mp.start()
         ramp(1_000) { mp.setVolume(it, it) }
+    }
+
+    /** Silence what an earlier alert is still doing. Called on the same thread as [play]'s delayed steps or before them. */
+    private fun stopCurrent() {
+        main.removeCallbacksAndMessages(null)
+        chimeNow?.let { runCatching { it.stop(); it.release() } }
+        chimeNow = null
+        clipNow?.let { runCatching { it.stop(); it.release() } }
+        clipNow = null
+        abandon()
     }
 
     private fun abandon() { focus?.let { audio.abandonAudioFocusRequest(it) }; focus = null }

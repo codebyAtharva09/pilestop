@@ -16,7 +16,7 @@ profile plus 3 m of seeded Gaussian noise, so the output is identical on every r
   N4_bad_gps        the same stop as A, but accuracy 45 m (negative: no incident)
   N5_vehicle_ahead  the same carriageway and direction, 600 m PAST A's stop at 75 km/h (negative: the stop is behind it)
 
-HONEST NOTE: these are synthetic traces on synthetic corridor geometry. Nothing here is a recording of a real drive.
+HONEST NOTE: these are synthetic traces (driven along the real OpenStreetMap carriageways in data/corridors). Nothing here is a recording of a real drive.
 """
 import csv
 import json

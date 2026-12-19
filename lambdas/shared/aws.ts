@@ -89,8 +89,16 @@ export class SfnStarter implements WorkflowStarter {
   }
 }
 
+/** Without throwOnRequestTimeout the SDK only logs a warning and keeps waiting. */
+export const IOT_HTTP = { requestTimeout: 2_000, connectionTimeout: 1_000, throwOnRequestTimeout: true };
+
 export class IotPublish implements IotPublisher {
-  constructor(private client = new IoTDataPlaneClient({ region, endpoint: process.env.IOT_ENDPOINT ? `https://${process.env.IOT_ENDPOINT}` : undefined })) {}
+  // A publish that hangs would outlive the 3-second retry lease in targets and let a second worker publish the same alertId at the
+  // same time (harmless for the phone, which ignores a repeated alertId, but wasteful). Fail fast instead: 2 s overall.
+  constructor(private client = new IoTDataPlaneClient({
+    region, endpoint: process.env.IOT_ENDPOINT ? `https://${process.env.IOT_ENDPOINT}` : undefined,
+    requestHandler: IOT_HTTP,
+  })) {}
 
   async publish(topic: string, payload: object, opts: { qos?: 0 | 1; retain?: boolean } = {}) {
     await this.client.send(new PublishCommand({ topic, qos: opts.qos ?? 1, retain: opts.retain ?? false, payload: Buffer.from(JSON.stringify(payload)) }));
@@ -109,6 +117,7 @@ export function realDeps(): Deps {
     now: () => Date.now(),
     newId: () => randomUUID(),
     snapMode: process.env.SNAP_MODE === 'off' ? 'off' : 'required',
+    requireRecentPosition: process.env.REQUIRE_RECENT_POSITION !== 'off',
   };
   return cached;
 }

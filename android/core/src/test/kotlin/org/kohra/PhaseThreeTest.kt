@@ -371,8 +371,11 @@ class PhaseThreeTest {
     @Test fun `the forecast points are the backend's sample points of the real corridor file`() {
         val pts = WeatherMap.samplePoints(File(TestFixtures.dataDir, "corridors/dme-nuh.geojson").readText())
         assertEquals(3, pts.size)
-        assertEquals(28.06, pts[0].lat, 1e-6)     // the start of the northbound line, as the fog gate samples it
-        assertEquals(76.98, pts[0].lon, 1e-6)
+        // the start of the northbound line, as the fog gate samples it (read from the file: the corridor is real OpenStreetMap data now)
+        val first = org.json.JSONObject(File(TestFixtures.dataDir, "corridors/dme-nuh.geojson").readText())
+            .getJSONArray("features").getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates").getJSONArray(0)
+        assertEquals(first.getDouble(1), pts[0].lat, 1e-6)
+        assertEquals(first.getDouble(0), pts[0].lon, 1e-6)
         assertTrue(pts[1].lat > pts[0].lat && pts[1].lat < pts[2].lat)
     }
 

@@ -196,7 +196,7 @@ object FogWeather {
         val freshness = listOfNotNull(forecastFreshness, observationFreshness).joinToString("\n")
         val limits = buildList {
             add("The forecast is the lowest of three model points along this corridor, for the hour shown; it is not measured on the road.")
-            if (a != null) add("The airport report is measured at ${Airports.shortName(a.station)}, not on the corridor.")
+            if (a != null) add("The airport report is measured at ${Airports.shortName(a.station)}, about ${org.kohra.alert.FogEvidence.AIRPORT_DISTANCE_KM} km away, not on the corridor.")
             if (a != null && obsAgo == null) add("The airport report has no observation time, so its age is unknown. When the message arrived is not when the airport observed.")
             add("No fog boundaries are drawn: this data has no geographic extent. The corridor shape is approximate in this prototype.")
             if (state == State.STALE) add("Treat this as unknown: it has not been refreshed.")

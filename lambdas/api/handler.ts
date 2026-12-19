@@ -3,7 +3,7 @@ import { unmarshall } from '@aws-sdk/util-dynamodb';
 import { publicDecision, publicIncident } from '../shared/public';
 import type { Decision, Incident } from '../shared/types';
 
-export type FogRow = { corridorId: string; visibilityM: number; armed: boolean; validAt: string };
+export type FogRow = { corridorId: string; status?: 'OK' | 'UNAVAILABLE'; visibilityM: number | null; forecastVisibilityM?: number | null; armed: boolean; validAt: string; issuedAt?: string };
 export type ApiDeps = {
   decisionsSince(ms: number): Promise<Decision[]>;
   incidentsSince(ms: number): Promise<Incident[]>;

@@ -26,6 +26,7 @@ class FusedSource(
 ) : LocationSource {
     private val client = LocationServices.getFusedLocationProviderClient(context)
     private var callback: LocationCallback? = null
+    private var lastSpeedKmh = 0f
 
     @SuppressLint("MissingPermission") // the setup screen asks for the permission before Fog Drive can start
     override fun start(onFix: (Fix) -> Unit) {

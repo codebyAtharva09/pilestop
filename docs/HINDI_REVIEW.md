@@ -1,6 +1,6 @@
 # Hindi Warning Review
 
-> **Note (18 Dec):** the app and its voice clips are now in English. This review is kept for a future Hindi option.
+> **Note (19 Dec):** English is the default voice. A Hindi voice is available as an option (the VOICE switch on the main screen) using the sentences below, rendered by `python scripts/render_clips.py --lang hi`. The Hindi has been reviewed by an AI only: a native speaker should listen to it and fill in the last column before it is relied on.
 
 > **Status: AI review, not native-speaker approval.**  
 > A native Hindi speaker on the team should review these sentences and fill in or confirm the **OK / change to** column before final audio rendering.

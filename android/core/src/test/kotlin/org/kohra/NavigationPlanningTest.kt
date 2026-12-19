@@ -106,7 +106,14 @@ class NavigationPlanningTest {
 
     @Test fun `a road crossing the corridor counts only the short stretch near it`() {
         val p = dme.first()[200]
-        val cross = listOf(RoadAhead.Point(p.lat - 0.01, p.lon - 0.01), RoadAhead.Point(p.lat + 0.01, p.lon + 0.01))
+        // a road at right angles to the corridor where it is (the corridor files are real roads now, so a fixed diagonal can run along them)
+        val q = dme.first()[210]
+        val dLat = q.lat - p.lat
+        val dLon = (q.lon - p.lon) * Math.cos(Math.toRadians(p.lat))
+        val norm = Math.hypot(dLat, dLon)
+        val perpLat = -dLon / norm * 0.01
+        val perpLon = dLat / norm * 0.01 / Math.cos(Math.toRadians(p.lat))
+        val cross = listOf(RoadAhead.Point(p.lat - perpLat, p.lon - perpLon), RoadAhead.Point(p.lat + perpLat, p.lon + perpLon))
         val m = FogCoverage.along(cross, corridors).sumOf { it.metres }
         assertTrue(m < 400, "$m")
         assertEquals(listOf("Outside monitored coverage: this route does not use a supported expressway."), UiRules.coverageLines(FogCoverage.along(cross, corridors).filter { it.metres > 100_000 }, 2_800.0))

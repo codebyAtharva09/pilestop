@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,12 +53,22 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
         Text("Kohra Alert", style = MaterialTheme.typography.headlineLarge)
         Text("Kohra Alert warns drivers behind a vehicle that has stopped suddenly in fog.", style = MaterialTheme.typography.bodyLarge)
 
+        Text("Setup takes about a minute: 1. agree, 2. allow location, 3. battery step, then Done. Do it while parked.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+
+        Text("Where it works", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "This is a pilot. It works on two expressway stretches only, each about 11 km: the Delhi-Mumbai Expressway near Nuh and the Yamuna Expressway near Mathura. " +
+                "Anywhere else it tells you it is outside the supported roads; no warnings work there. It cannot see every stop or crash, so it never guarantees a warning.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
         Text("What we collect and why", style = MaterialTheme.typography.titleMedium)
         Text(org.kohra.reliability.Disclosure.COLLECT)
         Text("Other services", style = MaterialTheme.typography.titleMedium)
         Text(org.kohra.reliability.Disclosure.THIRD_PARTIES)
         Text(org.kohra.reliability.Disclosure.ADVISORY, style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // the whole row toggles, so tapping the words works as well as tapping the box
+        Row(Modifier.clickable { agreed = !agreed }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = agreed, onCheckedChange = { agreed = it })
             Text("I agree, and I am 18 or over")
         }
@@ -68,6 +79,7 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
             permissions.launch(wanted.toTypedArray())
         }, enabled = agreed) { Text(if (locationGranted) "Location allowed" else "Allow location and notifications") }
+        if (!agreed) Text("Tick the box above first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (coarseOnly) {
             Text(
@@ -91,6 +103,7 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             }
         }
 
+        if (!(agreed && locationGranted)) Text("Done turns on once you have agreed and allowed location.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
             onClick = { prefs.vehicleType = vehicle; prefs.setupDone = true; onDone() },
             enabled = agreed && locationGranted,

@@ -1,5 +1,6 @@
 package org.kohra.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +91,7 @@ private fun Muted(text: String, modifier: Modifier = Modifier) =
 fun FogDriveSheet(
     running: Boolean, replay: Boolean, speed: Float, acc: Float?, connected: Boolean, fog: CoverageFog.Status,
     message: String?, offline: Boolean, clockOffset: Long?, parked: Boolean,
-    onStartStop: () -> Unit, onSos: () -> Unit, onReplay: (String) -> Unit,
+    onStartStop: () -> Unit, onSos: () -> Unit, onReplay: (String) -> Unit, onFogReport: (Boolean) -> Unit = {},
     corridorFog: Map<String, CorridorFog> = emptyMap(), nowMs: Long = 0L, decorate: Boolean = false,
     preview: org.kohra.WeatherPreview = org.kohra.WeatherPreview.OFF, onPreview: (org.kohra.WeatherPreview) -> Unit = {},
     onTestRoute: (kind: String) -> Unit = {},
@@ -185,6 +186,15 @@ fun FogDriveSheet(
     }
     Muted("SOS sends a stop alert to other Kohra Alert drivers behind you. It does not call emergency services.")
 
+    // a driver's own report that there is fog here: only when stopped (never while driving)
+    val reportedAt by org.kohra.FogDriveState.fogReportedAt.collectAsState()
+    val leftMin = reportedAt?.let { (org.kohra.FogReport.WINDOW_MS - (System.currentTimeMillis() - it)) / 60_000 }?.takeIf { running && it >= 0 }
+    OutlinedButton(
+        onClick = { onFogReport(leftMin == null) },
+        enabled = running && UiRules.sosEnabled(speed),
+        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
+    ) { Text(if (leftMin != null) "Fog reported, $leftMin min left (tap to undo)" else "Report fog here (only when stopped)", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    Muted("Your report is your observation, not a measurement. It lasts 30 minutes and counts only while you stay stopped near the spot; it is shared when the phone is online.")
     Muted("Advisory only. Not a substitute for safe driving.")
     // the vehicle type can be changed after setup (FE-25); it applies the next time Fog Drive starts
     if (vehicleType != null && !running) {
@@ -500,6 +510,7 @@ fun LayersSheetContent(
     appearance: Appearance = Appearance.DEFAULT, canChangeAppearance: Boolean = true, onAppearance: (Appearance) -> Unit = {},
     replay: Boolean = false, decorate: Boolean = false, weatherControls: Boolean = true,
     running: Boolean = true, connected: Boolean = true,
+    voice: String = "en", onVoice: (String) -> Unit = {},
 ) = SheetColumn {
     Text("Map and appearance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     // the choice is kept across restarts; the map style and every screen follow it at once, without touching navigation
@@ -510,6 +521,12 @@ fun LayersSheetContent(
         }
     }
     if (!canChangeAppearance) Muted("Appearance can be changed only while parked.")
+    // the language of the spoken warning (English is the default; the Hindi clips have not been checked by a native speaker)
+    SectionTitle("Warning voice")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Choice("English", voice != "hi", Modifier.weight(1f)) { onVoice("en") }
+        Choice("हिन्दी", voice == "hi", Modifier.weight(1f)) { onVoice("hi") }
+    }
     SectionTitle("Map type")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Choice("Street map", !controller.satellite, Modifier.weight(1f)) { controller.satellite = false }

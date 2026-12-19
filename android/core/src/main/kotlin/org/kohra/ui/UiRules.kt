@@ -17,6 +17,18 @@ object UiRules {
     /** SOS is only enabled when the vehicle has stopped (under 5 km/h), so nobody presses it while driving. */
     fun sosEnabled(speedKmh: Float): Boolean = speedKmh < 5.0f
 
+    /** The map's banner while a warning is shown. Rounded and worded "about": the alert carries a distance bucket. */
+    fun aheadLabel(remainingM: Int?): String = when {
+        remainingM == null -> "Stopped vehicles about here"
+        remainingM < 100 -> "Stopped vehicles very close"
+        remainingM < 950 -> "Stopped vehicles about ${(remainingM + 50) / 100 * 100} m ahead"
+        else -> "Stopped vehicles about ${String.format(java.util.Locale.US, "%.1f", remainingM / 1000.0)} km ahead"
+    }
+
+    /** A position that stopped updating this long ago is not a position: nothing may look like it is being watched. */
+    const val GPS_LOST_AFTER_MS = 10_000L
+    fun gpsLost(lastFixMs: Long, nowMs: Long): Boolean = nowMs - lastFixMs > GPS_LOST_AFTER_MS
+
     // ------------------------------------------------------------------ hazard card
 
     /** Which hazard the map shows. POSSIBLE never has a place or a distance: one stop is not confirmed. */

@@ -52,7 +52,8 @@ fun StatusCard(label: String, value: String, tone: Tone, modifier: Modifier = Mo
 fun Pill(text: String, background: Color, foreground: Color, modifier: Modifier = Modifier) {
     Text(
         text, modifier.background(background, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
-        color = foreground, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp, maxLines = 1, softWrap = false,
+        color = foreground, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp,
+        maxLines = 1, softWrap = false,
     )
 }
 

@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,6 +104,36 @@ fun CategoryChips(selected: Places.Category?, onPick: (Places.Category?) -> Unit
     }
 }
 
+/**
+ * The parked home screen says what the app is for before anything a maps app would show: what it warns about, one button,
+ * and, once running, whether a warning can actually arrive. [status] is null while Fog Drive is off.
+ */
+@Composable
+fun HomeCard(status: String?, ready: Boolean, onStart: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, note: String? = null) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = KohraColors.Card, tonalElevation = 6.dp, shadowElevation = 6.dp) {
+        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("KOHRA ALERT", Modifier.weight(1f), color = KohraColors.TextMuted, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search destination", tint = KohraColors.TextMuted) }
+            }
+            Text("Stop the second crash", color = KohraColors.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Built for fog. Chimes when a Kohra Alert phone ahead stops hard, and sounds the alarm once a second stop or an SOS confirms it. Parts of the Yamuna and Delhi\u2013Mumbai expressways.",
+                color = KohraColors.TextMuted, fontSize = 14.sp, lineHeight = 19.sp,
+            )
+            if (status == null) {
+                Button(
+                    onClick = onStart, modifier = Modifier.fillMaxWidth().height(58.dp), shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = KohraColors.Good, contentColor = KohraColors.OnGood),
+                ) { Text("Start Fog Drive", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            } else {
+                Text(status, color = if (ready) KohraColors.Good else KohraColors.Warn, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            if (note != null) Text(note, color = KohraColors.Text, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+    }
+}
+
 /** A compact round map control. */
 @Composable
 fun MapButton(onClick: () -> Unit, description: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -151,6 +183,7 @@ fun SearchPanel(
     onPick: (Place?) -> Unit,          // null = "Your location"
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onCategory: ((Places.Category) -> Unit)? = null,     // nearby categories, offered before typing
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
@@ -199,6 +232,7 @@ fun SearchPanel(
                 if (query.trim().length >= Places.MIN_QUERY) {
                     items(results) { p -> PlaceRow(Icons.Filled.Place, p.name, p.detail) { onPick(p) } }
                 } else {
+                    if (onCategory != null) item { CategoryChips(null, onPick = { c -> c?.let(onCategory) }, Modifier.padding(vertical = 6.dp)) }
                     if (target == SearchTarget.ORIGIN) {
                         item {
                             if (myLocation != null) PlaceRow(Icons.Filled.LocationOn, "Your location", "From Fog Drive's GPS") { onPick(null) }

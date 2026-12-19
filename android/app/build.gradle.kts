@@ -71,8 +71,8 @@ dependencies {
 
     // MQTT over WebSocket with SigV4: the AWS IoT Device SDK for Java v2 (Android artifacts).
     // The older AWS SDK for Android reached end of support on 1 Aug 2026 and is not used.
-    // Pin these to the latest releases on first build (go/no-go test G2).
-    implementation("software.amazon.awssdk.iotdevicesdk:aws-iot-device-sdk:1.+") {
+    // Exact versions (the ones that resolved and were tested on 19 Dec 2026): a floating version could change the build under us.
+    implementation("software.amazon.awssdk.iotdevicesdk:aws-iot-device-sdk:1.34.2") {
         // the SDK pulls in the desktop aws-crt jar; Android uses the aws-crt-android aar instead (same classes)
         exclude(group = "software.amazon.awssdk.crt", module = "aws-crt")
     }

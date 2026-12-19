@@ -106,6 +106,29 @@ describe('cost and safety', () => {
   });
 });
 
+describe('asynchronous invocation limits', () => {
+  test('the stop handler gives up on a message older than two minutes and does not retry it more than once', () => {
+    const cfgs = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')) as any[];
+    expect(cfgs.some((c) => c.Properties.MaximumEventAgeInSeconds === 120 && c.Properties.MaximumRetryAttempts === 1)).toBe(true);
+  });
+});
+
+describe('the operations dashboard', () => {
+  test('one CloudWatch dashboard shows the alarms, the functions, the stop-to-sound latency and the incident log', () => {
+    const dashboards = Object.values(t.findResources('AWS::CloudWatch::Dashboard')) as any[];
+    expect(dashboards).toHaveLength(1);
+    expect(dashboards[0].Properties.DashboardName).toBe('KohraAlert');
+    const body = JSON.stringify(dashboards[0].Properties.DashboardBody);
+    for (const part of ['E2ELatencyMs', 'CloudLatencyMs', 'AWS/Lambda', 'Invocations', 'Errors', 'kohra_stop', 'incident_closed', 'targets_run']) expect(body).toContain(part);
+    expect(body).toContain('alarm');                                      // the alarm status widget
+  });
+
+  test('it stays inside the free dashboard allowance: one dashboard, well under 50 metrics', () => {
+    const body = JSON.stringify((Object.values(t.findResources('AWS::CloudWatch::Dashboard')) as any[])[0].Properties.DashboardBody);
+    expect((body.match(/\\"AWS\/Lambda\\"/g) ?? []).length + (body.match(/\\"Kohra\\"/g) ?? []).length).toBeLessThan(40);
+  });
+});
+
 describe('alarms on the alert path', () => {
   test('each alert-path function has an errors alarm and a throttles alarm, and a missing value is not a breach', () => {
     for (const metric of ['Errors', 'Throttles']) {
@@ -127,6 +150,25 @@ describe('alarms on the alert path', () => {
     const alarms = Object.values(withMail.findResources('AWS::CloudWatch::Alarm')) as any[];
     expect(alarms.length).toBeGreaterThanOrEqual(8);
     for (const a of alarms) expect(a.Properties.AlarmActions).toHaveLength(1);
+  });
+});
+
+describe('failures the function-level alarm cannot see', () => {
+  test('a stop that fails after Lambda\'s one retry goes to a 7-day queue, with an alarm on the queue', () => {
+    t.hasResourceProperties('AWS::SQS::Queue', { MessageRetentionPeriod: 7 * 24 * 3600 });
+    const cfg = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')) as any[];
+    expect(cfg).toHaveLength(1);
+    expect(cfg[0].Properties).toMatchObject({ MaximumEventAgeInSeconds: 120, MaximumRetryAttempts: 1 });
+    expect(JSON.stringify(cfg[0].Properties.DestinationConfig.OnFailure)).toContain('FailedStops');
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'AWS/SQS', MetricName: 'ApproximateNumberOfMessagesVisible', Threshold: 1, TreatMissingData: 'notBreaching' });
+  });
+
+  test('an alert that could not be delivered after all retries, and a workflow that could not be started, each count a log event and raise an alarm', () => {
+    for (const [evt, metric] of [['alert_delivery_exhausted', 'AlertDeliveryExhaustedCount'], ['workflow_start_failed', 'WorkflowStartFailedCount']]) {
+      t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: `{ $.evt = "${evt}" }`, MetricTransformations: [{ MetricNamespace: 'Kohra', MetricName: metric, MetricValue: '1', DefaultValue: 0 }] });
+      if (metric === 'AlertDeliveryExhaustedCount') t.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'Kohra', MetricName: metric, Threshold: 1, TreatMissingData: 'notBreaching' });
+      t.resourceCountIs('AWS::CloudWatch::Alarm', 10);     // the free allowance
+    }
   });
 });
 

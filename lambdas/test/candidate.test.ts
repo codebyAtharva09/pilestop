@@ -1,5 +1,5 @@
 import { incidentIdFor, processStop } from '../candidate/handler';
-import { T0, makeDeps, stopEvent } from './fakes';
+import { T0, makeDeps, phone, stopEvent } from './fakes';
 import { nPoint } from './fixtures';
 
 const CH = 3000; // away from the toll plaza at 5000 m
@@ -30,6 +30,54 @@ describe('candidate: refusals (nobody is warned, and the reason is logged)', () 
       expect(repo.decisions).toHaveLength(1);
       expect(repo.decisions[0].determiningPolicies).toEqual(['MALFORMED']);
     }
+  });
+
+  test('a stop that reaches the function long after it happened is refused, so a retried message cannot open a ghost incident', async () => {
+    for (const lateByMs of [6 * 60_000, 3 * 3_600_000]) {
+      const { deps, repo, started } = makeDeps();
+      const r = await processStop(deps, stopEvent('a', CH, T0 - lateByMs));
+      expect(r).toEqual({ status: 'refused', reason: 'STALE' });
+      expect(repo.incidents.size).toBe(0);
+      expect(started).toEqual([]);
+      expect(repo.decisions[0].determiningPolicies).toEqual(['STALE']);
+    }
+  });
+
+  test('a stop a few seconds late, or with a slightly fast clock, is still taken', async () => {
+    const { deps } = makeDeps({ runTargets: async () => undefined });
+    expect((await processStop(deps, stopEvent('a', CH, T0 - 20_000))).status).toBe('incident');
+    const { deps: d2 } = makeDeps({ runTargets: async () => undefined });
+    expect((await processStop(d2, stopEvent('b', CH, T0 + 20_000))).status).toBe('incident');
+  });
+
+  describe('a stop or SOS must come from a phone that has been reporting positions near it', () => {
+    const withTrack = (over: Parameters<typeof makeDeps>[0] = {}) => makeDeps({ requireRecentPosition: true, runTargets: async () => undefined, ...over });
+
+    test('a lone forged message from an identity that never reported a position is refused', async () => {
+      const { deps, repo, started } = withTrack();
+      for (const type of ['STOP', 'SOS'] as const) {
+        const r = await processStop(deps, stopEvent('forger', CH, T0, { type, rule: type === 'STOP' ? 'DROP_4S' : undefined }));
+        expect(r).toEqual({ status: 'refused', reason: 'NO-RECENT-POSITION' });
+      }
+      expect(repo.incidents.size).toBe(0);
+      expect(started).toEqual([]);
+    });
+
+    test('a phone with a fresh position at the stop is accepted', async () => {
+      const { deps, repo } = withTrack();
+      repo.putPosition(phone('driver', CH, 0, T0 - 1_000, { speedKmh: 3 }));
+      expect((await processStop(deps, stopEvent('driver', CH, T0))).status).toBe('incident');
+    });
+
+    test('an old position, a position far from the stop, or one from the other mode does not count', async () => {
+      const cases: [string, Parameters<typeof phone>[4]][] = [['old', { ts: T0 - 5 * 60_000 }], ['far', undefined], ['mode', { replay: true }]];
+      for (const [what, over] of cases) {
+        const { deps, repo } = withTrack();
+        const p = what === 'far' ? phone('d', CH, 1500, T0 - 1_000) : phone('d', CH, 0, T0 - 1_000, over);
+        repo.putPosition(p);
+        expect(`${what}: ${JSON.stringify(await processStop(deps, stopEvent('d', CH, T0)))}`).toBe(`${what}: ${JSON.stringify({ status: 'refused', reason: 'NO-RECENT-POSITION' })}`);
+      }
+    });
   });
 
   test('a fix older than 10 s is refused too', async () => {
@@ -160,6 +208,31 @@ describe('candidate: incidents', () => {
     expect(started).toHaveLength(1);                                         // and it never started a workflow of its own
   });
 
+  describe('a pile-up that grows over several minutes', () => {
+    const grow = async (replay: boolean) => {
+      const { deps, repo } = makeDeps({ runTargets: async () => undefined });
+      await processStop(deps, stopEvent('a', CH, T0, { replay }));
+      await processStop(deps, stopEvent('b', CH - 50, T0 + 1_000, { replay }));             // confirmed
+      deps.clock.advance(5 * 60_000);                                                        // five minutes later, still open
+      const third = await processStop(deps, stopEvent('c', CH + 100, T0 + 5 * 60_000, { replay }));
+      return { repo, third };
+    };
+
+    test('a real stop within 200 m of a still-open incident joins it, so the cars behind are not warned twice for one pile-up', async () => {
+      const { repo, third } = await grow(false);
+      expect(repo.incidents.size).toBe(1);
+      const inc = [...repo.incidents.values()][0];
+      expect(inc.stoppedDevices.sort()).toEqual(['a', 'b', 'c']);
+      expect(third).toMatchObject({ status: 'incident', level: 'CONFIRMED', created: false });
+    });
+
+    test('a replayed stop does not: repeated demo takes at the same place stay separate incidents', async () => {
+      const { repo, third } = await grow(true);
+      expect(repo.incidents.size).toBe(2);
+      expect(third).toMatchObject({ status: 'incident', level: 'POSSIBLE', created: true });
+    });
+  });
+
   test('a stop 250 m away is a new incident', async () => {
     const { deps, repo, started } = makeDeps();
     await processStop(deps, stopEvent('a', CH, T0));
@@ -191,7 +264,10 @@ describe('candidate: incidents', () => {
     expect(r).toMatchObject({ status: 'incident', level: 'CONFIRMED', created: false, incidentId: id });
     expect(repo.incidents.size).toBe(1);
     expect(repo.incidents.get(id)!.stoppedDevices.sort()).toEqual(['a', 'b']);
-    expect(started).toEqual([]); // the winner starts the execution, not the loser
+    // the winner starts the execution. The loser may repeat the call while the winner has not yet saved the execution id (that is
+    // the recovery for a failed start); the execution name is the incident id, so it can never be a second execution.
+    expect(new Set(started)).toEqual(new Set(started.length ? [id] : []));
+    expect(started.length).toBeLessThanOrEqual(1);
   });
 
   test('a replay stop never joins a real incident, and the reverse', async () => {
