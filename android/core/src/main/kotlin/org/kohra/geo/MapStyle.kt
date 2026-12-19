@@ -45,6 +45,10 @@ object MapStyle {
     const val SRC_PINS = "kohra-pins"
     const val SRC_ROUTE_LABELS = "kohra-route-labels"
     const val SRC_WEATHER = "kohra-weather"
+    const val SRC_FOG_AHEAD = "kohra-fog-ahead"
+    /** The yellow of road stretches with fog ahead: light theme and dark theme (the project owner's colours). */
+    const val FOG_YELLOW_LIGHT = "#F5B942"
+    const val FOG_YELLOW_DARK = "#FFC857"
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
     /** Images the screen adds to the style at run time (drawn in code, so no sprite sheet is needed). */
@@ -69,10 +73,10 @@ object MapStyle {
 
     /** Overlay layer ids, bottom to top. */
     val OVERLAY_LAYERS = listOf(
-        "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "accuracy", "route-labels",
+        "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "fog-ahead-casing", "fog-ahead", "accuracy", "route-labels",
         "ahead-casing", "ahead", "stop-halo", "stop", "pins", "me",
     )
-    val SOURCES = listOf(SRC_WEATHER, SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_ROUTE_LABELS, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
+    val SOURCES = listOf(SRC_WEATHER, SRC_FOG_AHEAD, SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_ROUTE_LABELS, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
 
     /** The layer a tap on a route choice hits; its features carry the route's index as "i". */
     const val ROUTE_TAP_LAYERS = "routes-alt"
@@ -163,6 +167,10 @@ object MapStyle {
         layers.put(line("routes-alt", SRC_ROUTES, o.routeAlt, 0.0, 0.95).put("filter", alt).also { width(it, 3.5, 6.0, 9.0, 14.0) })
         layers.put(line("route-casing", SRC_ROUTES, o.routeEdge, 0.0, 1.0).put("filter", sel).also { width(it, 7.0, 11.0, 17.0, 26.0) })
         layers.put(line("route", SRC_ROUTES, o.routeBlue, 0.0, 1.0).put("filter", sel).also { width(it, 4.0, 7.0, 11.0, 18.0) })
+        // road stretches with fog ahead, in yellow, above the route and under the vehicle and the hazard
+        val fogYellow = if (dark || satellite) FOG_YELLOW_DARK else FOG_YELLOW_LIGHT
+        layers.put(line("fog-ahead-casing", SRC_FOG_AHEAD, HAZARD_CASING, 0.0, 0.55).also { width(it, 8.0, 12.0, 18.0, 27.0) })
+        layers.put(line("fog-ahead", SRC_FOG_AHEAD, fogYellow, 0.0, 0.95).also { width(it, 5.0, 8.0, 12.0, 19.0) })
         layers.put(accuracyLayer(o.routeBlue))
         layers.put(calloutLayer(o))
         layers.put(line("ahead-casing", SRC_AHEAD, HAZARD_CASING, 0.0, 0.9).also { width(it, 7.0, 11.0, 17.0, 26.0) })
