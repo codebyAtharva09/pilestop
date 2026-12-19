@@ -36,6 +36,10 @@ object Corridors {
 
     fun name(id: String): String = NAMES[id] ?: id
 
+    private val SHORT = mapOf("dme-nuh" to "Delhi–Mumbai Expy", "yew-mathura" to "Yamuna Expy")
+    /** A name for a narrow slot (the moving navigation dashboard): "Delhi–Mumbai Expy". */
+    fun shortName(id: String): String = SHORT[id] ?: id
+
     /** The carriageway lines of one corridor file. */
     fun lines(geojson: String): List<List<RoadAhead.Point>> {
         val features = JSONObject(geojson).optJSONArray("features") ?: return emptyList()

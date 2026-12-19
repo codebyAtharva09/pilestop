@@ -12,4 +12,6 @@ data class Fix(
     val speedKmh: Float,
     val headingDeg: Float?,
     val fixAgeMs: Long,
+    /** False when the provider gave no speed at all. [speedKmh] is then 0 only as a placeholder: it must never be read as "stopped" (FE-06). */
+    val speedKnown: Boolean = true,
 )

@@ -12,6 +12,8 @@ object LimitedDetail {
     val CORRIDORS = setOf("dme-nuh")
     const val NEAR_M = 300.0
     const val NOTICE = "Limited map detail \u2014 Approximate monitored corridor shown."
+    /** The same notice for a moving vehicle: it still says the corridor drawn is approximate. */
+    const val NOTICE_SHORT = "Limited map detail: corridor approximate"
 
     /** True when [position] is within [NEAR_M] of one of the [CORRIDORS] in [lines] (corridor id to its lines). */
     fun applies(position: RoadAhead.Point?, lines: Map<String, List<List<RoadAhead.Point>>>): Boolean {

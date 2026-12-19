@@ -20,11 +20,6 @@ class Prefs(ctx: Context) {
         get() = sp.getString("vehicleType", "CAR") ?: "CAR"
         set(v) = sp.edit().putString("vehicleType", v).apply()
 
-    /** The spoken warning's language: "en" (default) or "hi". */
-    var voice: String
-        get() = sp.getString("voice", "en") ?: "en"
-        set(v) = sp.edit().putString("voice", if (v == "hi") "hi" else "en").apply()
-
     var recent: List<Place>
         get() = Places.fromJson(sp.getString("recent", null))
         set(v) = sp.edit().putString("recent", Places.toJson(v)).apply()

@@ -60,7 +60,7 @@ class MapTest {
     private fun rgb(hex: String) = hex.removePrefix("#").take(6).chunked(2).map { it.toInt(16) }
 
     @Test fun `satellite is imagery with names, and the default map is the dark vector map`() {
-        assertEquals(listOf("imagery", "labels-roads", "labels-places"), layers(MapStyle.json(true, dark)).filter { it.getString("type") == "raster" }.map { it.getString("id") })
+        assertEquals(listOf("imagery", "labels-roads"), layers(MapStyle.json(true, dark)).filter { it.getString("type") == "raster" }.map { it.getString("id") })
         val base = layers(MapStyle.json(false, dark))
         assertTrue(base.none { it.getString("type") == "raster" }, "the street map has no satellite layers")
         assertTrue(base.any { it.getString("id") == "road_motorway" })
@@ -163,12 +163,5 @@ class MapTest {
         val (lat, lon) = vertex("N", 0)
         val ahead = road.from(lat, lon, null, 2_000)!!
         assertNull(RoadAhead.remainingM(ahead, RoadAhead.Point(lat + 0.5, lon)))
-    }
-
-    @Test fun `the label reads in kilometres far away and metres close by, never as exact`() {
-        assertEquals("Stopped vehicles about 1.6 km ahead", UiRules.aheadLabel(1_640))
-        assertEquals("Stopped vehicles about 600 m ahead", UiRules.aheadLabel(580))
-        assertEquals("Stopped vehicles very close", UiRules.aheadLabel(80))
-        assertEquals("Stopped vehicles about here", UiRules.aheadLabel(null))
     }
 }

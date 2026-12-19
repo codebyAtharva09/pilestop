@@ -24,6 +24,8 @@ class StopDetector(
     private var lastEventTs: Long? = null
 
     fun onFix(f: Fix): StopEvent? {
+        // a fix with no speed says nothing about whether the vehicle is moving: it is left out, so it can neither start nor complete a stop (FE-06)
+        if (!f.speedKnown) return null
         history.addLast(f)
         val keepMs = ((cfg.preHoldS + cfg.dropWithinS + cfg.holdS + 5) * 1000).toLong()
         while (history.size > 1 && f.ts - history.first().ts > keepMs) history.removeFirst()

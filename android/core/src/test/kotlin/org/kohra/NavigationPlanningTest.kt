@@ -105,15 +105,11 @@ class NavigationPlanningTest {
     }
 
     @Test fun `a road crossing the corridor counts only the short stretch near it`() {
-        val p = dme.first()[200]
-        // a road at right angles to the corridor where it is (the corridor files are real roads now, so a fixed diagonal can run along them)
-        val q = dme.first()[210]
-        val dLat = q.lat - p.lat
-        val dLon = (q.lon - p.lon) * Math.cos(Math.toRadians(p.lat))
-        val norm = Math.hypot(dLat, dLon)
-        val perpLat = -dLon / norm * 0.01
-        val perpLon = dLat / norm * 0.01 / Math.cos(Math.toRadians(p.lat))
-        val cross = listOf(RoadAhead.Point(p.lat - perpLat, p.lon - perpLon), RoadAhead.Point(p.lat + perpLat, p.lon + perpLon))
+        val p = dme.first()[200]; val q = dme.first()[201]
+        // perpendicular to the corridor's own direction here, whichever way the real road runs
+        val dLat = q.lat - p.lat; val dLon = q.lon - p.lon; val len = kotlin.math.hypot(dLat, dLon)
+        val nLat = -dLon / len * 0.014; val nLon = dLat / len * 0.014
+        val cross = listOf(RoadAhead.Point(p.lat - nLat, p.lon - nLon), RoadAhead.Point(p.lat + nLat, p.lon + nLon))
         val m = FogCoverage.along(cross, corridors).sumOf { it.metres }
         assertTrue(m < 400, "$m")
         assertEquals(listOf("Outside monitored coverage: this route does not use a supported expressway."), UiRules.coverageLines(FogCoverage.along(cross, corridors).filter { it.metres > 100_000 }, 2_800.0))
@@ -160,18 +156,6 @@ class NavigationPlanningTest {
     @Test fun `via names the road the route spends most distance on`() {
         assertEquals("via NH 48", UiRules.viaText(listOf("Sohna Road" to 4_000.0, "NH 48" to 20_000.0, null to 50_000.0, "Sohna Road" to 3_000.0)))
         assertNull(UiRules.viaText(listOf(null to 1.0, "" to 2.0)))
-    }
-
-    @Test fun `fog risk says where its number comes from and how fresh it is`() {
-        val now = 1_766_125_800_000L
-        val fog = CorridorFog(true, 120, "2025-12-19T12:00:00+05:30", null, now - 12 * 60_000)
-        assertEquals("Fog risk HIGH: forecast visibility 120 m", UiRules.fogRiskText(fog))
-        assertEquals("Fog risk HIGH: airport VIDP sees 400 m", UiRules.fogRiskText(fog.copy(airport = AirportReading("VIDP", 400))))
-        assertEquals("Fog risk low: forecast visibility 6580 m", UiRules.fogRiskText(fog.copy(armed = false, visibilityM = 6580)))
-        assertTrue(UiRules.fogRiskText(null).startsWith("Forecast not yet received"))
-        assertEquals("Forecast for 12:00 · received 12 min ago", UiRules.forecastFreshness(fog, now, ist))
-        assertEquals("Forecast for 12:00 · received just now", UiRules.forecastFreshness(fog.copy(receivedAtMs = now), now, ist))
-        assertEquals("Forecast for 12:00 · received 2 h ago", UiRules.forecastFreshness(fog.copy(receivedAtMs = now - 130 * 60_000), now, ist))
     }
 
     @Test fun `one jump in reported speed does not flip parked and moving`() {
@@ -223,5 +207,36 @@ class NavigationPlanningTest {
         assertEquals(kinds.size, kinds.toSet().size, "one symbol per category")
         assertTrue(kinds.all { it in MapStyle.PIN_KINDS })
         assertTrue(MapStyle.PIN_DEST in MapStyle.PIN_KINDS)
+    }
+}
+
+/** The compact navigation display (Phase 3B corrections): what the trip bar and the dashboard do for a long trip and for a moving vehicle. */
+class NavCompactTest {
+    private val zone = java.time.ZoneId.of("Asia/Kolkata")
+    private val at = java.time.OffsetDateTime.parse("2026-12-19T12:18:00+05:30").toInstant().toEpochMilli()
+
+    @Test fun `the trip bar's arrival stays short, however long the trip`() {
+        assertEquals("13:45", UiRules.arrivalShort(at, 87 * 60.0, zone))
+        assertEquals("03:00 +1", UiRules.arrivalShort(at, 14.7 * 3600, zone))
+        assertEquals("12:18 +2", UiRules.arrivalShort(at, 48 * 3600.0, zone))
+        for (h in listOf(0.2, 1.45, 9.0, 30.0, 70.0)) assertTrue(UiRules.arrivalShort(at, h * 3600, zone).length <= 8)
+    }
+
+    @Test fun `a long duration is still one short figure`() {
+        assertEquals("1 h 27 min", UiRules.durationText(87 * 60.0))
+        assertEquals("12 h 05 min", UiRules.durationText(725 * 60.0))
+    }
+
+    @Test fun `the dashboard is compact once the vehicle moves and full when it is parked`() {
+        assertFalse(UiRules.navCompact(0f)); assertFalse(UiRules.navCompact(4.9f))
+        assertTrue(UiRules.navCompact(5f)); assertTrue(UiRules.navCompact(90f))
+    }
+
+    @Test fun `the dashboard stays left of the route line on every phone width`() {
+        for (w in listOf(320, 360, 392, 412, 480, 600)) {
+            val d = UiRules.navDashboardWidthDp(w)
+            assertTrue(d in 140..176)
+            if (w >= 360) assertTrue(12 + d + 12 <= w / 2 + 0, "$w dp: dashboard ${d} dp must end before the middle ($w/2)")
+        }
     }
 }

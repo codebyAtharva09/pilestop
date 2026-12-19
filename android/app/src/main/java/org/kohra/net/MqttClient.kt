@@ -92,6 +92,8 @@ class MqttClient(
         builder.close()
         try {
             conn.connect().get(10, TimeUnit.SECONDS)
+            // Stop was pressed while this attempt was in flight: do not go on to hold a connection nobody wants (FE-22)
+            if (closing) throw IllegalStateException("closed while connecting")
             for ((topic, cb) in subscriptions) {
                 conn.subscribe(topic, QualityOfService.AT_LEAST_ONCE) { m: MqttMessage -> cb(String(m.payload, Charsets.UTF_8)) }
                     .get(10, TimeUnit.SECONDS)
@@ -111,6 +113,20 @@ class MqttClient(
         if (!_connected.value) return                         // positions are best effort; never queue stale ones
         val q = if (qos >= 1) QualityOfService.AT_LEAST_ONCE else QualityOfService.AT_MOST_ONCE
         conn.publish(MqttMessage(topic, json.toByteArray(Charsets.UTF_8), q, false))
+    }
+
+    override fun publishAwait(topic: String, json: String, qos: Int, timeoutMs: Long): org.kohra.net.Delivery {
+        val conn = connection ?: return org.kohra.net.Delivery.NO_LINK
+        if (!_connected.value) return org.kohra.net.Delivery.NO_LINK
+        val q = if (qos >= 1) QualityOfService.AT_LEAST_ONCE else QualityOfService.AT_MOST_ONCE
+        return try {
+            val f = conn.publish(MqttMessage(topic, json.toByteArray(Charsets.UTF_8), q, false))
+            if (q == QualityOfService.AT_MOST_ONCE) org.kohra.net.Delivery.HANDED_OFF
+            else { f.get(timeoutMs, TimeUnit.MILLISECONDS); org.kohra.net.Delivery.BROKER_ACKED }     // PUBACK from the broker: it received it
+        } catch (e: Exception) {
+            Log.w(TAG, "publish failed: ${e.javaClass.simpleName}")
+            org.kohra.net.Delivery.FAILED
+        }
     }
 
     fun disconnect() {
