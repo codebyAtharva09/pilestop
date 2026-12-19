@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
         VoiceAudit.lastInputMs = android.os.SystemClock.uptimeMillis()
         return super.dispatchTouchEvent(ev)
     }
+    // lint's RestrictedApi is a false positive for overriding Activity.dispatchKeyEvent; this is the platform method, used only to timestamp input
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(ev: android.view.KeyEvent): Boolean {
         VoiceAudit.lastInputMs = android.os.SystemClock.uptimeMillis()
         return super.dispatchKeyEvent(ev)

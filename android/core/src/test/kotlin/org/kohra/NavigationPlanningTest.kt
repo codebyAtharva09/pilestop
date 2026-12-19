@@ -155,18 +155,6 @@ class NavigationPlanningTest {
         assertNull(UiRules.viaText(listOf(null to 1.0, "" to 2.0)))
     }
 
-    @Test fun `fog risk says where its number comes from and how fresh it is`() {
-        val now = 1_766_125_800_000L
-        val fog = CorridorFog(true, 120, "2025-12-19T12:00:00+05:30", null, now - 12 * 60_000)
-        assertEquals("Fog risk HIGH: forecast visibility 120 m", UiRules.fogRiskText(fog))
-        assertEquals("Fog risk HIGH: airport VIDP sees 400 m", UiRules.fogRiskText(fog.copy(airport = AirportReading("VIDP", 400))))
-        assertEquals("Fog risk low: forecast visibility 6580 m", UiRules.fogRiskText(fog.copy(armed = false, visibilityM = 6580)))
-        assertTrue(UiRules.fogRiskText(null).startsWith("Forecast not yet received"))
-        assertEquals("Forecast for 12:00 · received 12 min ago", UiRules.forecastFreshness(fog, now, ist))
-        assertEquals("Forecast for 12:00 · received just now", UiRules.forecastFreshness(fog.copy(receivedAtMs = now), now, ist))
-        assertEquals("Forecast for 12:00 · received 2 h ago", UiRules.forecastFreshness(fog.copy(receivedAtMs = now - 130 * 60_000), now, ist))
-    }
-
     @Test fun `one jump in reported speed does not flip parked and moving`() {
         assertTrue(UiRules.parkedAfter(true, listOf(0f, 88f, 0f)))
         assertTrue(UiRules.parkedAfter(true, listOf(0f, 0f, 28f)))

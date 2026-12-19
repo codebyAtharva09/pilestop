@@ -27,6 +27,10 @@ object CoverageFog {
      */
     enum class Scope { CURRENT, UPCOMING, NONE }
 
+    /** FE-19: the map's "covered" and the warning service's "eligible" are different tests with different tolerances. */
+    const val ELIGIBILITY_NOTE =
+        "Map coverage is not warning eligibility. The map counts a position within about 60 m of an approximate drawn line; " +
+            "the warning service uses a phone's position only when it matches the road within about 12 m with enough confidence, so a position shown as covered may still not be warned."
     const val OUTSIDE_TEXT = "Outside monitored coverage"
     const val UNAVAILABLE_TEXT = "Forecast unavailable"
     const val NOT_RECEIVED_TEXT = "Forecast not yet received"

@@ -9,6 +9,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -97,8 +102,15 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val running by FogDriveState.running.collectAsState()
     val connected by FogDriveState.connected.collectAsState()
     val replay by FogDriveState.replay.collectAsState()
-    val speed by FogDriveState.speedKmh.collectAsState()
-    val acc by FogDriveState.accM.collectAsState()
+    val speedRaw by FogDriveState.speedKmh.collectAsState()
+    val speedKnown by FogDriveState.speedKnown.collectAsState()
+    val accRaw by FogDriveState.accM.collectAsState()
+    val sosState by FogDriveState.sos.collectAsState()
+    val clockStatus by FogDriveState.clock.collectAsState()
+    val permissionOn by FogDriveState.permissionGranted.collectAsState()
+    val locationOn by FogDriveState.locationEnabled.collectAsState()
+    val lastFixAt by FogDriveState.lastFixAtMs.collectAsState()
+    val audioStatus by FogDriveState.audio.collectAsState()
     val lastConnected by FogDriveState.lastConnectedMs.collectAsState()
     val offset by FogDriveState.clockOffsetMs.collectAsState()
     val realFog by FogDriveState.corridorFog.collectAsState()
@@ -115,14 +127,26 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val density = LocalDensity.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+    // GPS as of now, so a fix that stopped arriving is "lost" within 5 s; the stale speed and accuracy are then not shown (FE-06, FE-07)
+    val gpsStatus = remember(now, running, permissionOn, locationOn, lastFixAt, accRaw) { FogDriveState.gpsStatus(now) }
+    val gpsLive = org.kohra.reliability.GpsHealth.live(gpsStatus)
+    val speed = if (gpsLive && speedKnown) speedRaw else 0f
+    val acc = if (gpsLive) accRaw else null
+    val speedUsable = gpsLive && speedKnown
+    // keep the screen on while Fog Drive runs, so the warning can be seen without a touch (FE-14)
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(running) { view.keepScreenOn = running; onDispose { view.keepScreenOn = false } }
 
     // parked or moving, steadied over the last few fixes; always parked while Fog Drive is off (no speed then)
     var parked by remember { mutableStateOf(true) }
     var speeds by remember { mutableStateOf<List<Float>>(emptyList()) }
     LaunchedEffect(positionRaw, running) {
         if (!running) { parked = true; speeds = emptyList(); return@LaunchedEffect }
-        speeds = (speeds + speed).takeLast(UiRules.PARKED_FIXES)
-        parked = UiRules.parkedAfter(parked, speeds)
+        // a fix with no speed says nothing about moving or parked: it is left out of the steadying
+        if (speedUsable) {
+            speeds = (speeds + speed).takeLast(UiRules.PARKED_FIXES)
+            parked = UiRules.parkedAfter(parked, speeds)
+        }
     }
     // a finished replay sets speed to 0 and sends no further fix, so the hysteresis above would never see it stop
     LaunchedEffect(replay, speed, running) {
@@ -202,12 +226,18 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     }
     // decorative weather graphics only while parked and with no hazard on the screen: the warning comes first
     val decorate = org.kohra.weather.FogWeather.decorationsAllowed(moving = !parked, hazard = hazard)
-    val remainingM = ahead?.let { a -> position?.let { RoadAhead.remainingM(a, it) } }
+    // the alert carries a distance RANGE (a bucket), not a position: no countdown, no marker, no single figure (FE-10)
     val hazardText = when {
         hazard != UiRules.MapHazard.CONFIRMED -> null
-        ahead != null -> UiRules.hazardDistance(remainingM)                       // counts down along the road
-        else -> UiRules.hazardDistance(lastConfirmed?.alert?.distanceBucketM)   // not on a known road: the alert's own figure
+        else -> lastConfirmed?.alert?.distanceBucketM?.let { org.kohra.reliability.AlertDistance.card(it) } ?: "Stopped vehicles ahead"
     }
+    val hazardSynthetic = (if (hazard == UiRules.MapHazard.CONFIRMED) lastConfirmed else lastPossible)?.synthetic == true
+    // fog evidence for a POSSIBLE warning: only from a current forecast for the corridor this phone is on, labelled a forecast, never a cause
+    val possibleEvidence = org.kohra.reliability.PossibleEvidence.line(
+        coverageFog.corridorId?.takeIf { coverageFog.scope == org.kohra.weather.CoverageFog.Scope.CURRENT }
+            ?.let { org.kohra.weather.FogWeather.build(it, corridorFog[it], now, weatherZone, replay) },
+        previewAlert = hazardSynthetic || shown?.synthetic == true,
+    )
     // over a corridor the base map does not draw: say so, and keep the camera flatter
     val limitedDetail = LimitedDetail.applies(position, corridorLines)
     val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
@@ -215,6 +245,16 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     fun send(action: String?, vararg extras: Pair<String, String>) {
         val i = Intent(ctx, FogDriveService::class.java).also { if (action != null) it.action = action; extras.forEach { (k, v) -> it.putExtra(k, v) } }
         ContextCompat.startForegroundService(ctx, i)
+    }
+    // FE-08: Start is refused with a reason when the location permission is off, instead of starting a service that cannot run
+    fun startFogDrive() {
+        if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            FogDriveState.setLocationEnv(false, true)
+            FogDriveState.setMessage("Location permission is off: Fog Drive cannot start. Allow location in the app's settings.", persistent = true)
+        } else {
+            FogDriveState.setMessage(null)
+            send(null)
+        }
     }
     fun addRecent(p: Place) { recent = Places.remember(recent, p); prefs.recent = recent }
     fun near(): RoadAhead.Point? = position ?: controller.centre()
@@ -331,7 +371,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
             NavPane(
                 session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, ahead = ahead,
                 speedKmh = speed, accuracyM = acc, running = running, connected = connected, fog = coverageFog,
-                replay = replay, limitedDetail = limitedDetail, onExit = { backToExplore() },
+                replay = replay, limitedDetail = limitedDetail, gpsStatus = gpsStatus, speedKnown = speedUsable, hazardEvidence = possibleEvidence, hazardSynthetic = hazardSynthetic,
+                onExit = { backToExplore() },
             )
         } else {
             val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded, skipHiddenState = true)
@@ -366,8 +407,18 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         Mode.EXPLORE, Mode.NAVIGATE -> FogDriveSheet(
                             running, replay, speed, acc, connected, coverageFog, message,
                             UiRules.offlineBanner(connected, lastConnected, now), offset, parked,
-                            onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
+                            onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else startFogDrive() },
                             onSos = { send(FogDriveService.ACTION_SOS) },
+                            onWarningPreview = { confirmed ->
+                                // debug sheet only (its button is offered only in a debuggable build)
+                                val t = System.currentTimeMillis()
+                                FogDriveState.showAlert(FogDriveState.AlertShown(
+                                    org.kohra.net.Alert("synthetic-$t", "synthetic", if (confirmed) "CONFIRMED" else "POSSIBLE", 1000, "preview", t, t, t, t, t + 30_000, replay = true), t, synthetic = true,
+                                ))
+                            },
+                            onSosPreview = { FogDriveState.setSos(it) },
+                            gps = gpsStatus, speedKnown = speedUsable, sos = sosState, clockWarning = org.kohra.reliability.ClockHealth.warning(clockStatus),
+                            vehicleType = prefs.vehicleType.takeIf { !running }, onVehicle = { prefs.vehicleType = it }, audio = audioStatus,
                             onReplay = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to it) },
                             corridorFog = corridorFog, nowMs = now, decorate = decorate,
                             preview = weatherPreview, onPreview = { FogDriveState.setWeatherPreview(it) },
@@ -435,7 +486,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                         if (err == null) { destination?.let { addRecent(it) }; mode = Mode.NAVIGATE } else routeError = err
                                     }
                                 },
-                                onStartFogDrive = { send(null) },
+                                onStartFogDrive = { startFogDrive() },
                                 onUseMyLocation = { origin = null },
                             )
                         }
@@ -471,7 +522,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     }
                     MapPane(
                         controller = controller, position = position, ahead = ahead, speedKmh = speed, accuracyM = acc,
-                        headingDeg = FogDriveState.headingDeg, remainingM = remainingM, limitedDetail = limitedDetail,
+                        headingDeg = FogDriveState.headingDeg, remainingM = null, limitedDetail = limitedDetail,
                         routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
                         routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
                         pins = pins, tapsEnabled = parked && search == null,
@@ -530,7 +581,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             )
                         }
                         AnimatedVisibility(hazard != UiRules.MapHazard.NONE, enter = fadeIn(), exit = fadeOut()) {
-                            HazardCard(hazard, hazardText, Modifier.fillMaxWidth())
+                            HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), evidence = possibleEvidence, synthetic = hazardSynthetic)
                         }
                     }
 
@@ -582,9 +633,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                 LayersSheetContent(
                     controller,
                     hazardLine = when (hazard) {
-                        UiRules.MapHazard.CONFIRMED -> "Shown now: ${hazardText ?: "approximate position"}"
+                        UiRules.MapHazard.CONFIRMED -> "Warning shown: ${hazardText ?: "stopped vehicles ahead"}. No position is drawn."
                         UiRules.MapHazard.POSSIBLE -> "Caution only: no position to show"
-                        UiRules.MapHazard.NONE -> "Red path and approximate place, shown when a warning arrives"
+                        UiRules.MapHazard.NONE -> "A warning card appears here when one arrives. It gives a distance range, never a place"
                     },
                     corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now, running = running, connected = linkUp,
                     appearance = appearance, canChangeAppearance = Appearance.canChangeByHand(parked, mode == Mode.NAVIGATE),
@@ -600,26 +651,51 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
             LimitedDetailNotice(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
         }
 
-        // Hazard warning: full screen for 20 s, over everything (the sound has already played)
+        // Hazard warning: full screen for 20 s, over everything (the sound has already played).
+        // It takes every touch (nothing under it can be pressed through it, FE-12), scrolls and adapts to a short or narrow screen (FE-13),
+        // and is announced to a screen reader as an assertive live region (FE-21). The distance is the alert's RANGE, never one figure (FE-10).
         shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
             val confirmed = s.alert.level == "CONFIRMED"
+            val bucket = s.alert.distanceBucketM
+            val conf = androidx.compose.ui.platform.LocalConfiguration.current
+            val landscape = conf.screenWidthDp > conf.screenHeightDp
+            val spoken = if (confirmed) "Careful. ${org.kohra.reliability.AlertDistance.sentence(bucket)}. Reduce speed." else "Careful. Traffic ahead may be slow."
+            val sink = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Column(
-                Modifier.fillMaxSize().background(if (confirmed) AlertColors.Danger else AlertColors.CautionDeep).padding(28.dp),
+                Modifier.fillMaxSize()
+                    .background(if (confirmed) AlertColors.Danger else AlertColors.CautionDeep)
+                    .clickable(interactionSource = sink, indication = null, onClick = {})
+                    .semantics(mergeDescendants = true) {
+                        liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive
+                        contentDescription = spoken
+                    }
+                    .verticalScroll(rememberScrollState())
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(if (landscape) 16.dp else 28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(112.dp).background(Color.White.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
-                    Text("!", fontSize = 72.sp, lineHeight = 76.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                if (s.synthetic) Text("SYNTHETIC PREVIEW: not a real warning", Modifier.padding(bottom = 10.dp).background(AlertColors.Caution, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 5.dp), color = AlertColors.CautionInk, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                Box(Modifier.size(if (landscape) 56.dp else 112.dp).background(Color.White.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text("!", fontSize = if (landscape) 36.sp else 72.sp, lineHeight = if (landscape) 40.sp else 76.sp, color = Color.White, fontWeight = FontWeight.Bold)
                 }
-                Text("CAREFUL", Modifier.padding(top = 20.dp), fontSize = 30.sp, lineHeight = 36.sp, color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, textAlign = TextAlign.Center)
+                Text("CAREFUL", Modifier.padding(top = if (landscape) 8.dp else 20.dp), fontSize = if (landscape) 24.sp else 30.sp, lineHeight = 36.sp, color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, textAlign = TextAlign.Center)
                 if (confirmed) {
-                    Text("${s.alert.distanceBucketM} m", Modifier.padding(top = 8.dp), fontSize = 96.sp, lineHeight = 104.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    Text("Vehicles stopped about ${s.alert.distanceBucketM} m ahead", fontSize = 24.sp, lineHeight = 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
+                    val big = org.kohra.reliability.AlertDistance.big(bucket)
                     Text(
-                        "Reduce speed", Modifier.padding(top = 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
-                        fontSize = 28.sp, lineHeight = 34.sp, color = AlertColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        big, Modifier.padding(top = 8.dp),
+                        fontSize = when { landscape -> 44.sp; big.length <= 7 -> 80.sp; else -> 48.sp },
+                        lineHeight = when { landscape -> 50.sp; big.length <= 7 -> 88.sp; else -> 56.sp },
+                        color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    )
+                    Text(org.kohra.reliability.AlertDistance.sentence(bucket), fontSize = if (landscape) 18.sp else 24.sp, lineHeight = if (landscape) 24.sp else 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
+                    Text(
+                        "Reduce speed", Modifier.padding(top = if (landscape) 12.dp else 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
+                        fontSize = if (landscape) 22.sp else 28.sp, lineHeight = 34.sp, color = AlertColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     )
                 } else {
-                    Text("Traffic ahead may be slow", Modifier.padding(top = 16.dp), fontSize = 32.sp, lineHeight = 40.sp, color = Color.White, textAlign = TextAlign.Center)
+                    Text("Traffic ahead may be slow", Modifier.padding(top = 16.dp), fontSize = if (landscape) 24.sp else 32.sp, lineHeight = 40.sp, color = Color.White, textAlign = TextAlign.Center)
+                    // one stop, not confirmed: no place and no distance. Fog evidence only from a current forecast, said as a forecast, never as the cause
+                    possibleEvidence?.let { Text(it, Modifier.padding(top = 12.dp), fontSize = 16.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center) }
                 }
             }
         }

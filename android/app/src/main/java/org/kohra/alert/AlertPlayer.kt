@@ -13,12 +13,12 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Plays an alert: a soft two-tone chime, then (for CONFIRMED) the cached voice clip (Indian English), on the alarm
+ * Plays an alert: a soft two-tone chime, then (for CONFIRMED) one generic cached voice clip (no distance is spoken), on the alarm
  * stream so it is audible with the screen off, with transient audio focus and a volume ramp from
  * 0.3 to 1.0 over 1 s (a sudden blast could itself cause harsh braking).
  *
  * `onStarted` is called the moment the first sound starts: that instant is t4 in the latency report.
- * The clips are res/raw/confirmed_*.mp3, rendered once by scripts/render_clips.py. A missing clip
+ * The clip is res/raw/confirmed_generic (interim offline-made WAV; scripts/render_clips.py renders the Polly version). A missing clip
  * degrades to the chime alone; it never means silence.
  */
 class AlertPlayer(private val ctx: Context) {

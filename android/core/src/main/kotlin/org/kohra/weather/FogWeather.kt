@@ -34,6 +34,11 @@ object FogWeather {
     const val FORECAST_MAX_AGE_MS = 2 * 3_600_000L
     /** The same limit the backend puts on an airport report before it will use it. */
     const val OBSERVATION_MAX_AGE_MS = 2 * 3_600_000L
+    /**
+     * Below this visibility the risk is HIGH, at any hour. The backend's "armed" flag is only its own schedule for when to run
+     * (04:00-09:00, November to February, or an airport under 1,000 m); it is NOT a measure of fog, so it never decides the risk.
+     */
+    const val DENSE_FOG_M = 1_000
 
     enum class State { LIVE, STALE, UNAVAILABLE }
     enum class Risk { HIGH, LOW, UNKNOWN }
@@ -136,13 +141,16 @@ object FogWeather {
             Observation(it.station, Airports.label(it.station), it.visibilityM, hhmm(it.observedAt), obsStale, obsAgo != null)
         }
 
-        val airportDrives = obsUsable && fog.armed && a!!.visibilityM < 1000
+        val airportDrives = obsUsable && a!!.visibilityM < DENSE_FOG_M
         // an old model forecast is stale whatever the airport says; only a current airport report below the gate keeps it live
         val state = if (forecastOld && !airportDrives) State.STALE else State.LIVE
         val basis = if (airportDrives) Basis.AIRPORT_OBSERVATION else if (!forecastOld) Basis.MODEL_FORECAST else Basis.NONE
+        // risk comes from the visibility the message carries, never from the backend's armed flag (FE-01): a forecast of 50 m is HIGH at 02:00
+        // and at 09:30 alike. LOW needs a CURRENT value at or above 1,000 m; an old dense forecast stays "was HIGH", never softened.
+        val dense = fog.visibilityM < DENSE_FOG_M
         val risk = when {
-            fog.armed -> Risk.HIGH                       // an armed gate is shown as HIGH even when old; it is never softened
-            state == State.STALE -> Risk.UNKNOWN         // old and not armed: not reassurance
+            dense -> Risk.HIGH
+            state == State.STALE -> Risk.UNKNOWN         // old and not dense: not reassurance
             else -> Risk.LOW
         }
         val headline = when (risk) {
@@ -205,9 +213,9 @@ object FogWeather {
         )
     }
 
-    /** The foggiest corridor first (armed, then lower visibility); corridors with no message last. For the one expanded card. */
+    /** The foggiest corridor first (lowest visibility); corridors with no message last. For the one expanded card. */
     fun primary(ids: List<String>, fog: Map<String, CorridorFog>): String? =
-        ids.sortedWith(compareByDescending<String> { fog[it]?.armed == true }.thenBy { fog[it]?.visibilityM ?: Int.MAX_VALUE }).firstOrNull()
+        ids.sortedBy { fog[it]?.visibilityM ?: Int.MAX_VALUE }.firstOrNull()
 
     /** Decorative weather graphics run only while parked and with no hazard warning on the screen: the warning always comes first. */
     fun decorationsAllowed(moving: Boolean, hazard: org.kohra.ui.UiRules.MapHazard): Boolean =

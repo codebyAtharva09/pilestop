@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Render the English alert clips once with Amazon Polly and store them in the app (TRD 7.4).
 
-    python scripts/render_clips.py --region ap-south-1            # writes android/app/src/main/res/raw/confirmed_*.mp3
+    python scripts/render_clips.py --region ap-south-1            # writes android/app/src/main/res/raw/confirmed_generic.mp3 (delete the interim .wav first)
     python scripts/render_clips.py --dry-run
 
-Kajal, neural, en-IN (Indian English), mp3, 24 kHz. Four clips: confirmed_500, confirmed_1000, confirmed_2000, confirmed_3000.
+Kajal, neural, en-IN (Indian English), mp3, 24 kHz. One clip: confirmed_generic (no distance spoken). The interim shipped clip is res/raw/confirmed_generic.wav, made offline with a Windows SAPI voice because Polly needs an AWS call; re-render with Polly when approved.
 possible_chime is synthesised by the app (a two-tone chime, no voice: a single unconfirmed stop must not get an
 urgent voice warning). The wording says "reduce speed", never "brake" or "immediately", which can sound like an instruction to brake hard
 (PRD 6.2). Go/no-go test G3: run this on your own account first; new accounts can have Polly restricted until verification.
@@ -15,11 +15,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VOICE, ENGINE, LANGUAGE = "Kajal", "neural", "en-IN"
-DISTANCE_WORDS = {500: "500 metres", 1000: "1 kilometre", 2000: "2 kilometres", 3000: "3 kilometres"}
 
 
 def clips() -> dict[str, str]:
-    return {f"confirmed_{b}": f"Careful! Vehicles stopped {w} ahead. Reduce speed." for b, w in DISTANCE_WORDS.items()}
+    """One generic clip. The backend's distance is a coarse bucket, so no clip states a point distance."""
+    return {"confirmed_generic": "Careful. Vehicles stopped ahead. Reduce speed."}
 
 
 def render(client, text: str) -> bytes:

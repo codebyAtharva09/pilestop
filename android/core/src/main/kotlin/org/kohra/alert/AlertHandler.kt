@@ -20,17 +20,18 @@ class AlertHandler(private val inReplayMode: () -> Boolean = { false }) {
         return seen.add(a.alertId).also { if (seen.size > 200) seen.remove(seen.first()) }
     }
 
-    /** Raw clip name: possible_chime, or confirmed_500 / _1000 / _2000 / _3000 by distance bucket. */
-    fun clipFor(a: Alert): String =
-        if (a.level == "POSSIBLE") "possible_chime" else "confirmed_${nearestBucket(a.distanceBucketM)}"
+    /**
+     * Raw clip name: possible_chime, or one generic spoken clip for every CONFIRMED distance bucket.
+     * The bucket is a coarse range (the backend's wire clipId still says confirmed_NNN), so no clip may state a
+     * point distance such as "500 metres": that is more precision than the backend has.
+     */
+    fun clipFor(a: Alert): String = if (a.level == "POSSIBLE") "possible_chime" else GENERIC_CLIP
 
     /** Only CONFIRMED gets a voice; a single unconfirmed stop is a chime only. */
     fun hasVoice(a: Alert): Boolean = a.level == "CONFIRMED"
 
-    private fun nearestBucket(m: Int): Int = BUCKETS.minByOrNull { Math.abs(it - m) }!!
-
     companion object {
-        val BUCKETS = listOf(500, 1000, 2000, 3000)
-        val CLIPS = listOf("possible_chime") + BUCKETS.map { "confirmed_$it" }
+        const val GENERIC_CLIP = "confirmed_generic"
+        val CLIPS = listOf("possible_chime", GENERIC_CLIP)
     }
 }

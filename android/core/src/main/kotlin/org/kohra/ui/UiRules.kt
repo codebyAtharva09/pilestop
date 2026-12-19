@@ -17,14 +17,6 @@ object UiRules {
     /** SOS is only enabled when the vehicle has stopped (under 5 km/h), so nobody presses it while driving. */
     fun sosEnabled(speedKmh: Float): Boolean = speedKmh < 5.0f
 
-    /** The map's banner while a warning is shown. Rounded and worded "about": the alert carries a distance bucket. */
-    fun aheadLabel(remainingM: Int?): String = when {
-        remainingM == null -> "Stopped vehicles about here"
-        remainingM < 100 -> "Stopped vehicles very close"
-        remainingM < 950 -> "Stopped vehicles about ${(remainingM + 50) / 100 * 100} m ahead"
-        else -> "Stopped vehicles about ${String.format(java.util.Locale.US, "%.1f", remainingM / 1000.0)} km ahead"
-    }
-
     // ------------------------------------------------------------------ hazard card
 
     /** Which hazard the map shows. POSSIBLE never has a place or a distance: one stop is not confirmed. */
@@ -41,14 +33,6 @@ object UiRules {
         confirmedAtMs != null && nowMs - confirmedAtMs < HAZARD_ON_MAP_MS -> MapHazard.CONFIRMED
         possibleAtMs != null && nowMs - possibleAtMs < HAZARD_ON_MAP_MS -> MapHazard.POSSIBLE
         else -> MapHazard.NONE
-    }
-
-    /** The distance line on the hazard card: always "about", rounded like [aheadLabel]. */
-    fun hazardDistance(remainingM: Int?): String = when {
-        remainingM == null -> "Approximate position shown"
-        remainingM < 100 -> "Very close"
-        remainingM < 950 -> "About ${(remainingM + 50) / 100 * 100} m ahead"
-        else -> "About ${String.format(java.util.Locale.US, "%.1f", remainingM / 1000.0)} km ahead"
     }
 
     // ------------------------------------------------------------------ map camera
@@ -251,29 +235,6 @@ object UiRules {
         val lines = used.map { "Fog warnings on ${distanceText(it.metres)} of this route: ${Corridors.name(it.corridorId)}" }
         val rest = routeM - used.sumOf { it.metres }
         return (if (rest >= 1_000) lines + "The other ${distanceText(rest)} is outside monitored coverage." else lines) + approx
-    }
-
-    /** The fog risk line for one corridor, from its latest fog message; says where the number comes from. */
-    fun fogRiskText(fog: CorridorFog?): String = when {
-        fog == null -> "Forecast not yet received (it arrives once Fog Drive is on and connected)"
-        fog.armed && fog.airport != null && fog.airport.visibilityM < 1000 ->
-            "Fog risk HIGH: airport ${fog.airport.station} sees ${fog.airport.visibilityM} m"
-        fog.armed -> "Fog risk HIGH: forecast visibility ${fog.visibilityM} m"
-        fog.airport != null -> "Fog risk low: airport ${fog.airport.station} sees ${fog.airport.visibilityM} m"
-        else -> "Fog risk low: forecast visibility ${fog.visibilityM} m"
-    }
-
-    /** "Forecast for 22:00 · received 12 min ago" (the forecast hour in [zone]; the raw text if it does not parse). */
-    fun forecastFreshness(fog: CorridorFog, nowMs: Long, zone: ZoneId): String {
-        val hour = runCatching { OffsetDateTime.parse(fog.validAt).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("HH:mm")) }
-            .getOrElse { fog.validAt }
-        val ago = ((nowMs - fog.receivedAtMs) / 60_000).coerceAtLeast(0)
-        val received = when {
-            ago < 1 -> "received just now"
-            ago < 60 -> "received $ago min ago"
-            else -> "received ${ago / 60} h ago"
-        }
-        return "Forecast for $hour · $received"
     }
 
     /** GPS level for the compact indicators: null when there is no fix yet. */

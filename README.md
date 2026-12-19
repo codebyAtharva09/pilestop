@@ -57,7 +57,7 @@ Every figure and its link is in [docs/SOURCES.md](docs/SOURCES.md). We never cla
    demo; see the status section). It **refuses** when unsure: poor GPS, the
    wrong or an ambiguous road, Fog Drive off, or an alert already sent. If a dependency fails, nothing is sent. Every
    ALLOW and DENY is logged with the policy that decided it.
-5. The phone plays a cached English clip (Amazon Polly, Kajal, Indian English) on the alarm stream with the screen off. A single
+5. The phone plays a cached generic English voice clip (no distance is spoken) on the alarm stream with the screen off. A single
    unconfirmed stop gets a soft chime only, never an urgent voice.
 
 Why not Google Maps or NHAI-Jio? They warn about delays and known risk zones; this warns the vehicles behind a stop
@@ -239,7 +239,7 @@ the Android SDK and one Android phone or tablet with USB debugging.
 1. Deploy (Mumbai): `npm install`, then in `infra/` run `npx cdk bootstrap` once and
    `npx cdk deploy -c policyEngine=local -c snapMode=off --outputs-file ../cdk-outputs.json`
 2. Write the app config: `python scripts/write_config.py --outputs-file cdk-outputs.json`
-3. Render the voice clips: `python scripts/render_clips.py --region ap-south-1`
+3. Render the voice clip: `python scripts/render_clips.py --region ap-south-1` (one generic clip; the repo ships an interim offline-made WAV)
 4. Build and install: `cd android && ./gradlew :app:assembleDebug`, then
    `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 5. Check the backend without a phone: `python scripts/cloud_smoke.py`

@@ -94,6 +94,12 @@ fun FogDriveSheet(
     corridorFog: Map<String, CorridorFog> = emptyMap(), nowMs: Long = 0L, decorate: Boolean = false,
     preview: org.kohra.WeatherPreview = org.kohra.WeatherPreview.OFF, onPreview: (org.kohra.WeatherPreview) -> Unit = {},
     onTestRoute: (kind: String) -> Unit = {},
+    gps: org.kohra.reliability.GpsHealth.Status = org.kohra.reliability.GpsHealth.Status.OK, speedKnown: Boolean = true,
+    sos: org.kohra.reliability.SosUi.State = org.kohra.reliability.SosUi.IDLE, clockWarning: String? = null,
+    vehicleType: String? = null, onVehicle: (String) -> Unit = {},
+    audio: org.kohra.reliability.AudioHealth.Status = org.kohra.reliability.AudioHealth.Status.OK,
+    onWarningPreview: (confirmed: Boolean) -> Unit = {},
+    onSosPreview: (org.kohra.reliability.SosUi.State) -> Unit = {},
 ) = SheetColumn {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
@@ -111,19 +117,31 @@ fun FogDriveSheet(
             shape = RoundedCornerShape(16.dp), modifier = Modifier.height(52.dp),
         ) { Text(if (running) "Stop" else "Start", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
     }
-    Indicators(running, acc, connected, fog.tone, vertical = false)
+    Indicators(running, acc, connected, fog.tone, vertical = false, gpsStatus = gps.takeIf { running })
     if (running && offline) Banner("Offline: you will not get alerts", AlertColors.DangerDeep)
+    // GPS lost / location off / permission off: said in words, because every alert depends on it (FE-07, FE-08)
+    if (running && gps in listOf(org.kohra.reliability.GpsHealth.Status.LOST, org.kohra.reliability.GpsHealth.Status.LOCATION_OFF, org.kohra.reliability.GpsHealth.Status.PERMISSION_REVOKED)) {
+        Banner(org.kohra.reliability.GpsHealth.text(gps, null), AlertColors.DangerDeep)
+    }
+    // the clock is not verified, or is wrong: alerts can be dropped as expired (FE-09). Never silent.
+    if (running) clockWarning?.let { Banner(it, AlertColors.Caution, textColor = AlertColors.CautionInk) }
+    if (running) org.kohra.reliability.AudioHealth.warning(audio)?.let { Banner(it, AlertColors.Caution, textColor = AlertColors.CautionInk) }
     message?.let { Banner(it, KohraColors.CardRaised, textColor = KohraColors.Text) }
 
     Spacer(Modifier.height(4.dp))
     Row(verticalAlignment = Alignment.Bottom) {
-        Text("${speed.toInt()}", fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Bold)
+        // unknown or stale: a dash, never the last reading and never 0 (FE-06, FE-07)
+        Text(if (running && speedKnown && org.kohra.reliability.GpsHealth.live(gps)) "${speed.toInt()}" else "—", fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Bold)
         Text(" km/h", Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.titleMedium, color = KohraColors.TextMuted)
     }
-    val gps = when { !running || acc == null -> "Waiting"; acc > 30f -> "Weak, ${acc.toInt()} m: alerts paused"; else -> "Good, ${acc.toInt()} m" }
-    val gpsTone = when { !running || acc == null -> Tone.Neutral; acc > 30f -> Tone.Warn; else -> Tone.Good }
+    val gpsText = org.kohra.reliability.GpsHealth.text(gps, acc)
+    val gpsTone = when (gps) {
+        org.kohra.reliability.GpsHealth.Status.OK -> Tone.Good
+        org.kohra.reliability.GpsHealth.Status.NOT_RUNNING, org.kohra.reliability.GpsHealth.Status.WAITING -> Tone.Neutral
+        else -> Tone.Warn
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatusCard("GPS", gps, gpsTone, Modifier.weight(1f))
+        StatusCard("GPS", gpsText, gpsTone, Modifier.weight(1f))
         StatusCard("NETWORK", if (running && connected) "Connected" else "Not connected", if (running && connected) Tone.Good else if (running) Tone.Warn else Tone.Neutral, Modifier.weight(1f))
     }
     if (parked) {
@@ -135,7 +153,7 @@ fun FogDriveSheet(
         SectionTitle("Monitored expressways")
         val zone = ZoneId.systemDefault()
         val ids = RouteReadiness.KNOWN
-        val order = ids.sortedWith(compareByDescending<String> { corridorFog[it]?.armed == true }.thenBy { corridorFog[it]?.visibilityM ?: Int.MAX_VALUE })
+        val order = ids.sortedBy { corridorFog[it]?.visibilityM ?: Int.MAX_VALUE }
         order.forEachIndexed { i, id ->
             FogWeatherCard(FogWeather.build(id, corridorFog[id], nowMs, zone, replay, FogWeather.reasonNoneCanArrive(running, connected || preview != org.kohra.WeatherPreview.OFF)), animate = decorate && i == 0, compact = i > 0)
         }
@@ -147,13 +165,36 @@ fun FogDriveSheet(
         Muted("A forecast or an airport's reading, not the visibility measured on your road. Warnings come from vehicles that stopped ahead.")
     }
 
+    val sosBusy = sos.phase == org.kohra.reliability.SosUi.Phase.SENDING
     Button(
-        onClick = onSos, enabled = running && UiRules.sosEnabled(speed),
+        onClick = onSos, enabled = running && !sosBusy && org.kohra.reliability.GpsHealth.stationaryActionsAllowed(gps, speed, speedKnown),
         colors = ButtonDefaults.buttonColors(containerColor = KohraColors.Bad, contentColor = KohraColors.OnBad, disabledContainerColor = KohraColors.Card, disabledContentColor = Color(0xFF5E7080)),
         shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(56.dp),
-    ) { Text("SOS (only when stopped)", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(if (sosBusy) "Sending…" else "SOS (only when stopped)", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+    // what SOS did, in words: sending, sent (and how far it got), or NOT SENT. It never says drivers received a warning (FE-04)
+    if (sos.phase != org.kohra.reliability.SosUi.Phase.IDLE) {
+        Banner(
+            sos.text,
+            when (sos.phase) {
+                org.kohra.reliability.SosUi.Phase.NOT_SENT -> AlertColors.DangerDeep
+                org.kohra.reliability.SosUi.Phase.SENT -> KohraColors.CardRaised     // neutral: reaching the broker is not a success to celebrate
+                else -> KohraColors.CardRaised
+            },
+            textColor = when (sos.phase) { org.kohra.reliability.SosUi.Phase.NOT_SENT -> Color.White; else -> KohraColors.Text },
+        )
+    }
+    Muted("SOS sends a stop alert to other Kohra Alert drivers behind you. It does not call emergency services.")
 
     Muted("Advisory only. Not a substitute for safe driving.")
+    // the vehicle type can be changed after setup (FE-25); it applies the next time Fog Drive starts
+    if (vehicleType != null && !running) {
+        SectionTitle("Vehicle")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (v in listOf("CAR", "BUS", "TRUCK")) {
+                androidx.compose.material3.FilterChip(selected = vehicleType == v, onClick = { onVehicle(v) }, label = { Text(v.lowercase().replaceFirstChar { it.uppercase() }) })
+            }
+        }
+    }
 
     // replay controls and the clock offset are for testing: only in a debug build, folded away until asked for
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -186,6 +227,13 @@ fun FogDriveSheet(
                 }
             }
             Muted(if (clockOffset == null) "Clock not synced: trials will not be measured" else "Clock offset $clockOffset ms")
+            // the full-screen warning, drawn from a labelled SYNTHETIC alert: display only, no sound, no notification, no acknowledgement, nothing sent
+            OutlinedButton(onClick = { onWarningPreview(true) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Preview a CONFIRMED warning (SYNTHETIC, display only)") }
+            OutlinedButton(onClick = { onWarningPreview(false) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Preview a POSSIBLE warning (SYNTHETIC, display only)") }
+            // the SOS result texts, drawn from the real wording objects; nothing is sent (the SOS transport is never touched)
+            OutlinedButton(onClick = { onSosPreview(org.kohra.reliability.SosUi.notSent("no connection to the Kohra server")) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Preview SOS: NOT SENT (display only)") }
+            OutlinedButton(onClick = { onSosPreview(org.kohra.reliability.SosUi.sent(true)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Preview SOS: reached broker (display only)") }
+            OutlinedButton(onClick = { onSosPreview(org.kohra.reliability.SosUi.sent(false)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Preview SOS: attempted (display only)") }
             // a labelled SYNTHETIC stale forecast, only to review how a stale forecast looks; the real messages are untouched
             listOf(
                 org.kohra.WeatherPreview.STALE to "a stale forecast", org.kohra.WeatherPreview.HIGH to "a HIGH-risk forecast", org.kohra.WeatherPreview.LOW to "a low-risk forecast",
@@ -443,17 +491,6 @@ fun PlanSheet(
     }
 }
 
-@Composable
-fun FogRow(corridorId: String, fog: CorridorFog?, nowMs: Long, zone: ZoneId) {
-    Surface(shape = RoundedCornerShape(14.dp), color = KohraColors.CardRaised, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(Corridors.name(corridorId), fontWeight = FontWeight.SemiBold)
-            Text(UiRules.fogRiskText(fog), color = if (fog?.armed == true) KohraColors.Warn else KohraColors.Text, fontSize = 14.sp)
-            fog?.let { Muted(UiRules.forecastFreshness(it, nowMs, zone)) }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- map layers
 
 @Composable
@@ -514,6 +551,7 @@ fun LayersSheetContent(
     corridorIds.sortedBy { if (it == lead) 0 else 1 }.forEach {
         FogWeatherCard(FogWeather.build(it, corridorFog[it], nowMs, zone, replay, FogWeather.reasonNoneCanArrive(running, connected)), animate = decorate && it == lead, compact = it != lead)
     }
+    Muted(org.kohra.weather.CoverageFog.ELIGIBILITY_NOTE)
     Muted("Fog risk is a forecast or an airport's report for each expressway, not the visibility measured on the road. No fog areas are drawn: the data has no geographic extent beyond these points. The map shows no live traffic.")
     SectionTitle("Legend")
     MapLegend()

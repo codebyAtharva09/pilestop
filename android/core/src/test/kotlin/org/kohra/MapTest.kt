@@ -164,11 +164,4 @@ class MapTest {
         val ahead = road.from(lat, lon, null, 2_000)!!
         assertNull(RoadAhead.remainingM(ahead, RoadAhead.Point(lat + 0.5, lon)))
     }
-
-    @Test fun `the label reads in kilometres far away and metres close by, never as exact`() {
-        assertEquals("Stopped vehicles about 1.6 km ahead", UiRules.aheadLabel(1_640))
-        assertEquals("Stopped vehicles about 600 m ahead", UiRules.aheadLabel(580))
-        assertEquals("Stopped vehicles very close", UiRules.aheadLabel(80))
-        assertEquals("Stopped vehicles about here", UiRules.aheadLabel(null))
-    }
 }

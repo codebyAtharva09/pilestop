@@ -117,23 +117,38 @@ private fun Stat(label: String, value: String, big: androidx.compose.ui.unit.Tex
 fun NavDashboard(
     speedKmh: Float, running: Boolean, accuracyM: Float?, connected: Boolean, fog: org.kohra.weather.CoverageFog.Status,
     widthDp: Int = 176, replay: Boolean = false, modifier: Modifier = Modifier,
+    gpsStatus: org.kohra.reliability.GpsHealth.Status? = null, speedKnown: Boolean = true,
 ) {
     val gps = UiRules.gpsLevel(if (running) accuracyM else null)
-    val compact = UiRules.navCompact(speedKmh)
-    val gpsText = when (gps) { UiRules.Level.GOOD -> "Good"; UiRules.Level.CAUTION -> "Fair"; UiRules.Level.BAD -> "Weak"; null -> "-" }
-    val gpsColour = when (gps) { UiRules.Level.GOOD -> KohraColors.Good; UiRules.Level.CAUTION, UiRules.Level.BAD -> KohraColors.Warn; null -> KohraColors.TextMuted }
+    // a speed that is unknown, or from a fix that has gone stale, is shown as a dash, never as 0 or the old figure (FE-06, FE-07)
+    val live = gpsStatus == null || org.kohra.reliability.GpsHealth.live(gpsStatus)
+    val speedShown = speedKnown && live
+    val compact = speedShown && UiRules.navCompact(speedKmh)
+    val gpsProblem = gpsStatus != null && running && !live
+    val gpsText = when {
+        gpsProblem -> when (gpsStatus) {
+            org.kohra.reliability.GpsHealth.Status.LOST -> "Lost"
+            org.kohra.reliability.GpsHealth.Status.LOCATION_OFF -> "Off"
+            org.kohra.reliability.GpsHealth.Status.PERMISSION_REVOKED -> "No permission"
+            else -> "Waiting"
+        }
+        else -> when (gps) { UiRules.Level.GOOD -> "Good"; UiRules.Level.CAUTION -> "Fair"; UiRules.Level.BAD -> "Weak"; null -> "-" }
+    }
+    val gpsColour = if (gpsProblem) KohraColors.Warn else when (gps) { UiRules.Level.GOOD -> KohraColors.Good; UiRules.Level.CAUTION, UiRules.Level.BAD -> KohraColors.Warn; null -> KohraColors.TextMuted }
     val driveColour = if (running) KohraColors.Good else KohraColors.TextMuted
     val netColour = when { !running -> KohraColors.TextMuted; connected -> KohraColors.Good; else -> KohraColors.Warn }
     Surface(modifier.width(widthDp.dp), shape = RoundedCornerShape(20.dp), color = KohraColors.MapChip) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("${speedKmh.toInt()}", fontSize = if (compact) 40.sp else 56.sp, lineHeight = if (compact) 42.sp else 56.sp, fontWeight = FontWeight.Bold, color = KohraColors.Text)
+                Text(if (speedShown) "${speedKmh.toInt()}" else "—", fontSize = if (compact) 40.sp else 56.sp, lineHeight = if (compact) 42.sp else 56.sp, fontWeight = FontWeight.Bold, color = KohraColors.Text)
                 Text(" km/h", Modifier.padding(bottom = if (compact) 6.dp else 9.dp), fontSize = if (compact) 12.sp else 14.sp, color = KohraColors.TextMuted)
             }
             if (compact) {
                 // three labelled dots, wrapping only if the width is short; the labels keep it readable without the colour
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Dot("Fog Drive", driveColour); Dot("GPS", gpsColour); Dot("Net", netColour)
+                    // a problem is said in words, not only in colour (FE-21)
+                    Dot(if (running) "Fog Drive" else "Fog Drive off", driveColour); Dot(if (gpsProblem) "GPS ${gpsText.lowercase()}" else "GPS", gpsColour)
+                    Dot(if (running && !connected) "Net offline" else "Net", netColour)
                 }
             } else {
                 Box(Modifier.fillMaxWidth().size(1.dp).background(KohraColors.CardRaised))

@@ -41,8 +41,11 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
     var locationGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
+    var coarseOnly by remember { mutableStateOf(false) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         locationGranted = res[Manifest.permission.ACCESS_FINE_LOCATION] == true || locationGranted
+        // FE-25: "approximate" only: Fog Drive needs precise location, and says so instead of staying silent
+        coarseOnly = !locationGranted && res[Manifest.permission.ACCESS_COARSE_LOCATION] == true
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -50,18 +53,10 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
         Text("Kohra Alert warns drivers behind a vehicle that has stopped suddenly in fog.", style = MaterialTheme.typography.bodyLarge)
 
         Text("What we collect and why", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "While Fog Drive is on we send your phone's location, speed and a random device ID, about once a second. " +
-                "We use them only to warn drivers behind a stopped vehicle. Nothing is collected when Fog Drive is off. " +
-                "Positions expire after 5 minutes, incident and decision logs after 7 days. " +
-                "AWS then erases them automatically, which can take a few days. " +
-                "We store no names or phone numbers. Use the app only if you are 18 or over.",
-        )
-        Text(
-            "Advisory only. Kohra Alert does not replace safe driving and can miss stops. " +
-                "Mount the phone; nothing needs a touch while you drive.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Text(org.kohra.reliability.Disclosure.COLLECT)
+        Text("Other services", style = MaterialTheme.typography.titleMedium)
+        Text(org.kohra.reliability.Disclosure.THIRD_PARTIES)
+        Text(org.kohra.reliability.Disclosure.ADVISORY, style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = agreed, onCheckedChange = { agreed = it })
             Text("I agree, and I am 18 or over")
@@ -74,6 +69,13 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             permissions.launch(wanted.toTypedArray())
         }, enabled = agreed) { Text(if (locationGranted) "Location allowed" else "Allow location and notifications") }
 
+        if (coarseOnly) {
+            Text(
+                "Only approximate location was allowed. Fog Drive needs precise location to find your lane and warn in time. " +
+                    "Open app settings, choose Location, and turn on Use precise location.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         val brand = Build.MANUFACTURER
         Text("Battery setup ($brand)", style = MaterialTheme.typography.titleMedium)
         Text("Phones from some brands stop background apps. Do these once, or alerts can stop while the screen is off.")

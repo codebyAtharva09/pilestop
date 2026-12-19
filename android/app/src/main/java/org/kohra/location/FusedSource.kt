@@ -38,14 +38,16 @@ class FusedSource(
                     val test = if (Build.VERSION.SDK_INT >= 31) l.isMock else @Suppress("DEPRECATION") l.isFromMockProvider
                     if (!guard.accept(test, replaying())) { org.kohra.LocationAudit.dropped = guard.dropped; continue }
                     org.kohra.LocationAudit.used++
-                    val speedKmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
+                    // no speed from the provider is UNKNOWN, not 0: the stop rule and SOS must not read it as "stopped" (FE-06)
+                    val speedKnown = l.hasSpeed()
+                    val speedKmh = if (speedKnown) l.speed * 3.6f else 0f
                     val ageMs = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
                     onFix(
                         Fix(
                             ts = l.time + offsetMs(), lat = l.latitude, lon = l.longitude,
                             accM = if (l.hasAccuracy()) l.accuracy else 999f, speedKmh = speedKmh,
                             headingDeg = if (l.hasBearing() && speedKmh >= 5f) l.bearing else null,
-                            fixAgeMs = ageMs,
+                            fixAgeMs = ageMs, speedKnown = speedKnown,
                         ),
                     )
                 }

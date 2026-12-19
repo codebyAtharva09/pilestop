@@ -86,6 +86,7 @@ object RouteReadiness {
         val limits = buildList {
             add("Coverage is measured against approximate corridor shapes, and only for the two supported expressways.")
             add("A road drawn on the map is not evidence of monitoring: only those expressways are covered.")
+            add(CoverageFog.ELIGIBILITY_NOTE)
             if (!hasRoute) add("Choose a route to see how much of it is covered.")
             add("You can start Fog Drive whatever this says; it never blocks.")
         }

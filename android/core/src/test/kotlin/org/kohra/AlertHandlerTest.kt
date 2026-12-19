@@ -10,13 +10,13 @@ import kotlin.test.assertTrue
 class AlertHandlerTest {
     private val base = Alert("a1", "i1", "CONFIRMED", 1000, "confirmed_1000", 100, 110, 120, 130, 130 + 30_000)
 
-    @Test fun `CONFIRMED with bucket 1000 plays confirmed_1000`() {
-        assertEquals("confirmed_1000", AlertHandler().clipFor(base))
+    @Test fun `CONFIRMED plays the generic spoken warning, never a point distance`() {
+        assertEquals("confirmed_generic", AlertHandler().clipFor(base))
     }
 
-    @Test fun `every bucket maps to its clip`() {
+    @Test fun `every bucket maps to the same generic clip`() {
         val h = AlertHandler()
-        for (b in listOf(500, 1000, 2000, 3000)) assertEquals("confirmed_$b", h.clipFor(base.copy(distanceBucketM = b)))
+        for (b in listOf(500, 1000, 2000, 3000)) assertEquals("confirmed_generic", h.clipFor(base.copy(distanceBucketM = b)))
     }
 
     @Test fun `POSSIBLE is the chime only`() {
@@ -27,9 +27,9 @@ class AlertHandlerTest {
         assertTrue(h.hasVoice(base))
     }
 
-    @Test fun `an unexpected bucket falls back to the nearest clip we have`() {
-        assertEquals("confirmed_1000", AlertHandler().clipFor(base.copy(distanceBucketM = 1200)))
-        assertEquals("confirmed_3000", AlertHandler().clipFor(base.copy(distanceBucketM = 9000)))
+    @Test fun `an unexpected bucket still gets the generic clip`() {
+        assertEquals("confirmed_generic", AlertHandler().clipFor(base.copy(distanceBucketM = 1200)))
+        assertEquals("confirmed_generic", AlertHandler().clipFor(base.copy(distanceBucketM = 9000)))
     }
 
     @Test fun `an alert received after expiresAt never plays (lost connection while driving)`() {
@@ -59,7 +59,7 @@ class AlertHandlerTest {
         assertTrue(h.shouldPlay(base.copy(alertId = "r3", replay = true), 200))
     }
 
-    @Test fun `the clip list matches the Polly script`() {
-        assertEquals(listOf("possible_chime", "confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000"), AlertHandler.CLIPS)
+    @Test fun `the clip list matches the clip script and the files in res raw`() {
+        assertEquals(listOf("possible_chime", "confirmed_generic"), AlertHandler.CLIPS)
     }
 }

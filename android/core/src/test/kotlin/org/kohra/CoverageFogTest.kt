@@ -238,12 +238,11 @@ class CoverageFogTest {
         assertEquals(listOf("Outside monitored coverage: this route does not use a supported expressway."), lines)
         val m = RouteReadiness.build(6_000, emptyList(), emptySet(), true, true, 8f, emptyMap(), RouteReadiness.KNOWN, now, zone)
         assertTrue(m.rows.any { it.label == "Fog coverage" && it.value.startsWith("Outside monitored coverage") })
-        val everything = lines + m.rows.map { it.value } + m.limitations + UiRules.fogRiskText(null)
+        val everything = lines + m.rows.map { it.value } + m.limitations
         assertFalse(everything.any { "no fog warnings" in it.lowercase() || "none: this route" in it.lowercase() }, everything.toString())
     }
 
     @Test fun `forecast not yet received is said wherever nothing has arrived`() {
-        assertTrue(UiRules.fogRiskText(null).startsWith("Forecast not yet received"))
         val before = RouteReadiness.build(null, emptyList(), emptySet(), false, false, null, emptyMap(), RouteReadiness.KNOWN, now, zone)
         val rows = before.rows.filter { it.label.startsWith("Forecast") }
         assertEquals(2, rows.size)

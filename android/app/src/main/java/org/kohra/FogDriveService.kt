@@ -1,5 +1,6 @@
 package org.kohra
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,13 +8,21 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -26,16 +35,20 @@ import org.kohra.alert.AlertPlayer
 import org.kohra.detect.Exclusions
 import org.kohra.detect.StopConfig
 import org.kohra.detect.StopDetector
-import org.kohra.geo.RoadAhead
 import org.kohra.location.FusedSource
 import org.kohra.location.LocationSource
 import org.kohra.net.Alert
+import org.kohra.net.Delivery
+import org.kohra.reliability.AlertDistance
+import org.kohra.reliability.AuthRetry
+import org.kohra.reliability.ClockHealth
+import org.kohra.reliability.SosUi
+import org.kohra.time.HttpsDate
 import org.kohra.net.AppConfig
 import org.kohra.net.AwsCredentials
 import org.kohra.net.CognitoCredentials
 import org.kohra.net.CredentialCache
 import org.kohra.net.AirportReading
-import org.kohra.net.FogForecasts
 import org.kohra.net.HttpsPost
 import org.kohra.net.Messages
 import org.kohra.net.MqttClient
@@ -64,7 +77,6 @@ class FogDriveService : Service() {
     private val handler = AlertHandler { FogDriveState.replay.value }
     @Volatile private var offsetMs: Long? = null
     @Volatile private var trialId: String? = null
-    private val fog = FogForecasts()
     private val debuggable by lazy { (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
     private fun networkNow(): Long = System.currentTimeMillis() + (offsetMs ?: 0L)
@@ -80,11 +92,12 @@ class FogDriveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopDrive(); return START_NOT_STICKY }
-            ACTION_SOS -> { if (pipeline?.sos() != true) FogDriveState.setMessage("SOS works only when stopped") }
+            ACTION_SOS -> startSos()
             ACTION_TEST_REPLAY -> startReplay(intent.getStringExtra(EXTRA_TRACE) ?: "dme-nuh/A_stop", networkNow() + 5_000, "LOCAL")
             else -> if (!FogDriveState.running.value) startDrive()
         }
-        return START_STICKY
+        // not sticky (FE-08): the system must not restart a location service from the background without a visible tap
+        return START_NOT_STICKY
     }
 
     // ---------------------------------------------------------------- start / stop
@@ -105,36 +118,67 @@ class FogDriveService : Service() {
         )
     }
 
+    private var driveJob: Job? = null
+    private var sosJob: Job? = null
+    /** Disconnecting can block for seconds: it never runs on the main thread (FE-22). */
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var guard: org.kohra.location.LocationGuard? = null
+    @Volatile private var httpOffsetMs: Long? = null
+
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun locationServicesOn(): Boolean =
+        (getSystemService(Context.LOCATION_SERVICE) as LocationManager).isLocationEnabled
+
     private fun startDrive() {
-        startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        // FE-08: never start a location foreground service without the permission (Android 14 throws SecurityException), and say why
+        if (!hasLocationPermission()) {
+            FogDriveState.setLocationEnv(false, locationServicesOn())
+            FogDriveState.setMessage("Location permission is off: Fog Drive cannot start. Allow location in the app's settings.", persistent = true)
+            stopSelf(); return
+        }
+        try {
+            startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } catch (e: Exception) {               // SecurityException, or ForegroundServiceStartNotAllowedException when the system forbids a start from here
+            FogDriveState.setMessage("Fog Drive could not start in the foreground (${e.javaClass.simpleName}). Open the app and tap Start again.", persistent = true)
+            stopSelf(); return
+        }
         FogDriveState.setRunning(true)
+        FogDriveState.setLocationEnv(true, locationServicesOn())
+        FogDriveState.setClock(ClockHealth.status(null, null))
         val cfg = AppConfig.load(this)
-        scope.launch {
+        driveJob = scope.launch {
+            launch { watchEnvironment() }
             // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
             val device = prefs.identityId ?: "local-${java.util.UUID.randomUUID()}"
             pipeline = newPipeline(device)
             // a debug build can take only test-provider fixes (never a real one), and drops real fixes once a test one has been seen
             val debug = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-            val guard = org.kohra.location.LocationGuard(simulatedOnly = debug && prefs.simulatedOnly, latch = debug)
-            useSource(FusedSource(this@FogDriveService, { offsetMs ?: 0L }, guard, { FogDriveState.replay.value }))
+            guard = org.kohra.location.LocationGuard(simulatedOnly = debug && prefs.simulatedOnly, latch = debug)
+            useSource(fusedSource())
 
-            // 2. time sync, so timestamps from this phone and the other one are comparable
-            offsetMs = NtpClient.measureOffsetMs()
-            FogDriveState.setClockOffset(offsetMs)
-            if (offsetMs == null) FogDriveState.setMessage("Time sync failed: trials will not be measured")
+            // 2. time sync, so timestamps from this phone and the other one are comparable. NTP first, then an HTTPS Date header (FE-09);
+            //    if both fail the screens say the clock is not verified, and it is tried again every minute until it works
+            launch { keepClockSynced() }
 
             if (cfg == null) {
-                FogDriveState.setMessage("GPS on. Not linked to AWS: assets/config.json is missing (run scripts/write_config.py, then rebuild)")
+                FogDriveState.setMessage("GPS on. Not linked to AWS: assets/config.json is missing (run scripts/write_config.py, then rebuild)", persistent = true)
                 while (isActive) delay(60_000L)
             }
             cfg!!
 
-            // 3. identity and MQTT
+            // 3. identity and MQTT. A failed sign-in is retried with a bounded back-off until it works or Stop is pressed (FE-02)
             val cognito = CognitoCredentials(cfg.region, cfg.identityPoolId, HttpsPost())
             val cache = CredentialCache({ cognito.fetch(prefs.identityId) }, { System.currentTimeMillis() / 1000 })
-            val creds = runCatching { cache.get() }.getOrElse {
-                FogDriveState.setMessage("Sign-in failed: ${it.message}"); return@launch
-            }
+            val job = coroutineContext[Job]
+            val creds = withContext(Dispatchers.IO) {
+                AuthRetry.run(
+                    cancelled = { job?.isActive != true }, sleep = { Thread.sleep(it) },
+                    onFailure = { n, e, wait -> FogDriveState.setMessage("Sign-in failed (${e.message ?: e.javaClass.simpleName}). Retrying in ${wait / 1000} s (attempt $n).", persistent = true) },
+                ) { cache.get() }
+            } ?: return@launch
+            FogDriveState.setMessage(null)
             prefs.identityId = creds.identityId
             identity = creds
             val clientId = creds.identityId
@@ -148,38 +192,84 @@ class FogDriveService : Service() {
                 },
                 scope = scope,
             )
+            if (!isActive) return@launch                  // Stop arrived during sign-in: no connection is made
             mqtt = client
             link = client
             client.connect()
             launch { watchConnection(client) }
             // the pipeline was built with a provisional id when no identity was saved yet: rebuild with the real one
             if (device != clientId) pipeline = newPipeline(clientId)
+            awaitCancellation()
+        }
+    }
 
-            // 4. keep the clock offset fresh
-            while (isActive) {
-                delay(10 * 60_000L)
-                offsetMs = NtpClient.measureOffsetMs() ?: offsetMs
-                FogDriveState.setClockOffset(offsetMs)
-            }
+    private fun fusedSource() = FusedSource(this@FogDriveService, { offsetMs ?: 0L }, guard!!, { FogDriveState.replay.value })
+
+    /** Permission and the location switch can change while Fog Drive runs (FE-07, FE-08): read them every second. */
+    private suspend fun watchEnvironment() {
+        while (scope.isActive) {
+            FogDriveState.setLocationEnv(hasLocationPermission(), locationServicesOn())
+            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            FogDriveState.setAudio(org.kohra.reliability.AudioHealth.status(am.getStreamVolume(android.media.AudioManager.STREAM_ALARM), am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM)))
+            delay(1_000)
+        }
+    }
+
+    private suspend fun keepClockSynced() {
+        while (scope.isActive) {
+            val ntp = withContext(Dispatchers.IO) { NtpClient.measureOffsetMs() }
+            val http = if (ntp == null) withContext(Dispatchers.IO) { HttpsDate.offsetMs() } else null
+            if (ntp != null) httpOffsetMs = null else if (http != null) httpOffsetMs = http
+            offsetMs = ntp ?: http ?: offsetMs
+            val status = ClockHealth.status(ntp, httpOffsetMs)
+            FogDriveState.setClock(status)
+            FogDriveState.setClockOffset(offsetMs)
+            delay(if (status.verified) 10 * 60_000L else 60_000L)
         }
     }
 
     private fun stopDrive() {
+        driveJob?.cancel(); driveJob = null          // a sign-in or connection still in flight is abandoned (FE-22)
+        sosJob?.cancel(); sosJob = null
         source?.stop(); source = null
-        mqtt?.disconnect(); mqtt = null
+        val m = mqtt; mqtt = null; link = null
+        if (m != null) ioExecutor.execute { runCatching { m.disconnect() } }
         FogDriveState.setRunning(false); FogDriveState.setReplay(false); FogDriveState.showAlert(null); FogDriveState.setAhead(null)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() { scope.cancel(); ioExecutor.shutdown(); super.onDestroy() }
 
     private fun useSource(next: LocationSource) {
         source?.stop()
         source = next
-        next.start { f ->
-            FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg)
-            pipeline?.onFix(f)
+        try {
+            next.start { f ->
+                FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg, f.speedKnown)
+                pipeline?.onFix(f)
+            }
+        } catch (e: SecurityException) {                 // the permission was withdrawn between the check and the request
+            FogDriveState.setLocationEnv(false, locationServicesOn())
+            FogDriveState.setMessage("Location permission was removed: alerts paused.", persistent = true)
+        }
+    }
+
+    // ---------------------------------------------------------------- SOS (FE-04)
+
+    /** Sends a stop alert and reports the truth: sending, handed over / acknowledged by the broker, or NOT SENT. Retries for 20 s while the fix stays fresh and stopped. */
+    private fun startSos() {
+        if (sosJob?.isActive == true) return
+        val p = pipeline
+        if (p == null) { FogDriveState.setSos(SosUi.refused(SosUi.Refusal.NO_FIX)); return }
+        sosJob = scope.launch(Dispatchers.IO) {
+            val job = coroutineContext[Job]
+            org.kohra.reliability.SosSender(
+                prepare = { p.prepareSos(networkNow()) },
+                send = { topic, json -> outbox.publishAwait(topic, json, 1, 4_000L) },
+                report = { FogDriveState.setSos(it) },
+                nowMs = { System.currentTimeMillis() }, sleep = { Thread.sleep(it) }, windowMs = SOS_RETRY_WINDOW_MS,
+            ).run(cancelled = { job?.isActive != true })
         }
     }
 
@@ -199,7 +289,7 @@ class FogDriveService : Service() {
         val a = runCatching { Alert.parse(json) }.getOrNull() ?: return
         if (!handler.shouldPlay(a, networkNow())) return             // expired, duplicate, or replay mismatch
         FogDriveState.showAlert(FogDriveState.AlertShown(a, System.currentTimeMillis()))
-        showAlertOnMap(a)
+        // no marker, path or countdown on the map: the alert carries a distance RANGE (a bucket), not a position (FE-10)
         showAlertNotification(a)
         player.play(handler.clipFor(a), handler.hasVoice(a)) {
             val device = identity?.identityId ?: return@play
@@ -208,36 +298,17 @@ class FogDriveService : Service() {
         }
     }
 
-    /**
-     * Mark "about N metres ahead" on the map for two minutes. Display only, and only for CONFIRMED: a POSSIBLE
-     * alert (one stop, not confirmed) gets the amber caution card without any place or distance.
-     */
-    private fun showAlertOnMap(a: Alert) {
-        if (a.level != "CONFIRMED") return
-        val here = FogDriveState.position.value ?: return
-        val ahead = runCatching { road.from(here.lat, here.lon, FogDriveState.headingDeg, a.distanceBucketM) }.getOrNull()
-        FogDriveState.setAhead(ahead)
-        scope.launch {
-            delay(org.kohra.ui.UiRules.HAZARD_ON_MAP_MS)
-            if (FogDriveState.ahead.value === ahead) FogDriveState.setAhead(null)
-        }
-    }
-
     private fun onControlMessage(json: String) {
-        val j = runCatching { JSONObject(json) }.getOrNull() ?: return
-        if (j.optString("cmd") != "START_REPLAY") return
-        trialId = j.optString("trialId")
-        startReplay(j.getString("traceId"), j.getLong("startAtMs"), trialId)
+        // a malformed message gives null and never throws on the MQTT thread (FE-27)
+        val cmd = org.kohra.net.ControlMessage.parseReplay(json) ?: return
+        trialId = cmd.trialId
+        startReplay(cmd.traceId, cmd.startAtMs, trialId)
     }
 
     private fun onFogMessage(corridorId: String, json: String) {
-        val j = runCatching { JSONObject(json) }.getOrNull() ?: return
-        val airport = j.optJSONObject("observed")?.let { AirportReading(it.optString("station"), it.optInt("visibilityM"), it.optString("observedAt").ifEmpty { null }) }?.takeIf { it.station.isNotEmpty() }
-        FogDriveState.setFogRisk(fog.update(corridorId, j.optBoolean("armed"), j.optInt("visibilityM"), airport))
-        FogDriveState.setCorridorFog(
-            corridorId,
-            org.kohra.net.CorridorFog(j.optBoolean("armed"), j.optInt("visibilityM"), j.optString("validAt"), airport, System.currentTimeMillis()),
-        )
+        // no visibility in the message is not "0 m" and not "clear": it is ignored (FE-01, FE-27)
+        val fog = org.kohra.net.FogMessage.parse(json, System.currentTimeMillis()) ?: return
+        FogDriveState.setCorridorFog(corridorId, fog)
     }
 
     /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */
@@ -256,21 +327,28 @@ class FogDriveService : Service() {
         val src = ReplaySource(csv, clock = { networkNow() })
         source?.stop(); source = src
         FogDriveState.setMessage(null)
-        src.startAt(startAtMs, onEnd = { FogDriveState.replayFinished() }) { f ->
+        src.startAt(startAtMs, onEnd = { scope.launch { endReplay(src) } }) { f ->
             FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg)
             pipeline?.onFix(f)
         }
     }
 
-    // ---------------------------------------------------------------- helpers
-
-    private val road: RoadAhead by lazy {
-        RoadAhead(
-            (assets.list("corridors") ?: emptyArray())
-                .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
-                .map { assets.open("corridors/$it").bufferedReader().readText() },
-        )
+    /**
+     * The replay is over (FE-11): leave replay mode and hand the location back to the SAME guard as before, so "simulated only" and the
+     * latch still apply and no real fix can slip into the pipeline. Does nothing if Stop already ended the drive or another source took over.
+     */
+    /**
+     * A replay ends by STOPPING Fog Drive: the same path as the Stop button. It never switches to the live location source on its own,
+     * so finishing a test cannot start real GPS collection or live publishing. The user starts a new drive with a visible tap.
+     */
+    private fun endReplay(finished: LocationSource) {
+        if (source !== finished || !FogDriveState.running.value) return
+        trialId = null
+        stopDrive()
+        FogDriveState.replayFinished()
     }
+
+    // ---------------------------------------------------------------- helpers
 
     private fun corridorIds(): List<String> =
         (assets.list("corridors") ?: emptyArray())
@@ -305,7 +383,7 @@ class FogDriveService : Service() {
     private fun showAlertNotification(a: Alert) {
         ensureChannels()
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val text = if (a.level == "POSSIBLE") "Traffic ahead may be slow" else "Careful! Vehicles stopped ${a.distanceBucketM} m ahead. Reduce speed."
+        val text = if (a.level == "POSSIBLE") "Traffic ahead may be slow" else "Careful! ${AlertDistance.sentence(a.distanceBucketM)}. Reduce speed."
         val n = NotificationCompat.Builder(this, CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("Kohra Alert").setContentText(text).setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM).setFullScreenIntent(open, true).setAutoCancel(true).build()
@@ -319,6 +397,7 @@ class FogDriveService : Service() {
     }
 
     companion object {
+        private const val SOS_RETRY_WINDOW_MS = 20_000L
         const val ACTION_STOP = "org.kohra.STOP"
         const val ACTION_SOS = "org.kohra.SOS"
         const val ACTION_TEST_REPLAY = "org.kohra.TEST_REPLAY"

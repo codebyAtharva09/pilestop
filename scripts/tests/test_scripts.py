@@ -78,10 +78,11 @@ class TestFogBacktest:
 
 
 class TestRenderClips:
-    def test_four_clips_with_the_ids_the_app_expects(self):
+    def test_one_generic_clip_that_states_no_point_distance(self):
         c = render_clips.clips()
-        assert list(c) == ["confirmed_500", "confirmed_1000", "confirmed_2000", "confirmed_3000"]
-        assert "500 metres" in c["confirmed_500"] and "3 kilometres" in c["confirmed_3000"]
+        assert list(c) == ["confirmed_generic"]
+        import re
+        assert not re.search(r"\d|metre|kilomet", c["confirmed_generic"])
 
     def test_wording_is_english_and_never_says_brake_or_immediately(self):
         for text in render_clips.clips().values():
