@@ -50,6 +50,8 @@ import org.kohra.nav.FogCoverage
 import org.kohra.nav.Place
 import org.kohra.nav.Places
 import org.kohra.net.CorridorFog
+import org.kohra.weather.FogWeather
+import org.kohra.weather.RouteReadiness
 import java.time.ZoneId
 
 /** One route choice with the numbers the screen shows; all from the router's answer or measured from it. */
@@ -88,6 +90,8 @@ fun FogDriveSheet(
     running: Boolean, replay: Boolean, speed: Float, acc: Float?, connected: Boolean, fogRisk: String?,
     message: String?, offline: Boolean, clockOffset: Long?, parked: Boolean,
     onStartStop: () -> Unit, onSos: () -> Unit, onReplay: (String) -> Unit,
+    corridorFog: Map<String, CorridorFog> = emptyMap(), nowMs: Long = 0L, decorate: Boolean = false,
+    preview: Boolean = false, onPreview: (Boolean) -> Unit = {},
 ) = SheetColumn {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
@@ -120,9 +124,21 @@ fun FogDriveSheet(
         StatusCard("GPS", gps, gpsTone, Modifier.weight(1f))
         StatusCard("NETWORK", if (running && connected) "Connected" else "Not connected", if (running && connected) Tone.Good else if (running) Tone.Warn else Tone.Neutral, Modifier.weight(1f))
     }
-    val fogText = fogRisk?.removePrefix("Fog risk")?.trim()?.trimStart(':')?.trim()?.replaceFirstChar { it.uppercase() } ?: "Waiting for forecast"
-    StatusCard("FOG RISK (FORECAST)", fogText, when (fogHighOf(fogRisk)) { null -> Tone.Neutral; true -> Tone.Warn; false -> Tone.Good }, Modifier.fillMaxWidth())
-    Muted("A forecast or an airport's reading, not the visibility measured on your road. Warnings come from vehicles that stopped ahead.")
+    if (parked) {
+        // parked and pre-drive: the weather intelligence card, the foggiest corridor first and in full, the other compact
+        val zone = ZoneId.systemDefault()
+        val ids = RouteReadiness.KNOWN
+        val order = ids.sortedWith(compareByDescending<String> { corridorFog[it]?.armed == true }.thenBy { corridorFog[it]?.visibilityM ?: Int.MAX_VALUE })
+        order.forEachIndexed { i, id ->
+            FogWeatherCard(FogWeather.build(id, corridorFog[id], nowMs, zone, replay), animate = decorate && i == 0, compact = i > 0)
+        }
+        Muted("Warnings come from vehicles that stopped ahead; the forecast does not replace them.")
+    } else {
+        // moving: only the compact risk indicator, as before
+        val fogText = fogRisk?.removePrefix("Fog risk")?.trim()?.trimStart(':')?.trim()?.replaceFirstChar { it.uppercase() } ?: "Waiting for forecast"
+        StatusCard("FOG RISK (REGIONAL ESTIMATE)", fogText, when (fogHighOf(fogRisk)) { null -> Tone.Neutral; true -> Tone.Warn; false -> Tone.Good }, Modifier.fillMaxWidth())
+        Muted("A forecast or an airport's reading, not the visibility measured on your road. Warnings come from vehicles that stopped ahead.")
+    }
 
     Button(
         onClick = onSos, enabled = running && UiRules.sosEnabled(speed),
@@ -150,6 +166,10 @@ fun FogDriveSheet(
                 OutlinedButton(onClick = { onReplay("dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Replay as approaching vehicle (second device)") }
             }
             Muted(if (clockOffset == null) "Clock not synced: trials will not be measured" else "Clock offset $clockOffset ms")
+            // a labelled SYNTHETIC stale forecast, only to review how a stale forecast looks; the real messages are untouched
+            OutlinedButton(onClick = { onPreview(!preview) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(if (preview) "Stop the synthetic weather preview" else "Preview a stale forecast (SYNTHETIC, not real weather)")
+            }
 
             // location source: with this on, only Android test-provider fixes are used, so a simulated run can never
             // take (or publish) the real position. It applies the next time Fog Drive starts.
@@ -292,6 +312,7 @@ fun PlanSheet(
     routes: List<RouteInfo>, selected: Int, busy: Boolean, error: String?, hasStops: Boolean,
     prefsAvoidTolls: Boolean, prefsAvoidHighways: Boolean, editable: Boolean,
     corridorFog: Map<String, CorridorFog>, nowMs: Long, startState: StartState, arrivalPossible: Boolean,
+    running: Boolean, connected: Boolean, accuracyM: Float?, replay: Boolean,
     onSelect: (Int) -> Unit, onAvoidTolls: (Boolean) -> Unit, onAvoidHighways: (Boolean) -> Unit,
     onStart: () -> Unit, onStartFogDrive: () -> Unit, onUseMyLocation: () -> Unit,
 ) = SheetColumn {
@@ -379,12 +400,17 @@ fun PlanSheet(
     }
     Muted("Preferences ask the router to avoid these where it can; it may still use them.")
 
-    // fog: measured coverage, then each used expressway's risk and how fresh its forecast is
+    // before Start: how much of the route has fog warnings, GPS, network and forecast readiness, and what is unknown
+    SectionTitle("Before you start")
+    ReadinessCard(
+        RouteReadiness.build(
+            route?.distanceM?.toInt(), route?.coverage ?: emptyList(), route?.near ?: emptySet(),
+            running, connected, accuracyM, corridorFog, RouteReadiness.KNOWN, nowMs, zone, replay,
+        ),
+    )
     if (route != null) {
-        SectionTitle("Fog warnings on this route")
-        UiRules.coverageLines(route.coverage, route.distanceM, route.near).forEach { Text(it, fontSize = 14.sp) }
         (route.coverage.filter { it.metres >= 100 }.map { it.corridorId } + route.near).distinct()
-            .forEach { id -> FogRow(id, corridorFog[id], nowMs, zone) }
+            .forEach { id -> FogWeatherCard(FogWeather.build(id, corridorFog[id], nowMs, zone, replay), animate = false, compact = true) }
     }
 }
 
@@ -406,6 +432,7 @@ fun LayersSheetContent(
     controller: MapController, hazardLine: String, corridorIds: List<String>,
     corridorFog: Map<String, CorridorFog>, nowMs: Long,
     appearance: Appearance = Appearance.DEFAULT, canChangeAppearance: Boolean = true, onAppearance: (Appearance) -> Unit = {},
+    replay: Boolean = false, decorate: Boolean = false, weatherControls: Boolean = true,
 ) = SheetColumn {
     Text("Map and appearance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     // the choice is kept across restarts; the map style and every screen follow it at once, without touching navigation
@@ -436,14 +463,30 @@ fun LayersSheetContent(
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
+            Text("Fog forecast points")
+            Muted("Labelled points where a forecast or an airport report applies. Not fog areas")
+        }
+        Switch(
+            checked = controller.fogPoints, onCheckedChange = { controller.fogPoints = it }, enabled = weatherControls,
+            colors = SwitchDefaults.colors(checkedTrackColor = KohraColors.Good),
+        )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             Text("Confirmed hazards")
             Muted(hazardLine)
         }
         Text("Always on", color = KohraColors.TextMuted, fontSize = 13.sp)
     }
-    SectionTitle("Fog risk")
-    corridorIds.forEach { FogRow(it, corridorFog[it], nowMs, ZoneId.systemDefault()) }
-    Muted("Fog risk is a forecast or an airport's reading for each expressway, not the visibility measured on the road. The map does not draw fog areas, and it shows no live traffic.")
+    SectionTitle("Fog forecast")
+    val zone = ZoneId.systemDefault()
+    val lead = FogWeather.primary(corridorIds, corridorFog)
+    corridorIds.sortedBy { if (it == lead) 0 else 1 }.forEach {
+        FogWeatherCard(FogWeather.build(it, corridorFog[it], nowMs, zone, replay), animate = decorate && it == lead, compact = it != lead)
+    }
+    Muted("Fog risk is a forecast or an airport's report for each expressway, not the visibility measured on the road. No fog areas are drawn: the data has no geographic extent beyond these points. The map shows no live traffic.")
+    SectionTitle("Legend")
+    MapLegend()
 }
 
 @Composable

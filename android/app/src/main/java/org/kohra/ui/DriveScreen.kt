@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -101,7 +102,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val lastConnected by FogDriveState.lastConnectedMs.collectAsState()
     val offset by FogDriveState.clockOffsetMs.collectAsState()
     val fogRisk by FogDriveState.fogRisk.collectAsState()
-    val corridorFog by FogDriveState.corridorFog.collectAsState()
+    val realFog by FogDriveState.corridorFog.collectAsState()
+    val weatherPreview by FogDriveState.weatherPreview.collectAsState()
     val shown by FogDriveState.alert.collectAsState()
     val message by FogDriveState.message.collectAsState()
     val positionRaw by FogDriveState.position.collectAsState()
@@ -165,6 +167,25 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
 
     // the hazard shown on the map and in navigation, after the full-screen warning (UiRules.mapHazard)
     val hazard = UiRules.mapHazard(lastConfirmed?.shownAtMs, lastPossible?.shownAtMs, now)
+
+    // the fog messages every weather screen reads: the real ones, or (debug builds, asked for) a labelled SYNTHETIC stale pair
+    val syntheticFog = remember(weatherPreview) { if (weatherPreview) syntheticStaleFog(System.currentTimeMillis()) else emptyMap() }
+    val corridorFog = if (weatherPreview) syntheticFog else realFog
+    val weatherZone = remember { java.time.ZoneId.systemDefault() }
+    // where the weather points go: the backend's own sample point (the middle one) of each corridor file
+    val fogAnchors = remember {
+        (ctx.assets.list("corridors") ?: emptyArray())
+            .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
+            .mapNotNull { f ->
+                org.kohra.weather.WeatherMap.samplePoints(ctx.assets.open("corridors/$f").bufferedReader().use { r -> r.readText() })
+                    .getOrNull(1)?.let { f.removeSuffix(".geojson") to it }
+            }.toMap()
+    }
+    val weatherJson = remember(corridorFog, now / 30_000) {
+        org.kohra.weather.WeatherMap.geoJson(org.kohra.weather.WeatherMap.points(fogAnchors, corridorFog, now, weatherZone))
+    }
+    // decorative weather graphics only while parked and with no hazard on the screen: the warning comes first
+    val decorate = org.kohra.weather.FogWeather.decorationsAllowed(moving = !parked, hazard = hazard)
     val remainingM = ahead?.let { a -> position?.let { RoadAhead.remainingM(a, it) } }
     val hazardText = when {
         hazard != UiRules.MapHazard.CONFIRMED -> null
@@ -302,6 +323,11 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
             LaunchedEffect(mode) { runCatching { sheetState.partialExpand() } }
             // once the vehicle moves, an expanded sheet folds back so it never covers the map the driver is following
             LaunchedEffect(parked) { if (!parked) runCatching { sheetState.partialExpand() } }
+            // a full-width sheet (a phone) covers the whole map once it is up, so the map credit moves into the sheet's own bottom edge
+            val sheetTopDp = runCatching { sheetState.requireOffset() }.getOrNull()?.let { with(density) { it.toDp() } }
+            val fullWidthSheet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 640
+            val creditInSheet = fullWidthSheet && sheetTopDp != null && sheetTopDp < CREDIT_COMPACT_BELOW
+            var creditDialog by remember { mutableStateOf(false) }
             val peek = when (mode) {
                 Mode.EXPLORE -> 158.dp
                 Mode.NEARBY -> 290.dp
@@ -319,6 +345,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                 sheetContent = {
                     // keep the sheet clear of the system bars and the gesture-navigation bar
                     Box(Modifier.navigationBarsPadding()) {
+                    Box(Modifier.padding(bottom = if (creditInSheet) 30.dp else 0.dp)) {
                     when (mode) {
                         Mode.EXPLORE, Mode.NAVIGATE -> FogDriveSheet(
                             running, replay, speed, acc, connected, fogRisk, message,
@@ -326,6 +353,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
                             onSos = { send(FogDriveService.ACTION_SOS) },
                             onReplay = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to it) },
+                            corridorFog = corridorFog, nowMs = now, decorate = decorate,
+                            preview = weatherPreview, onPreview = { FogDriveState.setWeatherPreview(it) },
                         )
                         Mode.NEARBY -> NearbySheet(
                             category ?: Places.Category.FUEL, fromYou = position != null, busy = nearbyBusy, error = nearbyError,
@@ -355,6 +384,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                 infos, selected, routing, routeError, stops.isNotEmpty(),
                                 routePrefs.avoidTolls, routePrefs.avoidHighways, editable = parked,
                                 corridorFog = corridorFog, nowMs = now, startState = startState, arrivalPossible = origin == null,
+                                running = running, connected = connected, accuracyM = acc, replay = replay,
                                 onSelect = { selected = it },
                                 onAvoidTolls = { routePrefs = routePrefs.copy(avoidTolls = it) },
                                 onAvoidHighways = { routePrefs = routePrefs.copy(avoidHighways = it) },
@@ -369,7 +399,23 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             )
                         }
                     }
-                                    }
+                    }
+                    if (creditInSheet) {
+                        androidx.compose.material3.Text(
+                            "© OSM ⓘ",
+                            Modifier.align(Alignment.BottomEnd).clickable { creditDialog = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = KohraColors.TextMuted, fontSize = 11.sp,
+                        )
+                    }
+                    if (creditDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { creditDialog = false },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = { creditDialog = false }) { androidx.compose.material3.Text("Close") } },
+                            title = { androidx.compose.material3.Text("Map credits") },
+                            text = { androidx.compose.material3.Text(MapStyle.credit(controller.satellite)) },
+                        )
+                    }
+                    }
                 },
             ) { _ ->
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -400,13 +446,18 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         },
                         onRouteTap = { if (mode == Mode.PLAN) selected = it },
                         modifier = Modifier.fillMaxSize(),
+                        weather = weatherJson,
                         // the required map credit rides on the top edge of the sheet, peeking or dragged up, so it is never
                         // under the sheet or the gesture bar
                         creditLift = run {
                             val top = runCatching { sheetState.requireOffset() }.getOrNull()
-                            if (top != null) with(density) { (constraints.maxHeight - top).coerceAtLeast(0f).toDp() }
-                            else peek + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val lift = if (top != null) with(density) { (constraints.maxHeight - top).coerceAtLeast(0f).toDp() } else peek + bar
+                            // a sheet dragged up that far would carry the full credit under the controls and the search bar, and the sheet
+                            // is narrower than the screen so it would also be half under the sheet: the short credit takes the free corner
+                            if (maxHeight - lift < CREDIT_COMPACT_BELOW) (if (fullWidthSheet) 0.dp else bar + 4.dp) else lift
                         },
+                        creditCompact = !fullWidthSheet && sheetTopDp != null && sheetTopDp < CREDIT_COMPACT_BELOW,
                     )
 
                     // floating controls, clear of the status bar and cut-outs
@@ -497,6 +548,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now,
                     appearance = appearance, canChangeAppearance = Appearance.canChangeByHand(parked, mode == Mode.NAVIGATE),
                     onAppearance = onAppearance,
+                    replay = replay, decorate = decorate,
+                    weatherControls = org.kohra.weather.FogWeather.controlsAvailable(parked, mode == Mode.NAVIGATE),
                 )
             }
         }
@@ -555,3 +608,19 @@ private fun straightM(a: RoadAhead.Point, b: RoadAhead.Point): Double {
     val h = sin(dLat / 2) * sin(dLat / 2) + cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) * sin(dLon / 2) * sin(dLon / 2)
     return 2 * r * atan2(sqrt(h), sqrt(1 - h))
 }
+
+
+/** Debug-only preview data, labelled SYNTHETIC wherever it shows: a stale forecast for each corridor (one that was HIGH). Never sent anywhere. */
+private fun syntheticStaleFog(nowMs: Long): Map<String, org.kohra.net.CorridorFog> {
+    val ist = java.time.ZoneOffset.ofHoursMinutes(5, 30)
+    val old = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs - 5 * 3_600_000L), ist)
+        .truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString()
+    val received = nowMs - 5 * 3_600_000L
+    return mapOf(
+        "dme-nuh" to org.kohra.net.CorridorFog(true, 400, old, null, received, synthetic = true),
+        "yew-mathura" to org.kohra.net.CorridorFog(false, 3200, old, null, received, synthetic = true),
+    )
+}
+
+/** A sheet whose top edge is higher than this (measured from the top of the screen) shows the short map credit. */
+private val CREDIT_COMPACT_BELOW = 340.dp
