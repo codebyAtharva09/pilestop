@@ -153,6 +153,24 @@ describe('alarms on the alert path', () => {
   });
 });
 
+describe('failures the function-level alarm cannot see', () => {
+  test('a stop that fails after Lambda\'s one retry goes to a 7-day queue, with an alarm on the queue', () => {
+    t.hasResourceProperties('AWS::SQS::Queue', { MessageRetentionPeriod: 7 * 24 * 3600 });
+    const cfg = Object.values(t.findResources('AWS::Lambda::EventInvokeConfig')) as any[];
+    expect(cfg).toHaveLength(1);
+    expect(cfg[0].Properties).toMatchObject({ MaximumEventAgeInSeconds: 120, MaximumRetryAttempts: 1 });
+    expect(JSON.stringify(cfg[0].Properties.DestinationConfig.OnFailure)).toContain('FailedStops');
+    t.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'AWS/SQS', MetricName: 'ApproximateNumberOfMessagesVisible', Threshold: 1, TreatMissingData: 'notBreaching' });
+  });
+
+  test('an alert that could not be delivered after all retries, and a workflow that could not be started, each count a log event and raise an alarm', () => {
+    for (const [evt, metric] of [['alert_delivery_exhausted', 'AlertDeliveryExhaustedCount'], ['workflow_start_failed', 'WorkflowStartFailedCount']]) {
+      t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: `{ $.evt = "${evt}" }`, MetricTransformations: [{ MetricNamespace: 'Kohra', MetricName: metric, MetricValue: '1', DefaultValue: 0 }] });
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'Kohra', MetricName: metric, Threshold: 1, TreatMissingData: 'notBreaching' });
+    }
+  });
+});
+
 describe('public view and archive', () => {
   test('the archive bucket is private, encrypted, TLS only and empties itself after 7 days', () => {
     t.hasResourceProperties('AWS::S3::Bucket', {

@@ -7,17 +7,24 @@ import org.kohra.net.Alert
  *
  *  - An alert received late (after expiresAt = t3 + 30 s) is stale and must never play: the vehicle
  *    may be past the stop by then, and a late warning could cause harsh braking.
- *  - The same alertId arriving twice (MQTT QoS 1 redelivery) plays once.
+ *  - The same alertId arriving twice (MQTT QoS 1 redelivery, or the server retrying a publish) plays once. Only a repeat of the
+ *    same alertId is suppressed: a legitimate update has a NEW alertId (the POSSIBLE chime is followed by the CONFIRMED voice
+ *    for the same incident) and always plays.
+ *  - A late POSSIBLE chime for an incident whose CONFIRMED warning has already played is dropped: it must never sound like a downgrade.
  *  - A replay alert only plays on a phone in replay mode, and a real alert never plays on a phone in
  *    replay mode, so a test can never warn a real driver and the reverse.
  */
 class AlertHandler(private val inReplayMode: () -> Boolean = { false }) {
     private val seen = LinkedHashSet<String>()
+    private val confirmedIncidents = LinkedHashSet<String>()
 
     fun shouldPlay(a: Alert, nowMs: Long): Boolean {
         if (nowMs > a.expiresAt) return false
         if (a.replay != inReplayMode()) return false
-        return seen.add(a.alertId).also { if (seen.size > 200) seen.remove(seen.first()) }
+        if (a.level == "POSSIBLE" && a.incidentId in confirmedIncidents) return false
+        val first = seen.add(a.alertId).also { if (seen.size > 200) seen.remove(seen.first()) }
+        if (first && a.level == "CONFIRMED") confirmedIncidents.add(a.incidentId).also { if (confirmedIncidents.size > 50) confirmedIncidents.remove(confirmedIncidents.first()) }
+        return first
     }
 
     /**

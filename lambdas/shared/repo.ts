@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { AlertSent, Decision, Incident, Level, Position } from './types';
 
 /** Everything the Lambdas need from DynamoDB. A DynamoRepo for AWS, a MemoryRepo in the tests. */
@@ -15,6 +15,13 @@ export interface Repo {
   /** Write once per (incident, device). With `upgradeFrom`, allow replacing a row of that level (POSSIBLE -> CONFIRMED). */
   putAlertSent(a: AlertSent, upgradeFrom?: Level): Promise<boolean>;
   getAlertSent(incidentId: string, deviceId: string): Promise<AlertSent | undefined>;
+  /**
+   * Take the retry lease on a PENDING alert row (same alertId, fewer than `maxAttempts` tries so far, no live lease).
+   * False if another worker holds the lease, the alert was already delivered, was replaced by an upgrade, or ran out of tries.
+   */
+  claimAlertRetry(incidentId: string, deviceId: string, alertId: string, now: number, leaseMs: number, maxAttempts: number): Promise<boolean>;
+  /** Record a successful publish. Only changes the row if it still holds this alertId. */
+  markAlertSent(incidentId: string, deviceId: string, alertId: string): Promise<void>;
   /** Latest position of every device in these geohash cells with ts >= sinceTs (GSI1). */
   positionsInCells(cells: string[], sinceTs: number): Promise<Position[]>;
   latestPosition(deviceId: string): Promise<Position | undefined>;
@@ -88,6 +95,35 @@ export class DynamoRepo implements Repo {
     } catch (e) {
       if (isConditionFailure(e)) return false;
       throw e;
+    }
+  }
+
+  async claimAlertRetry(incidentId: string, deviceId: string, alertId: string, now: number, leaseMs: number, maxAttempts: number) {
+    try {
+      await this.doc.send(new UpdateCommand({
+        TableName: this.t.alertsSent, Key: { incidentId, deviceId },
+        UpdateExpression: 'SET leaseUntil = :until, attempts = if_not_exists(attempts, :zero) + :one',
+        ConditionExpression: 'alertId = :a AND #s = :pending AND (attribute_not_exists(leaseUntil) OR leaseUntil < :now) AND (attribute_not_exists(attempts) OR attempts < :max)',
+        ExpressionAttributeNames: { '#s': 'status' },
+        ExpressionAttributeValues: { ':a': alertId, ':pending': 'PENDING', ':now': now, ':until': now + leaseMs, ':zero': 0, ':one': 1, ':max': maxAttempts },
+      }));
+      return true;
+    } catch (e) {
+      if (isConditionFailure(e)) return false;
+      throw e;
+    }
+  }
+
+  async markAlertSent(incidentId: string, deviceId: string, alertId: string) {
+    try {
+      await this.doc.send(new UpdateCommand({
+        TableName: this.t.alertsSent, Key: { incidentId, deviceId },
+        UpdateExpression: 'SET #s = :sent REMOVE leaseUntil',
+        ConditionExpression: 'alertId = :a',
+        ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':sent': 'SENT', ':a': alertId },
+      }));
+    } catch (e) {
+      if (!isConditionFailure(e)) throw e;   // the row was replaced by an upgrade: nothing to mark
     }
   }
 

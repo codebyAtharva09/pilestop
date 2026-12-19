@@ -44,6 +44,8 @@ def main() -> int:
     print(f"Read from the deployed stack `KohraAlert` in `{REGION}` on {now:%d %b %Y %H:%M} UTC by `scripts/aws_evidence.py` (read only). "
           "Account ids, endpoints and the API address are masked.\n")
     print(f"Stack status: **{stack['StackStatus']}**, last updated {stack.get('LastUpdatedTime', stack['CreationTime']):%d %b %Y %H:%M} UTC.\n")
+    print("This is a snapshot of the account at the time above. It shows what is deployed, not what is in the repository: compare the "
+          "last-updated time with the latest commit, and regenerate it after any deploy.\n")
 
     print("## What is deployed\n")
     print(table(sorted(([k.replace("AWS::", ""), v] for k, v in kinds.items())), ["Resource type", "Count"]) + "\n")

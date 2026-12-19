@@ -47,9 +47,27 @@ class TestLatencyReport:
         assert s["n"] == 0 and s["p95"] is None
         assert "no data" in lr.render(s)
 
-    def test_fewer_than_50_trials_is_flagged(self):
-        assert "NOT ENOUGH TRIALS" in lr.render(lr.summarise([trial(1500)] * 49))
-        assert "NOT ENOUGH TRIALS" not in lr.render(lr.summarise([trial(1500)] * 50))
+    def test_fewer_than_50_trials_is_flagged_as_a_small_sample_not_hidden(self):
+        small = lr.render(lr.summarise([trial(1500)] * 49))
+        assert "SMALL SAMPLE: 49 trials" in small and "never as a guarantee" in small
+        assert "1500 ms" in small                      # the number is still printed: the sample size is what is flagged
+        assert "SMALL SAMPLE" not in lr.render(lr.summarise([trial(1500)] * 50))
+
+    def test_stages_add_up_to_end_to_end(self):
+        s = lr.summarise([trial(1000, cloud=300)])
+        assert s["to_aws"]["p50"] == 200 and s["cloud"]["p50"] == 300 and s["p50"] == 1000
+        assert s["to_sound"]["p50"] == 1000 - 200 - 300      # t4 - t3
+
+    def test_a_run_that_joined_an_older_incident_is_counted_and_only_dropped_on_request(self):
+        rows = [trial(900)] * 3 + [dict(trial(900), t0=-60_000)]          # t1 - t0 = 60 s: the incident was opened a minute earlier
+        kept, dropped = lr.summarise(rows), lr.summarise(rows, exclude_joined=True)
+        assert kept["n"] == 4 and kept["joined_older"] == 1
+        assert dropped["n"] == 3 and dropped["joined_older"] == 1
+        assert "INCLUDED" in lr.render(kept) and "left out" in lr.render(dropped)
+
+    def test_no_clock_offset_is_always_left_out_and_counted(self):
+        s = lr.summarise([trial(900)] * 2 + [trial(900, offset=None)])
+        assert s["n"] == 2 and s["excluded"] == 1
 
     def test_bad_p(self):
         with pytest.raises(ValueError):

@@ -38,6 +38,23 @@ class AlertHandlerTest {
         assertTrue(h.shouldPlay(base, base.expiresAt))
     }
 
+    @Test fun `a legitimate update plays even though a repeat of the earlier alertId does not`() {
+        val h = AlertHandler()
+        val possible = base.copy(alertId = "p1", level = "POSSIBLE", clipId = "possible_chime")
+        val confirmed = base.copy(alertId = "c1", level = "CONFIRMED")
+        assertTrue(h.shouldPlay(possible, 200))                 // the chime
+        assertFalse(h.shouldPlay(possible, 210))                // a retry of the same chime: silent
+        assertTrue(h.shouldPlay(confirmed, 220))                // the upgrade has a new alertId: it plays
+        assertFalse(h.shouldPlay(confirmed, 230))               // and its own repeat does not
+    }
+
+    @Test fun `a late POSSIBLE chime after the CONFIRMED warning is dropped, and another incident is unaffected`() {
+        val h = AlertHandler()
+        assertTrue(h.shouldPlay(base.copy(alertId = "c1", incidentId = "i1", level = "CONFIRMED"), 200))
+        assertFalse(h.shouldPlay(base.copy(alertId = "p-late", incidentId = "i1", level = "POSSIBLE", clipId = "possible_chime"), 210))
+        assertTrue(h.shouldPlay(base.copy(alertId = "p-other", incidentId = "i2", level = "POSSIBLE", clipId = "possible_chime"), 220))
+    }
+
     @Test fun `a stale alert does not use up its id`() {
         val h = AlertHandler()
         h.shouldPlay(base, base.expiresAt + 5)

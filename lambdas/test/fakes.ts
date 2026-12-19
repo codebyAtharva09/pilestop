@@ -47,6 +47,18 @@ export class MemoryRepo implements Repo {
     return true;
   }
   async getAlertSent(incidentId: string, deviceId: string) { return this.alerts.get(`${incidentId}#${deviceId}`); }
+  async claimAlertRetry(incidentId: string, deviceId: string, alertId: string, now: number, leaseMs: number, maxAttempts: number) {
+    const cur = this.alerts.get(`${incidentId}#${deviceId}`);
+    if (!cur || cur.alertId !== alertId || cur.status !== 'PENDING') return false;
+    if (cur.leaseUntil !== undefined && cur.leaseUntil >= now) return false;
+    if ((cur.attempts ?? 0) >= maxAttempts) return false;
+    this.alerts.set(`${incidentId}#${deviceId}`, { ...cur, leaseUntil: now + leaseMs, attempts: (cur.attempts ?? 0) + 1 });
+    return true;
+  }
+  async markAlertSent(incidentId: string, deviceId: string, alertId: string) {
+    const cur = this.alerts.get(`${incidentId}#${deviceId}`);
+    if (cur && cur.alertId === alertId) { const { leaseUntil: _l, ...rest } = cur; this.alerts.set(`${incidentId}#${deviceId}`, { ...rest, status: 'SENT' }); }
+  }
   async positionsInCells(cells: string[], sinceTs: number) {
     return [...this.positions.values()].filter((p) => cells.includes(p.geohash5) && p.ts >= sinceTs);
   }

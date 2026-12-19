@@ -25,7 +25,21 @@ export function isArmed(hourlyVisibilityM: number[], nowIst: Date): boolean {
 
 /** What an airport measured (METAR). */
 export type Observation = { station: string; visibilityM: number; observedAt: string };
-export type FogMessage = { corridorId: string; visibilityM: number; armed: boolean; source: 'open-meteo'; validAt: string; observed?: Observation };
+/**
+ * The retained fog state of one road (topic kohra/fog/{corridorId}). The freshness contract:
+ *  - status OK: at least one source (forecast, airport report) was read in this run. `forecastVisibilityM` is the forecast alone
+ *    (null if only the airport could be read) and `observed` is the airport alone, so the two stay distinguishable;
+ *    `visibilityM` is the lowest of both.
+ *  - status UNAVAILABLE: this run could read neither. It is PUBLISHED (retained) so a phone never keeps showing an older
+ *    reading as if it were current. `visibilityM` and `forecastVisibilityM` are null and `armed` is false.
+ *  - `issuedAt` is when this message was made, `validAt` the start of the forecast hour it describes. A phone treats the
+ *    message as stale once either is too old (see FogForecasts in the Android core).
+ */
+export type FogMessage = {
+  corridorId: string; status: 'OK' | 'UNAVAILABLE';
+  visibilityM: number | null; forecastVisibilityM: number | null;
+  armed: boolean; source: 'open-meteo'; validAt: string; issuedAt: string; observed?: Observation;
+};
 
 /** The airport nearest to each corridor: Delhi for the Delhi-Mumbai Expressway at Nuh, Agra for the Yamuna Expressway at Mathura. */
 export const OBSERVATION_STATIONS: Record<string, string> = { 'dme-nuh': 'VIDP', 'yew-mathura': 'VIAG' };
@@ -94,7 +108,7 @@ export async function refreshFog(deps: FogDeps, ids: string[] = CORRIDOR_IDS): P
         const v = currentHourVisibility(await deps.fetchJson(forecastUrl(lat, lon)), now);
         if (v !== undefined) readings.push(v);
       } catch {
-        // a failed point is simply missing; with no readings at all the gate is not armed and nothing is published
+        // a failed point is simply missing; with no readings at all an UNAVAILABLE message is published (below)
       }
     }
     // what the nearest airport measured, if it can be had: real fog beats a forecast that missed it
@@ -103,13 +117,18 @@ export async function refreshFog(deps: FogDeps, ids: string[] = CORRIDOR_IDS): P
     if (station && deps.fetchText) {
       try { observed = parseMetarVisibility(await deps.fetchText(metarUrl(station)), now); } catch { /* the forecast alone is used */ }
     }
-    if (readings.length === 0 && !observed) continue;
-    const all = observed ? [...readings, observed.visibilityM] : readings;
-    const msg: FogMessage = {
-      corridorId, visibilityM: Math.min(...all),
-      armed: isArmed(readings, new Date(now)) || (observed !== undefined && observed.visibilityM < VISIBILITY_LIMIT_M),   // observed fog arms it at any hour
-      source: 'open-meteo', validAt: istIso(now).slice(0, 13) + ':00:00+05:30', ...(observed ? { observed } : {}),
-    };
+    const validAt = istIso(now).slice(0, 13) + ':00:00+05:30';
+    const issuedAt = new Date(now).toISOString();
+    const msg: FogMessage = readings.length === 0 && !observed
+      // nothing could be read: say so, and replace the retained message, which is now older than this run
+      ? { corridorId, status: 'UNAVAILABLE', visibilityM: null, forecastVisibilityM: null, armed: false, source: 'open-meteo', validAt, issuedAt }
+      : {
+        corridorId, status: 'OK',
+        visibilityM: Math.min(...(observed ? [...readings, observed.visibilityM] : readings)),
+        forecastVisibilityM: readings.length > 0 ? Math.min(...readings) : null,
+        armed: isArmed(readings, new Date(now)) || (observed !== undefined && observed.visibilityM < VISIBILITY_LIMIT_M),   // observed fog arms it at any hour
+        source: 'open-meteo', validAt, issuedAt, ...(observed ? { observed } : {}),
+      };
     await deps.putFog(msg);
     await deps.iot.publish(`kohra/fog/${corridorId}`, msg, { qos: 1, retain: true });
     out.push(msg);

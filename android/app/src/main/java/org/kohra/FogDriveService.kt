@@ -12,7 +12,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.util.Log
+import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,10 +29,12 @@ import org.kohra.detect.Exclusions
 import org.kohra.detect.StopConfig
 import org.kohra.detect.StopDetector
 import org.kohra.geo.RoadAhead
+import org.kohra.geo.SupportedRoads
 import org.kohra.location.FusedSource
 import org.kohra.location.LocationSource
 import org.kohra.net.Alert
 import org.kohra.net.AppConfig
+import org.kohra.net.FogMessage
 import org.kohra.net.AwsCredentials
 import org.kohra.net.CognitoCredentials
 import org.kohra.net.CredentialCache
@@ -109,6 +113,9 @@ class FogDriveService : Service() {
     private fun startDrive() {
         startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         FogDriveState.setRunning(true)
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            FogDriveState.setMessage("Notifications are off: warnings still play aloud and show on this screen")
+        }
         val cfg = AppConfig.load(this)
         scope.launch {
             // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
@@ -177,16 +184,20 @@ class FogDriveService : Service() {
         source = next
         next.start { f ->
             FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg)
+            FogDriveState.setCoverage(supported.locate(f.lat, f.lon))
             pipeline?.onFix(f)
         }
     }
 
     private suspend fun watchConnection(client: MqttClient) {
         var lastUp: Long? = null                       // the last moment the link was seen up, not when it was made
+        var ticks = 0
         while (scope.isActive) {
             val up = client.isConnected.value
             if (up) lastUp = System.currentTimeMillis()
             FogDriveState.setConnected(up, lastUp)
+            // a fog state that stops being refreshed must turn stale by itself, without waiting for the next message
+            if (++ticks % 30 == 0) FogDriveState.setFogRisk(fog.text(networkNow()))
             delay(1_000)
         }
     }
@@ -225,9 +236,8 @@ class FogDriveService : Service() {
     }
 
     private fun onFogMessage(corridorId: String, json: String) {
-        val j = runCatching { JSONObject(json) }.getOrNull() ?: return
-        val airport = j.optJSONObject("observed")?.let { AirportReading(it.optString("station"), it.optInt("visibilityM")) }?.takeIf { it.station.isNotEmpty() }
-        FogDriveState.setFogRisk(fog.update(corridorId, j.optBoolean("armed"), j.optInt("visibilityM"), airport))
+        val msg = FogMessage.fromJson(json) ?: return
+        FogDriveState.setFogRisk(fog.receive(corridorId, msg, networkNow()))
     }
 
     /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */
@@ -246,6 +256,7 @@ class FogDriveService : Service() {
         FogDriveState.setMessage(null)
         src.startAt(startAtMs, onEnd = { FogDriveState.replayFinished() }) { f ->
             FogDriveState.setFix(f.speedKmh, f.accM, f.lat, f.lon, f.headingDeg)
+            FogDriveState.setCoverage(supported.locate(f.lat, f.lon))
             pipeline?.onFix(f)
         }
     }
@@ -258,6 +269,11 @@ class FogDriveService : Service() {
                 .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
                 .map { assets.open("corridors/$it").bufferedReader().readText() },
         )
+    }
+
+    /** The same corridor files, read once more to answer "is this phone on a supported road?" for the screen. */
+    private val supported: SupportedRoads by lazy {
+        SupportedRoads(corridorIds().associateWith { id -> assets.open("corridors/$id.geojson").bufferedReader().readText() })
     }
 
     private fun corridorIds(): List<String> =
@@ -290,14 +306,24 @@ class FogDriveService : Service() {
     }
 
     /** Wakes the screen on an alert (full-screen intent); falls back to a heads-up notification if not granted. */
+    /**
+     * The alert notification is a second channel for the warning, never the only one: the spoken clip and the in-app warning
+     * do not depend on it. Safe fallbacks: with notifications off (Android 13+ denied permission, or switched off in settings) nothing
+     * is posted; on Android 14+ the full-screen intent is used only if the user has allowed it, otherwise a normal heads-up
+     * notification is shown; and a failure to post is swallowed rather than allowed to interrupt the warning.
+     */
     private fun showAlertNotification(a: Alert) {
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         ensureChannels()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val text = if (a.level == "POSSIBLE") "Traffic ahead may be slow" else "Careful! Vehicles stopped ${a.distanceBucketM} m ahead. Reduce speed."
-        val n = NotificationCompat.Builder(this, CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
+        val b = NotificationCompat.Builder(this, CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("Kohra Alert").setContentText(text).setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM).setFullScreenIntent(open, true).setAutoCancel(true).build()
-        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ALERT_ID, n)
+            .setCategory(NotificationCompat.CATEGORY_ALARM).setContentIntent(open).setAutoCancel(true)
+        val fullScreenAllowed = Build.VERSION.SDK_INT < 34 || runCatching { nm.canUseFullScreenIntent() }.getOrDefault(false)
+        if (fullScreenAllowed) b.setFullScreenIntent(open, true)
+        runCatching { nm.notify(NOTIF_ALERT_ID, b.build()) }
     }
 
     private fun ensureChannels() {

@@ -74,7 +74,7 @@ describe('refreshFog', () => {
       fetchJson: async () => payload(120), putFog: async (i) => { written.push(i); }, now: () => NOW,
       iot: { publish: async (topic, body, opts) => { published.push({ topic, body, opts }); } },
     }, ['dme-nuh']);
-    expect(out).toEqual([{ corridorId: 'dme-nuh', visibilityM: 120, armed: true, source: 'open-meteo', validAt: '2026-12-19T05:00:00+05:30' }]);
+    expect(out).toEqual([{ corridorId: 'dme-nuh', status: 'OK', visibilityM: 120, forecastVisibilityM: 120, armed: true, source: 'open-meteo', validAt: '2026-12-19T05:00:00+05:30', issuedAt: new Date(NOW).toISOString() }]);
     expect(published).toEqual([{ topic: 'kohra/fog/dme-nuh', body: out[0], opts: { qos: 1, retain: true } }]);
     expect(written).toEqual(out);
   });
@@ -125,15 +125,43 @@ describe('refreshFog', () => {
     });
   });
 
-  test('a failed fetch publishes nothing instead of a made-up value', async () => {
+  test('a failed fetch publishes an explicit UNAVAILABLE message (retained), never a made-up value and never silence', async () => {
     registerCorridor('dme-nuh', testCorridor('dme-nuh'));
-    const published: unknown[] = [];
+    const published: { topic: string; body: Record<string, unknown>; opts?: unknown }[] = [];
     const out = await refreshFog({
       fetchJson: async () => { throw new Error('offline'); }, putFog: async () => undefined, now: () => NOW,
-      iot: { publish: async (t) => { published.push(t); } },
+      iot: { publish: async (t, body, opts) => { published.push({ topic: t, body: body as never, opts }); } },
     }, ['dme-nuh']);
-    expect(out).toEqual([]);
-    expect(published).toEqual([]);
+    expect(out).toEqual([{ corridorId: 'dme-nuh', status: 'UNAVAILABLE', visibilityM: null, forecastVisibilityM: null, armed: false, source: 'open-meteo', validAt: '2026-12-19T05:00:00+05:30', issuedAt: new Date(NOW).toISOString() }]);
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({ topic: 'kohra/fog/dme-nuh', opts: { qos: 1, retain: true } });
+    expect(published[0].body.visibilityM).toBeNull();              // an old retained "high risk" is replaced, not left behind
+    expect(published[0].body.armed).toBe(false);
+  });
+
+  test('forecast missing but a fresh airport report: OK, the forecast is null and the observation stays separate', async () => {
+    registerCorridor('dme-nuh', testCorridor('dme-nuh'));
+    const [m] = await refreshFog({
+      fetchJson: async () => { throw new Error('offline'); }, putFog: async () => undefined, now: () => NOW,
+      fetchText: async () => 'METAR VIDP 182300Z 24003KT 0600 NSC 14/06 Q1020',
+      iot: { publish: async () => undefined },
+    }, ['dme-nuh']);
+    expect(m).toMatchObject({ status: 'OK', forecastVisibilityM: null, visibilityM: 600, armed: true, observed: { station: 'VIDP', visibilityM: 600 } });
+  });
+
+  test('recovery: after an UNAVAILABLE run, the next run with data publishes OK again', async () => {
+    registerCorridor('dme-nuh', testCorridor('dme-nuh'));
+    let ok = false;
+    const published: Record<string, unknown>[] = [];
+    const deps = {
+      fetchJson: async () => { if (!ok) throw new Error('offline'); return payload(500); }, putFog: async () => undefined, now: () => NOW,
+      iot: { publish: async (_t: string, body: object) => { published.push(body as never); } },
+    };
+    await refreshFog(deps, ['dme-nuh']);
+    ok = true;
+    await refreshFog(deps, ['dme-nuh']);
+    expect(published.map((m) => m.status)).toEqual(['UNAVAILABLE', 'OK']);
+    expect(published[1]).toMatchObject({ forecastVisibilityM: 500, armed: true });
   });
 
   test('currentHourVisibility finds the hour containing now, or nothing', () => {
