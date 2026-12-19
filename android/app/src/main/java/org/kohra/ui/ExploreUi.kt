@@ -109,7 +109,7 @@ fun CategoryChips(selected: Places.Category?, onPick: (Places.Category?) -> Unit
  * and, once running, whether a warning can actually arrive. [status] is null while Fog Drive is off.
  */
 @Composable
-fun HomeCard(status: String?, ready: Boolean, onStart: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeCard(status: String?, ready: Boolean, onStart: () -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier, note: String? = null) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = KohraColors.Card, tonalElevation = 6.dp, shadowElevation = 6.dp) {
         Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -129,6 +129,7 @@ fun HomeCard(status: String?, ready: Boolean, onStart: () -> Unit, onSearch: () 
             } else {
                 Text(status, color = if (ready) KohraColors.Good else KohraColors.Warn, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
+            if (note != null) Text(note, color = KohraColors.Text, fontSize = 14.sp, lineHeight = 19.sp)
         }
     }
 }

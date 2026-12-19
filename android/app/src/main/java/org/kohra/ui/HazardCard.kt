@@ -34,7 +34,7 @@ fun HazardCard(hazard: UiRules.MapHazard, distanceText: String?, modifier: Modif
         )
         UiRules.MapHazard.POSSIBLE -> Card(
             modifier, background = AlertColors.Caution, mark = AlertColors.CautionInk, markText = AlertColors.Caution,
-            title = "CAUTION", main = "Traffic ahead may be slow", detail = null, text = AlertColors.CautionInk,
+            title = "CAUTION", main = "Traffic ahead may be slow", detail = null, text = AlertColors.CautionInk, cause = cause,
         )
     }
 }

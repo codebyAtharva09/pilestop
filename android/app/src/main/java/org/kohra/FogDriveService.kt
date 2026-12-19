@@ -122,7 +122,13 @@ class FogDriveService : Service() {
     }
 
     private fun startDrive() {
-        startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        try {
+            startForeground(NOTIF_ID, ongoing("Fog Drive on"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } catch (e: Exception) {          // SecurityException without location permission, or a background restart Android refuses
+            FogDriveState.setMessage("Fog Drive could not start. Check that location is allowed, then tap Start.")
+            stopSelf()
+            return
+        }
         FogDriveState.setRunning(true)
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
             FogDriveState.setMessage("Notifications are off: warnings still play aloud and show on this screen")
@@ -258,8 +264,11 @@ class FogDriveService : Service() {
     private fun onControlMessage(json: String) {
         val j = runCatching { JSONObject(json) }.getOrNull() ?: return
         if (j.optString("cmd") != "START_REPLAY") return
+        val traceId = j.optString("traceId")
+        val startAt = j.optLong("startAtMs", 0L)
+        if (traceId.isEmpty() || startAt <= 0L) return
         trialId = j.optString("trialId")
-        startReplay(j.getString("traceId"), j.getLong("startAtMs"), trialId)
+        startReplay(traceId, startAt, trialId)
     }
 
     private fun onFogMessage(corridorId: String, json: String) {

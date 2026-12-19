@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
@@ -226,6 +228,17 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         val i = Intent(ctx, FogDriveService::class.java).also { if (action != null) it.action = action; extras.forEach { (k, v) -> it.putExtra(k, v) } }
         ContextCompat.startForegroundService(ctx, i)
     }
+    val locationPermissions = arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+    val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted.values.any { it }) send(null)
+        else FogDriveState.setMessage("Location is off for Kohra Alert. Allow it in Settings, then tap Start.")
+    }
+    fun startFogDrive() {
+        val allowed = locationPermissions.any { ContextCompat.checkSelfPermission(ctx, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (allowed) send(null) else askLocation.launch(locationPermissions)
+    }
     fun addRecent(p: Place) { recent = Places.remember(recent, p); prefs.recent = recent }
     fun near(): RoadAhead.Point? = position ?: controller.centre()
     fun dp(v: Int) = with(density) { v.dp.roundToPx() }
@@ -376,7 +389,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         Mode.EXPLORE, Mode.NAVIGATE -> FogDriveSheet(
                             running, replay, speed, acc, connected, coverageFog, message,
                             UiRules.offlineBanner(connected, lastConnected, now), offset, parked,
-                            onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
+                            onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else startFogDrive() },
                             onSos = { send(FogDriveService.ACTION_SOS) },
                             onFogReport = { send(if (it) FogDriveService.ACTION_FOG_REPORT else FogDriveService.ACTION_FOG_UNDO) },
                             onReplay = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to it) },
@@ -421,7 +434,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                         if (err == null) { destination?.let { addRecent(it) }; mode = Mode.NAVIGATE } else routeError = err
                                     }
                                 },
-                                onStartFogDrive = { send(null) },
+                                onStartFogDrive = { startFogDrive() },
                                 onUseMyLocation = { origin = null },
                             )
                         }
@@ -499,14 +512,18 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             val problem = when {
                                 !connected -> "No connection: warnings are off"
                                 position == null -> "Waiting for GPS"
-                                !replay && now - FogDriveState.lastFixMs > 10_000 -> "No GPS signal: warnings are paused"
+                                !replay && UiRules.gpsLost(FogDriveState.lastFixMs, now) -> "No GPS signal: warnings are paused"
                                 (acc ?: 0f) > 30f -> "GPS is weak: warnings are paused"
                                 here.on == null -> "Not on a covered stretch: no warnings here"
                                 else -> null
                             }
                             HomeCard(
                                 status = if (!running) null else problem ?: "Watching the road ahead", ready = problem == null,
-                                onStart = { send(null) }, onSearch = { search = SearchTarget.DEST },
+                                // fog with no stopped vehicle: an advisory for the road the phone is on; if Start failed, why
+                                note = if (!running) message else here.on?.let { id ->
+                                    corridorFog[id].let { f -> org.kohra.alert.FogEvidence.advisory(f, now, f?.airport?.let { org.kohra.weather.Airports.shortName(it.station) }) }
+                                },
+                                onStart = { startFogDrive() }, onSearch = { search = SearchTarget.DEST },
                             )
                         } else if (parked && mode != Mode.PLAN) {
                             SearchBar(onOpen = { search = SearchTarget.DEST })
@@ -610,6 +627,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
             Column(
                 Modifier.fillMaxSize().background(if (confirmed) AlertColors.Danger else AlertColors.CautionDeep)
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+                    .verticalScroll(rememberScrollState())
                     .padding(28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -627,6 +645,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     )
                 } else {
                     Text("Traffic ahead may be slow", Modifier.padding(top = 16.dp), fontSize = 32.sp, lineHeight = 40.sp, color = Color.White, textAlign = TextAlign.Center)
+                    Text(hazardCause, Modifier.padding(top = 12.dp), fontSize = 18.sp, lineHeight = 24.sp, color = Color.White, textAlign = TextAlign.Center)
                 }
             }
         }
