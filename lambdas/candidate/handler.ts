@@ -1,10 +1,11 @@
 import { createHash } from 'crypto';
 import { DEFAULTS, INCIDENT_TTL_S } from '../shared/config';
-import { isExcluded, loadCorridor, project, projectAny } from '../shared/corridor';
+import { isExcluded, loadCorridor, project, projectAny, workingHeading } from '../shared/corridor';
+import { FREE_JOIN_HEADING_DEG, freeDirFor, freeDirsAround, freeIncidentKey } from '../shared/freeRoad';
 import { F_UNAVAILABLE } from '../shared/decisions';
 import type { Deps } from '../shared/ports';
 import { realDeps } from '../shared/aws';
-import { haversineM } from '../shared/geo';
+import { angleDiffDeg, haversineM } from '../shared/geo';
 import { logEvent } from '../shared/log';
 import type { Decision, Dir, Incident, StopEvent } from '../shared/types';
 import { runTargets } from '../targets/handler';
@@ -123,26 +124,40 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
   }
 
   // 4. project onto the corridor: which carriageway, and where along it
+  // A road with no corridor file is not refused: it is handled road-agnostically (shared/freeRoad.ts), by direction of travel.
   const m = projectAny({ lat: snapped.lat, lon: snapped.lon, headingDeg: null, recent: ev.trace });
-  if (!m.corridorId || m.projection.status === 'OUTSIDE') return refuse('OUTSIDE-CORRIDOR');
-  if (m.projection.status === 'AMBIGUOUS' || !m.projection.dir) return refuse('AMBIGUOUS-ROAD');
-  const dir: Dir = m.projection.dir;
-  const corridorDir = `${m.corridorId}#${dir}`;
-  const chainageM = m.projection.chainageM!;
+  if (m.corridorId && m.projection.status === 'AMBIGUOUS') return refuse('AMBIGUOUS-ROAD');
+  const onCorridor = !!m.corridorId && m.projection.status === 'ON' && !!m.projection.dir;
+  let heading = 0;
+  if (!onCorridor) {
+    const h = workingHeading({ lat: ev.lat, lon: ev.lon, headingDeg: null, recent: ev.trace });
+    if (h === null) return refuse('NO-HEADING');            // without a direction of travel nobody can be told "ahead of you"
+    heading = h;
+  }
+  const dir: Dir | undefined = onCorridor ? m.projection.dir : undefined;
+  const corridorDir = onCorridor ? `${m.corridorId}#${dir}` : freeDirFor(snapped.lat, snapped.lon);
+  const chainageM = onCorridor ? m.projection.chainageM! : 0;
+  const idAt = (t0: number) => (onCorridor ? incidentIdFor(corridorDir, chainageM, t0, ev.replay) : createHash('sha1').update(freeIncidentKey(ev.lat, ev.lon, heading, t0, ev.replay)).digest('hex').slice(0, 20));
+  const sameSpot = (i: Incident) => onCorridor
+    ? Math.abs(i.chainageM - chainageM) <= DEFAULTS.confirmRadiusM
+    : i.heading !== undefined && haversineM(i.lat, i.lon, ev.lat, ev.lon) <= DEFAULTS.confirmRadiusM && angleDiffDeg(i.heading, heading) <= FREE_JOIN_HEADING_DEG;
+  const openAround = async (since: number): Promise<Incident[]> => onCorridor
+    ? deps.repo.openIncidents(corridorDir, since)
+    : (await Promise.all(freeDirsAround(snapped.lat, snapped.lon).map((d) => deps.repo.openIncidents(d, since)))).flat();
 
   // 5. join an open incident within 200 m created in the last 120 s, or create a new one
   // A real pile-up grows for minutes: a stop within 200 m of an incident that is already CONFIRMED and still open joins it (so
   // nobody is warned twice for one pile-up). An unconfirmed incident only takes a second stop within the confirmation window,
   // and a replayed drive keeps the short window throughout, so repeated demo takes at one place stay separate incidents.
   const shortSince = t1 - DEFAULTS.confirmWindowS * 1000;
-  const open = (await deps.repo.openIncidents(corridorDir, ev.replay ? shortSince : t1 - DEFAULTS.maxIncidentS * 1000))
+  const open = (await openAround(ev.replay ? shortSince : t1 - DEFAULTS.maxIncidentS * 1000))
     .filter((i) => i.createdAt >= shortSince || (!ev.replay && i.level === 'CONFIRMED'));
-  let join = open.find((i) => i.replay === ev.replay && Math.abs(i.chainageM - chainageM) <= DEFAULTS.confirmRadiusM);
+  let join = open.find((i) => i.replay === ev.replay && sameSpot(i));
 
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!join) {
       const inc: Incident = {
-        incidentId: incidentIdFor(corridorDir, chainageM, ev.t0, ev.replay), corridorDir, chainageM, lat: ev.lat, lon: ev.lon,
+        incidentId: idAt(ev.t0), corridorDir, chainageM, lat: ev.lat, lon: ev.lon, ...(onCorridor ? {} : { heading }),
         level: ev.type === 'SOS' ? 'CONFIRMED' : 'POSSIBLE', status: 'OPEN', stoppedDevices: [ev.deviceId], sos: ev.type === 'SOS',
         t0First: ev.t0, t0Confirm: ev.type === 'SOS' ? ev.t0 : undefined, version: 1, replay: ev.replay, createdAt: t1,
         t1, t2: deps.now(), sourceAccM: ev.accM, sourceFixAgeMs: ev.fixAgeMs, expiresAt: Math.floor(t1 / 1000) + INCIDENT_TTL_S,
@@ -151,8 +166,8 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
         // Two stops that arrive together can both read an empty list and both create an incident (their ids differ when
         // they fall either side of a 200 m boundary). Look again: the later one closes itself and joins the earlier one,
         // so a pile-up is one confirmed incident and nobody is warned twice.
-        const rival = (await deps.repo.openIncidents(corridorDir, t1 - DEFAULTS.confirmWindowS * 1000)).filter((i) =>
-          i.incidentId !== inc.incidentId && i.replay === ev.replay && Math.abs(i.chainageM - chainageM) <= DEFAULTS.confirmRadiusM &&
+        const rival = (await openAround(t1 - DEFAULTS.confirmWindowS * 1000)).filter((i) =>
+          i.incidentId !== inc.incidentId && i.replay === ev.replay && sameSpot(i) &&
           (i.createdAt < inc.createdAt || (i.createdAt === inc.createdAt && i.incidentId < inc.incidentId)),
         ).sort((a, b) => a.createdAt - b.createdAt || a.incidentId.localeCompare(b.incidentId))[0];
         if (rival) {
@@ -161,7 +176,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
           join = rival;
           continue;
         }
-        logEvent('incident_created', { incidentId: inc.incidentId, level: inc.level, corridorDir, chainageM: Math.round(chainageM), replay: ev.replay, deviceId: ev.deviceId });
+        logEvent('incident_created', { incidentId: inc.incidentId, level: inc.level, corridorDir, chainageM: Math.round(chainageM), free: !onCorridor, replay: ev.replay, deviceId: ev.deviceId });
         // first warning first; a targeting error is held until the workflow has been attempted, then rethrown so Lambda retries
         let targetsError: unknown;
         try { await (deps.runTargets ?? ((id) => runTargets(deps, id)))(inc.incidentId); } catch (e) { targetsError = e; }
@@ -170,7 +185,7 @@ export async function processStop(deps: Deps, ev: StopEvent): Promise<CandidateR
         return { status: 'incident', incidentId: inc.incidentId, level: inc.level, created: true, workflowStarted };
       }
       // a concurrent stop created it first: join that one instead
-      const existing = await deps.repo.getIncident(incidentIdFor(corridorDir, chainageM, ev.t0, ev.replay));
+      const existing = await deps.repo.getIncident(idAt(ev.t0));
       if (!existing) continue;
       join = existing;
     }

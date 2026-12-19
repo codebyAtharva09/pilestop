@@ -150,6 +150,7 @@ class FogDriveService : Service() {
         val cfg = AppConfig.load(this)
         driveJob = scope.launch {
             launch { watchEnvironment() }
+            launch { watchAreaFog() }
             // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
             val device = prefs.identityId ?: "local-${java.util.UUID.randomUUID()}"
             pipeline = newPipeline(device)
@@ -214,6 +215,39 @@ class FogDriveService : Service() {
             delay(1_000)
         }
     }
+
+    /**
+     * Fog for wherever the driver is, on any road: Open-Meteo asked for the 25 km grid cell the phone is in (never the exact position),
+     * again every 15 minutes or when the driver enters another cell. Nothing is asked for in a replay (its positions are recorded, not
+     * the driver's) or while Fog Drive is off, and a failed or unreadable answer leaves "not received", which is never shown as clear.
+     */
+    private suspend fun watchAreaFog() {
+        var cell: org.kohra.net.AreaFog.Cell? = null
+        var at: Long? = null
+        while (scope.isActive) {
+            val p = FogDriveState.position.value
+            if (p != null && !FogDriveState.replay.value) {
+                val here = org.kohra.net.AreaFog.cellOf(p.lat, p.lon)
+                val now = System.currentTimeMillis()
+                if (!org.kohra.net.AreaFog.fresh(cell, at, here, now)) {
+                    val body = withContext(Dispatchers.IO) { fetchAreaForecast(here) }
+                    val fog = body?.let { org.kohra.net.AreaFog.parse(it, System.currentTimeMillis()) }
+                    if (fog != null) { FogDriveState.setAreaFog(fog); cell = here; at = now }
+                    else { if (cell?.key != here.key) FogDriveState.setAreaFog(null); at = now - org.kohra.net.AreaFog.REFRESH_MS + 60_000L; cell = here }   // try again in a minute
+                }
+            }
+            delay(10_000)
+        }
+    }
+
+    private fun fetchAreaForecast(c: org.kohra.net.AreaFog.Cell): String? = runCatching {
+        val conn = java.net.URL(org.kohra.net.AreaFog.url(c)).openConnection() as java.net.HttpURLConnection
+        try {
+            conn.connectTimeout = 8_000; conn.readTimeout = 8_000
+            conn.setRequestProperty("User-Agent", "KohraAlert/0.1 (hackathon prototype)")
+            if (conn.responseCode != 200) null else conn.inputStream.bufferedReader().use { it.readText() }
+        } finally { conn.disconnect() }
+    }.getOrNull()
 
     private suspend fun keepClockSynced() {
         while (scope.isActive) {

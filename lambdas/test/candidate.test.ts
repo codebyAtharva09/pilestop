@@ -103,7 +103,7 @@ describe('candidate: refusals (nobody is warned, and the reason is logged)', () 
     const { deps, repo } = makeDeps();
     const off = nPoint(CH, -100);
     const r = await processStop(deps, stopEvent('a', CH, T0, { lat: off.lat, lon: off.lon, trace: [] }));
-    expect(r).toEqual({ status: 'refused', reason: 'OUTSIDE-CORRIDOR' });
+    expect(r).toEqual({ status: 'refused', reason: 'NO-HEADING' });   // off every corridor file: road-agnostic mode, which needs a direction of travel
     expect(repo.incidents.size).toBe(0);
   });
 
