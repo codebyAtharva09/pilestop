@@ -8,7 +8,7 @@ real phone's location provider.
 ## The rule, in one paragraph
 
 A stop fires (`DROP_4S`) when the reported speed has been at least **50 km/h for 10 s** and then falls to **10 km/h or less within
-4 s of the last fix at 50 km/h or more**. A second rule (`HOLD_10S`) catches 40 km/h to 5 km/h held for 10 s. Both need good GPS and a
+4 s of the last fix at 50 km/h or more**. A second rule in the code (`HOLD_10S`, 40 km/h to 5 km/h held for 10 s) rarely fires in practice, because it needs the reading just before the standstill to be 40 km/h or more; do not count on it. Both need good GPS and a
 position outside toll, fuel and rest-area zones. One stop only plays a soft chime (`POSSIBLE`); the spoken warning needs a second
 stop or an SOS.
 

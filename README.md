@@ -98,8 +98,9 @@ Every figure and its link is in [docs/SOURCES.md](docs/SOURCES.md). We never cla
 ## What it does
 
 1. The Android app (Fog Drive, started with one tap) sends the phone's position once a second.
-2. A rule on the phone detects a **sudden stop**: at least 50 km/h held for 10 s, then 10 km/h or less within 4 s
-   (or 40 km/h to 5 km/h held for 10 s), with good GPS, away from toll plazas, fuel stations and rest areas.
+2. A rule on the phone detects a **sudden stop**: at least 50 km/h held for 10 s, then 10 km/h or less within 4 s,
+   with good GPS, away from toll plazas, fuel stations and rest areas. **Gradual braking is not detected**
+   ([docs/DETECTION_ENVELOPE.md](docs/DETECTION_ENVELOPE.md)).
 3. AWS matches the stop to the carriageway, opens an incident (POSSIBLE, then CONFIRMED by a second stop or an SOS) and finds
    the phones **behind it on the same carriageway**.
 4. A **Cedar policy** decides each alert (Amazon Verified Permissions, or the open-source Cedar engine in the
@@ -231,7 +232,7 @@ What is really running in the AWS account, read from the account itself, is in [
 | Part | Implemented | Deployed | Tested | Simulated or limited |
 |---|---|---|---|---|
 | Stop rule on the phone, road matching, targeting, Cedar refusal policies | yes | yes | unit tests, live smoke test | replayed drives; thresholds untested on a real vehicle |
-| Android app, map-first UI (a teammate's screens plus our changes): Fog Drive, coverage and fog states, Hindi voice choice, warning, first-run setup | yes | n/a | 293 core tests; warning seen on a real phone on 19 Dec with a replayed drive | the newest warning-first home screen has not been checked on a phone; navigation, search and route planning are the teammate's and untested by us; UI never used by someone outside the team |
+| Android app, map-first UI (a teammate's screens plus our changes): Fog Drive, coverage and fog states, Hindi voice choice, warning, first-run setup | yes | n/a | 299 core tests; warning seen on a real phone on 19 Dec with a replayed drive | the newest warning-first home screen has not been checked on a phone; navigation, search and route planning are the teammate's and untested by us; UI never used by someone outside the team |
 | Android app, earlier screens (before the merge): Fog Drive, warning, map with distance | yes (earlier commits) | n/a | warning proven on replayed drives on a phone, a tablet and an emulator | replaced by the merged UI above |
 | First warning before Step Functions, outbox retry for alerts, stricter input checks, fog freshness (UNAVAILABLE and stale states) | yes (19 Dec) | yes, deployed 19 Dec; smoke and abuse checks passed after it | unit tests; the failure paths have not been forced live |
 | Public read-only API, hourly archive, alarms, dashboard | yes | yes | unit and CDK tests; checked live | read-only, no coordinates |
@@ -312,6 +313,9 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 - It only helps vehicles that carry the app.
 - **Live GPS has been tested only on an emulator, and only for sharp stops.** `scripts/gps_drive_test.py` feeds an emulator a drive through its own location system. A sudden stop (75 km/h to 0 in a second) made the phone publish a stop and the cloud open a real (`replay=false`) incident: passed in 2 of 3 attempts (the failed attempt was not explained). Braking over 3 seconds failed, because the emulator smooths speed so that the drop takes about 8 s and neither stop rule fires. Real phones may smooth less; we have not measured one, and nothing has been tested on a moving vehicle. The thresholds were deliberately not loosened. What they do and do not detect, on synthetic profiles, is in [docs/DETECTION_ENVELOPE.md](docs/DETECTION_ENVELOPE.md): sudden stops of 1 to 6 seconds are detected, gentle braking over 15 seconds or more is not, and a speed signal that a location provider smooths over several seconds is missed. Firm braking from high speed (100 km/h to 0 over 8 to 10 s) also fires, which is why one stop is only a chime.
 - A sudden stop is not proof of a crash; a single stop triggers only a chime (`POSSIBLE`) until a second stop or SOS confirms it.
+- Only hard stops are caught. A vehicle that slows gently, or was already parked before Fog Drive started, is not detected.
+- The warning distance is a band (500, 1000, 2000 or 3000 m), not a measurement: up to 750 m is announced as 500 m.
+- A driver's fog report is counted only while that driver stays stopped near the spot.
 - Poor GPS (`> 30 m` accuracy or `> 10 s` old) or ambiguous road matching (such as flyovers or parallel service roads) makes the Cedar policy gate withhold the alert.
 - Mobile network gaps and aggressive OEM battery managers can interrupt background location and alerts unless the app is whitelisted.
 - Android-only (no iPhone app).
