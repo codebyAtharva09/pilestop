@@ -4,7 +4,7 @@
 
 *Kohra* is the Hindi word for fog. Built for the WeMakeDevs x AWS **Winter Hacks**, December 2026.
 
-> Status (18 Dec 2026): **deployed and tested on real AWS (Mumbai, ap-south-1).** A real tablet's replayed stop
+> Status (19 Dec 2026): **deployed and tested on real AWS (Mumbai, ap-south-1).** Honest scope up front: the drives are replayed traces and the other vehicles are simulated; nothing has been tested in a moving vehicle, and live GPS was tested only on an emulator (see Known limits). A real tablet's replayed stop
 > got the spoken warning for two stopped vehicles simulated from a laptop; a laptop-only run of scenario I1 got
 > the alert to the phone behind and refused the other carriageway. **In the cloud the decision took 113 ms at the median and 283 ms at the 95th percentile** (50 trials);
 > on two real devices over Wi-Fi the stop-to-sound time was 1.0 s at the median and 1.6 s at the 95th percentile (20 runs, 0.7 to 2.4 s). See
