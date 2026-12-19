@@ -256,10 +256,10 @@ class TestLoadTest:
 class TestEvidenceMasking:
     def test_account_ids_endpoints_api_ids_and_pools_never_get_through(self):
         import aws_evidence
-        raw = ("arn:aws:iam::473845347687:role/x a17vex9ykehjyp-ats.iot.ap-south-1.amazonaws.com https://5rquku7pbl.execute-api.ap-south-1.amazonaws.com "
-               "ap-south-1:94be844f-63c2-409b-86a6-f44bc1e46c5a")
+        raw = ("arn:aws:iam::123456789012:role/x a1example2fake-ats.iot.ap-south-1.amazonaws.com https://abcde12345.execute-api.ap-south-1.amazonaws.com "
+               "ap-south-1:00000000-1111-4222-8333-444444444444")
         out = aws_evidence.mask(raw)
-        for secret in ("473845347687", "a17vex9ykehjyp", "5rquku7pbl", "94be844f"):
+        for secret in ("123456789012", "a1example2fake", "abcde12345", "00000000"):
             assert secret not in out
         assert "<account-id>" in out and "<iot-endpoint>" in out and "<identity-pool-id>" in out
 

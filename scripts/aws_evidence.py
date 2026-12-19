@@ -18,10 +18,10 @@ REGION = "ap-south-1"
 
 def mask(text: str) -> str:
     """Remove anything that identifies the account or an endpoint."""
+    text = re.sub(r"[a-z]{2}-[a-z]+-\d:[0-9a-f]{8}-[0-9a-f-]{27}", "<identity-pool-id>", text)   # before the account rule: a UUID can end in 12 digits
     text = re.sub(r"\b\d{12}\b", "<account-id>", text)
     text = re.sub(r"[a-z0-9]{10,}-ats\.iot\.[a-z0-9-]+\.amazonaws\.com", "<iot-endpoint>", text)
     text = re.sub(r"[a-z0-9]{10}\.execute-api\.[a-z0-9-]+\.amazonaws\.com", "<api-id>.execute-api.REGION.amazonaws.com", text)
-    text = re.sub(r"[a-z]{2}-[a-z]+-\d:[0-9a-f]{8}-[0-9a-f-]{27}", "<identity-pool-id>", text)
     return text
 
 
