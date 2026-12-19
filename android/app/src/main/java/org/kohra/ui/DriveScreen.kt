@@ -558,7 +558,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     }
                     MapPane(
                         controller = controller, position = position, ahead = ahead, speedKmh = speed, accuracyM = acc,
-                        headingDeg = FogDriveState.headingDeg, remainingM = null, limitedDetail = limitedDetail,
+                        headingDeg = FogDriveState.headingDeg ?: derivedHeading?.toFloat(), remainingM = null, limitedDetail = limitedDetail,
                         routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
                         routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
                         pins = pins, tapsEnabled = parked && search == null,
