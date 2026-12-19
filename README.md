@@ -6,8 +6,7 @@
 
 > Status (19 Dec 2026): **deployed and tested on real AWS (Mumbai, ap-south-1).** Honest scope up front: the drives are replayed traces and the other vehicles are simulated; nothing has been tested in a moving vehicle, and live GPS was tested only on an emulator (see Known limits). A real tablet's replayed stop
 > got the spoken warning for two stopped vehicles simulated from a laptop; a laptop-only run of scenario I1 got
-> the alert to the phone behind and refused the other carriageway. **In the cloud the decision took 113 ms at the median and 283 ms at the 95th percentile** (50 trials);
-> on two real devices over Wi-Fi the stop-to-sound time was 1.0 s at the median and 1.6 s at the 95th percentile (20 runs, 0.7 to 2.4 s). See
+> the alert to the phone behind and refused the other carriageway. **Recorded cloud-only latency** was 113 ms median and 283 ms p95 (50 trials); a separate **20-run, two-device Wi-Fi replay** recorded 984 ms median and 1,563 ms p95 stop-to-sound (range 662–2,424 ms). These are small, replay-based results, not measurements from driving. See
 > [docs/latency.md](docs/latency.md). Advisory only: Kohra Alert does not replace safe driving and can miss stops.
 
 ![tests](https://github.com/codebyAtharva09/pilestop/actions/workflows/tests.yml/badge.svg)
@@ -187,16 +186,14 @@ What is really running in the AWS account, read from the account itself, is in [
   each phone. **An hourly archive** copies the decision log to a private S3 bucket that deletes files after 7 days. Both
   can only read the tables; neither can change an alert.
 - The GitHub workflow runs the Kotlin tests on Amazon Corretto 17.
-- Not done yet: a larger phone-to-phone run (50 trials) and a test on mobile data.
+- The recorded two-device phone-to-phone run has 20 Wi-Fi replay trials; a 50-trial phone-to-phone run and a mobile-data test have not been done. The 50-trial result below is cloud-only and does not include either phone's network or audio playback.
 
 ### Measured numbers
 
 | Number | Value |
 |---|---|
-| Alert time p50, stopped phone at rest to audio on phone B | not measured yet |
-| Alert time p95 | not measured yet |
-| Cloud only, backend receive to publish, p50 / p95 (50 warm trials) | 113 ms / 283 ms |
-| Stop to sound on a second phone, median / p95 (20 runs, Wi-Fi, min 0.7 s, max 2.4 s) | 984 ms / 1,563 ms |
+| Cloud-only alert time, backend receives confirming stop to alert publish (50 warm trials; does not include phones or network) | p50 113 ms; p95 283 ms; range 59–300 ms |
+| Phone-to-phone stop-to-sound, two devices replaying traces over Wi-Fi (20 recorded runs; see [measurement method and limits](docs/latency.md)) | p50 984 ms; p95 1,563 ms; range 662–2,424 ms |
 | False alerts in the negative tests (N1 to N5) | not measured yet |
 
 Fog gate backtest on the Nuh and Mathura mornings: run `python scripts/fog_backtest.py > docs/backtest.csv`. It is
@@ -229,7 +226,7 @@ false stops on purpose (only the two-stop confirmation and the policy gate limit
 | Real | Simulated or limited |
 |---|---|
 | The AWS stack is deployed in ap-south-1 and was driven end to end. | SnapToRoads is off and Cedar runs in the Lambdas, not in Verified Permissions (reasons above). |
-| The Android app runs on a tablet and played the warning it got from that stack. | One physical device only; no phone-to-phone run and nothing on a moving vehicle. |
+| The Android app played the warning from the deployed stack in a 20-run, two-device Wi-Fi replay (tablet sends the stop/SOS; Realme phone replays the following vehicle and plays the warning). | The phone-to-phone run used replayed traces, not live driving; it is a small sample and mobile data was not tested. Live GPS stop detection was tested only on an emulator (see Known limits). |
 | Sudden-stop rules, exclusion zones, clock sync, road projection, targeting and the refusal policies, all unit-tested. | **Only two ~10.7 km stretches work** (a Delhi-Mumbai Expressway stretch about 14 km from Nuh town, and a Yamuna Expressway stretch about 16 km from Mathura city; they are **not** the 2025 crash sites). The carriageways are the real roads from OpenStreetMap; the service road and the toll, fuel and rest points are synthetic placeholders. Anywhere else the app does nothing. |
 | Fog forecasts come from Open-Meteo (model output, not observations). | **Replay data is synthetic:** the drives and the extra vehicles are simulated. |
 | English voice clips rendered with Amazon Polly (Kajal). | **The patrol receiver is simulated:** we found no public NHAI / 1033 / Dial 112 patrol API. |
