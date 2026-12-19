@@ -114,6 +114,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val lastConnected by FogDriveState.lastConnectedMs.collectAsState()
     val offset by FogDriveState.clockOffsetMs.collectAsState()
     val realFog by FogDriveState.corridorFog.collectAsState()
+    val areaFog by FogDriveState.areaFog.collectAsState()
     val weatherPreview by FogDriveState.weatherPreview.collectAsState()
     val shown by FogDriveState.alert.collectAsState()
     val message by FogDriveState.message.collectAsState()
@@ -211,6 +212,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         on = here.on, routeUsed = navRoute?.coverage?.filter { it.metres >= org.kohra.weather.RouteReadiness.MIN_STRETCH_M }?.map { it.corridorId }.orEmpty(),
         near = here.near + (navRoute?.near ?: emptySet()), hasRoute = navRoute != null, hasPosition = position != null,
         running = running, connected = linkUp, fog = corridorFog, nowMs = now, zone = weatherZone, replay = replay, synthetic = previewing,
+        area = if (previewing) null else areaFog,
     )
     // where the weather points go: the backend's own sample point (the middle one) of each corridor file
     val fogAnchors = remember {

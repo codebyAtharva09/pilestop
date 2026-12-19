@@ -31,7 +31,7 @@ object CoverageFog {
     const val ELIGIBILITY_NOTE =
         "Map coverage is not warning eligibility. The map counts a position within about 60 m of an approximate drawn line; " +
             "the warning service uses a phone's position only when it matches the road within about 12 m with enough confidence, so a position shown as covered may still not be warned."
-    const val OUTSIDE_TEXT = "Outside monitored coverage"
+    const val OUTSIDE_TEXT = "Outside monitored coverage"   // no longer produced: every road has an area forecast
     const val UNAVAILABLE_TEXT = "Forecast unavailable"
     const val NOT_RECEIVED_TEXT = "Forecast not yet received"
     const val STALE_TEXT = "Forecast stale"
@@ -62,9 +62,9 @@ object CoverageFog {
     fun resolve(
         on: String?, routeUsed: List<String>, near: Set<String>, hasRoute: Boolean, hasPosition: Boolean,
         running: Boolean, connected: Boolean, fog: Map<String, CorridorFog>, nowMs: Long, zone: ZoneId, replay: Boolean = false,
-        synthetic: Boolean = false,
+        synthetic: Boolean = false, area: CorridorFog? = null,
     ): Status {
-        val s = resolveReal(on, routeUsed, near, hasRoute, hasPosition, running, connected, fog, nowMs, zone, replay)
+        val s = resolveReal(on, routeUsed, near, hasRoute, hasPosition, running, connected, fog, nowMs, zone, replay, area)
         // a debug preview is always said to be one, whatever state it shows
         return if (synthetic) s.asPreview().copy(upcoming = s.upcoming?.asPreview()) else s
     }
@@ -74,6 +74,7 @@ object CoverageFog {
     private fun resolveReal(
         on: String?, routeUsed: List<String>, near: Set<String>, hasRoute: Boolean, hasPosition: Boolean,
         running: Boolean, connected: Boolean, fog: Map<String, CorridorFog>, nowMs: Long, zone: ZoneId, replay: Boolean,
+        area: CorridorFog? = null,
     ): Status {
         val corridor = on ?: FogWeather.primary(routeUsed, fog)
         if (corridor != null) {
@@ -91,8 +92,28 @@ object CoverageFog {
             return if (!running) Status(Kind.UNAVAILABLE, null, UNAVAILABLE_TEXT, "Unavailable", "Fog Drive is off", Tone.NEUTRAL)
             else Status(Kind.UNCERTAIN, null, UNCERTAIN_TEXT, "Match uncertain", "Waiting for a position fix", Tone.NEUTRAL)
         }
-        return Status(Kind.OUTSIDE, null, OUTSIDE_TEXT, "Outside coverage", "Fog warnings cover two expressways only", Tone.NEUTRAL)
+        // no corridor file here: any other road is still covered, by the forecast for the driver's own area (see AreaFog)
+        return areaStatus(area, hasPosition, running, nowMs, zone, replay)
     }
+
+    const val AREA_DETAIL = "Forecast for your area (about 25 km), not this exact road"
+
+    private fun areaStatus(area: CorridorFog?, hasPosition: Boolean, running: Boolean, nowMs: Long, zone: ZoneId, replay: Boolean): Status {
+        if (!running) return Status(Kind.UNAVAILABLE, null, UNAVAILABLE_TEXT, "Unavailable", "Fog Drive is off", Tone.NEUTRAL)
+        if (area == null) return Status(Kind.NOT_RECEIVED, null, NOT_RECEIVED_TEXT, "Not yet received", if (hasPosition) "Asking for your area's forecast" else "Waiting for a position fix", Tone.NEUTRAL)
+        val m = FogWeather.build(AREA_ID, area, nowMs, zone, replay)
+        return when {
+            m.state == FogWeather.State.STALE ->
+                if (m.risk == FogWeather.Risk.HIGH) Status(Kind.STALE, null, "$STALE_TEXT (was HIGH)", "Stale, was HIGH", AREA_DETAIL, Tone.WARN)
+                else Status(Kind.STALE, null, STALE_TEXT, "Stale", AREA_DETAIL, Tone.NEUTRAL)
+            m.risk == FogWeather.Risk.HIGH -> Status(Kind.HIGH, null, HIGH_TEXT, "High risk", AREA_DETAIL, Tone.WARN)
+            m.risk == FogWeather.Risk.LOW -> Status(Kind.LOW, null, LOW_TEXT, "Low risk", AREA_DETAIL, Tone.GOOD)
+            else -> Status(Kind.UNAVAILABLE, null, UNAVAILABLE_TEXT, "Unavailable", AREA_DETAIL, Tone.NEUTRAL)
+        }
+    }
+
+    /** The id the area forecast goes by in [FogWeather.build] (it is not a corridor). */
+    const val AREA_ID = "area"
 
     private fun forCorridor(id: String, scope: Scope, running: Boolean, connected: Boolean, fog: CorridorFog?, nowMs: Long, zone: ZoneId, replay: Boolean): Status {
         val name = Corridors.name(id)

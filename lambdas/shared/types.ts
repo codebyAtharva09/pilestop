@@ -49,6 +49,8 @@ export type Incident = {
   chainageM: number;
   lat: number;
   lon: number;
+  /** road-agnostic incidents only (corridorDir starts with "free#"): the stopped vehicle's direction of travel, degrees */
+  heading?: number;
   level: Level;
   status: 'OPEN' | 'CLOSED';
   stoppedDevices: string[];

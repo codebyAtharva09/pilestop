@@ -42,6 +42,7 @@ object FogDriveState {
     private val _lastPossible = MutableStateFlow<AlertShown?>(null)
     private val _message = MutableStateFlow<String?>(null)
     private val _corridorFog = MutableStateFlow<Map<String, CorridorFog>>(emptyMap())
+    private val _areaFog = MutableStateFlow<org.kohra.net.CorridorFog?>(null)
     private val _weatherPreview = MutableStateFlow(WeatherPreview.OFF)
     private val _position = MutableStateFlow<RoadAhead.Point?>(null)
     private val _ahead = MutableStateFlow<RoadAhead.Ahead?>(null)
@@ -69,6 +70,8 @@ object FogDriveState {
     val message: StateFlow<String?> = _message
     /** The latest fog message of each corridor, for the route planner and the map layers sheet. */
     val corridorFog: StateFlow<Map<String, CorridorFog>> = _corridorFog
+    /** The forecast for the driver's own 25 km area (any road, no corridor file needed); null until one is received. See AreaFog. */
+    val areaFog: StateFlow<org.kohra.net.CorridorFog?> = _areaFog
     /** Debug builds only: show a clearly labelled SYNTHETIC stale forecast instead of the real messages, to review that state. */
     val weatherPreview: StateFlow<WeatherPreview> = _weatherPreview
     /** For the map only. [ahead] is where the latest warning says vehicles are stopped (approximate). */
@@ -85,7 +88,7 @@ object FogDriveState {
 
     fun setRunning(v: Boolean) {
         _running.value = v
-        if (!v) { _lastFixAtMs.value = null; _speedKnown.value = false; _speedKmh.value = 0f; _accM.value = null; _sos.value = SosUi.IDLE }
+        if (!v) { _areaFog.value = null; _lastFixAtMs.value = null; _speedKnown.value = false; _speedKmh.value = 0f; _accM.value = null; _sos.value = SosUi.IDLE }
     }
     fun setLocationEnv(permissionGranted: Boolean, locationEnabled: Boolean) { _permissionGranted.value = permissionGranted; _locationEnabled.value = locationEnabled }
     fun setClock(v: ClockHealth.Status) { _clock.value = v }
@@ -111,6 +114,7 @@ object FogDriveState {
     fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
     fun setClockOffset(v: Long?) { _clockOffsetMs.value = v }
     fun setWeatherPreview(v: WeatherPreview) { _weatherPreview.value = v }
+    fun setAreaFog(v: org.kohra.net.CorridorFog?) { _areaFog.value = v }
     fun setCorridorFog(corridorId: String, v: CorridorFog) { _corridorFog.value = org.kohra.net.CorridorFogs.replace(_corridorFog.value, corridorId, v) }
     fun showAlert(a: AlertShown?) {
         _alert.value = a

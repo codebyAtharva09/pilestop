@@ -41,9 +41,10 @@ class CoverageFogTest {
     private fun resolveAt(
         p: RoadAhead.Point?, messages: Map<String, CorridorFog>, running: Boolean = true, connected: Boolean = true,
         routeUsed: List<String> = emptyList(), routeNear: Set<String> = emptySet(), hasRoute: Boolean = false,
+        area: CorridorFog? = null,
     ): CoverageFog.Status {
         val here = FogCoverage.at(p, corridors)
-        return CoverageFog.resolve(here.on, routeUsed, here.near + routeNear, hasRoute, p != null, running, connected, messages, now, zone)
+        return CoverageFog.resolve(here.on, routeUsed, here.near + routeNear, hasRoute, p != null, running, connected, messages, now, zone, area = area)
     }
 
     // ---- U2: the matched corridor's own forecast
@@ -65,16 +66,28 @@ class CoverageFogTest {
         assertEquals(Kind.HIGH, resolveAt(onYew, reverse).kind)
     }
 
-    @Test fun `outside both corridors the status is outside coverage whatever the corridors say`() {
-        for (msgs in listOf(
+    @Test fun `off every corridor file the status is the forecast for the driver's own area, whatever the corridors say`() {
+        val corridorsSay = listOf(
             mapOf("dme-nuh" to fog(), "yew-mathura" to fog()),
             mapOf("dme-nuh" to fog(armed = true, vis = 300), "yew-mathura" to fog(armed = true, vis = 300)),
             emptyMap(),
-        )) {
-            val s = resolveAt(gurugram, msgs)
-            assertEquals(Kind.OUTSIDE, s.kind); assertEquals(CoverageFog.OUTSIDE_TEXT, s.text); assertNull(s.corridorId)
-            assertEquals(CoverageFog.Tone.NEUTRAL, s.tone, "outside coverage is neither green nor amber")
+        )
+        for (msgs in corridorsSay) {
+            val low = resolveAt(gurugram, msgs, area = fog(vis = 6000))
+            assertEquals(Kind.LOW, low.kind); assertNull(low.corridorId); assertEquals(CoverageFog.AREA_DETAIL, low.detail)
+            val high = resolveAt(gurugram, msgs, area = fog(armed = true, vis = 200))
+            assertEquals(Kind.HIGH, high.kind); assertNull(high.corridorId); assertEquals(CoverageFog.Tone.WARN, high.tone)
+            // nothing received for the area is "not yet received", never low
+            val none = resolveAt(gurugram, msgs)
+            assertEquals(Kind.NOT_RECEIVED, none.kind); assertNull(none.corridorId)
         }
+    }
+
+    @Test fun `an old area forecast is stale and a stale high still says it was high`() {
+        val old = fog(vis = 200, receivedAgoMin = 300, validAt = "2026-12-19T04:00:00+05:30")
+        assertEquals(Kind.STALE, resolveAt(gurugram, emptyMap(), area = old).kind)
+        assertTrue("HIGH" in resolveAt(gurugram, emptyMap(), area = old).text)
+        assertEquals(Kind.UNAVAILABLE, resolveAt(gurugram, emptyMap(), running = false, area = fog()).kind, "Fog Drive off: nothing is asked or shown")
     }
 
     @Test fun `a route on a corridor reports that corridor even before the vehicle reaches it`() {
@@ -87,9 +100,9 @@ class CoverageFogTest {
         assertEquals("yew-mathura", both.corridorId)
     }
 
-    @Test fun `a route that does not use a corridor is outside coverage`() {
-        val s = resolveAt(gurugram, mapOf("dme-nuh" to fog(), "yew-mathura" to fog()), hasRoute = true)
-        assertEquals(Kind.OUTSIDE, s.kind)
+    @Test fun `a route that does not use a corridor gets the area forecast`() {
+        val s = resolveAt(gurugram, mapOf("dme-nuh" to fog(), "yew-mathura" to fog()), hasRoute = true, area = fog(vis = 5000))
+        assertEquals(Kind.LOW, s.kind); assertNull(s.corridorId)
     }
 
     // ---- the other states
@@ -133,15 +146,14 @@ class CoverageFogTest {
         val states = listOf(
             resolveAt(onDme, msgs),                                                                 // LOW
             resolveAt(onDme, mapOf("dme-nuh" to fog(armed = true, vis = 300))),                      // HIGH
-            resolveAt(gurugram, msgs),                                                              // OUTSIDE
             resolveAt(onDme, emptyMap(), running = false),                                          // UNAVAILABLE
             resolveAt(onDme, mapOf("dme-nuh" to fog(receivedAgoMin = 300, validAt = "2026-12-19T04:00:00+05:30"))), // STALE
             resolveAt(RoadAhead.Point(onDme.lat + 0.015, onDme.lon), msgs),                         // UNCERTAIN
             resolveAt(onDme, emptyMap()),                                                           // NOT_RECEIVED
         )
-        assertEquals(Kind.values().toSet(), states.map { it.kind }.toSet())
-        assertEquals(7, states.map { it.text }.toSet().size, "seven different statements")
-        assertEquals(7, states.map { it.short }.toSet().size)
+        assertEquals(Kind.values().toSet() - Kind.OUTSIDE, states.map { it.kind }.toSet(), "OUTSIDE is no longer produced: every road has an area forecast")
+        assertEquals(6, states.map { it.text }.toSet().size, "six different statements")
+        assertEquals(6, states.map { it.short }.toSet().size)
         assertTrue(states.filter { it.kind != Kind.LOW }.none { "Low" in it.text || "Low" in it.short })
     }
 

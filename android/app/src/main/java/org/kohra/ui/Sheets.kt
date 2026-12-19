@@ -108,7 +108,7 @@ fun FogDriveSheet(
                 if (running) Pill("ON", KohraColors.Good, KohraColors.OnGood) else Pill("OFF", KohraColors.CardRaised, KohraColors.TextMuted)
                 if (replay) Pill("REPLAY", AlertColors.Caution, AlertColors.CautionInk)
             }
-            Muted(if (running) "Listening for fog warnings on supported expressways" else "Off: no location is collected")
+            Muted(if (running) "Listening for fog warnings on any road" else "Off: no location is collected")
         }
         Button(
             onClick = onStartStop,

@@ -1,5 +1,6 @@
 import { DEFAULTS, INCIDENT_TTL_S } from '../shared/config';
-import { loadCorridor, project } from '../shared/corridor';
+import { loadCorridor, project, workingHeading } from '../shared/corridor';
+import { FREE_MAX_LATERAL_M, freeRelation, isFreeDir } from '../shared/freeRoad';
 import { buildContext, decide, F_UNAVAILABLE } from '../shared/decisions';
 import type { Deps } from '../shared/ports';
 import { realDeps } from '../shared/aws';
@@ -97,7 +98,8 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
   }
 
   const [corridorId, dirStr] = inc.corridorDir.split('#');
-  const corridor = loadCorridor(corridorId);
+  const free = isFreeDir(inc.corridorDir);      // a road with no corridor file: direction of travel instead of chainage
+  const corridor = free ? undefined : loadCorridor(corridorId);
 
   // 3. phones in the incident's geohash cell and its 8 neighbours, with a fresh fix, in the same mode (replay or real)
   const cells = cellAndNeighbours(inc.lat, inc.lon);
@@ -121,16 +123,18 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
     if (!isWellFormedPosition(p)) { log(String((p as { deviceId?: unknown }).deviceId ?? 'unknown'), 'DENY', ['MALFORMED'], {}); continue; }
 
     // 4. cheap projection of the last fix (no AWS call)
-    const quick = project(corridor, { lat: p.lat, lon: p.lon, headingDeg: p.headingDeg, recent: p.recent });
-    if (quick.status === 'OUTSIDE') { log(p.deviceId, 'DENY', ['F-OUTSIDE-CORRIDOR'], { status: 'OUTSIDE' }); continue; }
+    const quick = corridor ? project(corridor, { lat: p.lat, lon: p.lon, headingDeg: p.headingDeg, recent: p.recent }) : undefined;
+    if (quick && quick.status === 'OUTSIDE') { log(p.deviceId, 'DENY', ['F-OUTSIDE-CORRIDOR'], { status: 'OUTSIDE' }); continue; }
 
     // 5. SnapToRoads only for these phones; any failure fails closed (emergency switch: our projection only)
     let proj = quick;
+    let at = { lat: p.lat, lon: p.lon };
     let confidence = deps.snapMode === 'off' ? 100 : 0;
     if (deps.snapMode !== 'off') try {
       const trace: Fix[] = [...p.recent, { ts: p.ts, lat: p.lat, lon: p.lon, speedKmh: p.speedKmh, headingDeg: p.headingDeg }];
       const s = await deps.snap.snap(trace, p.vehicleType === 'CAR' ? 'Car' : 'Truck', SNAP_TIMEOUT_MS);
-      proj = project(corridor, { lat: s.lat, lon: s.lon, headingDeg: p.headingDeg, recent: p.recent });
+      at = { lat: s.lat, lon: s.lon };
+      if (corridor) proj = project(corridor, { lat: s.lat, lon: s.lon, headingDeg: p.headingDeg, recent: p.recent });
       confidence = s.confidencePct;
     } catch {
       log(p.deviceId, 'DENY', [F_UNAVAILABLE], { stage: 'SnapToRoads' });
@@ -138,10 +142,27 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
     }
 
     // 6. distance, time to hazard, bucket
-    const sameCarriageway = proj.dir === (dirStr as 'N' | 'S');
-    const diff = inc.chainageM - (proj.chainageM ?? inc.chainageM);
-    const upstream = sameCarriageway && diff > 0;
-    const distanceM = Math.abs(diff);
+    let sameCarriageway: boolean;
+    let upstream: boolean;
+    let distanceM: number;
+    let headingDeltaDeg: number;
+    let ambiguous: boolean;
+    if (free && inc.heading !== undefined) {
+      const heading = workingHeading({ lat: p.lat, lon: p.lon, headingDeg: p.headingDeg, recent: p.recent });
+      const r = freeRelation({ lat: inc.lat, lon: inc.lon, heading: inc.heading }, at, heading);
+      sameCarriageway = r.sameDirection && r.lateralM <= FREE_MAX_LATERAL_M;
+      upstream = sameCarriageway && r.ahead;
+      distanceM = r.distanceM;
+      headingDeltaDeg = r.headingDeltaDeg;
+      ambiguous = heading === null;
+    } else {
+      const diff = inc.chainageM - (proj!.chainageM ?? inc.chainageM);
+      sameCarriageway = proj!.dir === (dirStr as 'N' | 'S');
+      upstream = sameCarriageway && diff > 0;
+      distanceM = Math.abs(diff);
+      headingDeltaDeg = proj!.headingDeltaDeg ?? 180;
+      ambiguous = proj!.status === 'AMBIGUOUS';
+    }
     const prior = await deps.repo.getAlertSent(incidentId, p.deviceId);
     const upgrade = !!prior && prior.level === 'POSSIBLE' && inc.level === 'CONFIRMED'; // the one allowed second alert
     // an earlier publish failed: the row exists but the phone may never have been told. Retry it (same alertId), do not suppress it.
@@ -151,8 +172,8 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
       ctx: buildContext({
         level: inc.level, timeToHazardS: timeToHazardS(distanceM, p.speedKmh), upstreamDistanceM: distanceM,
         sourceAccM: inc.sourceAccM ?? 0, sourceFixAgeMs: inc.sourceFixAgeMs ?? 0, recipientAccM: p.accM,
-        recipientFixAgeMs: Math.max(0, now - p.ts), matchConfidencePct: confidence, headingDeltaDeg: proj.headingDeltaDeg ?? 180,
-        sameCarriageway, upstream, ambiguous: proj.status === 'AMBIGUOUS', insideCorridor: true, fogDriveOn: p.fogDrive,
+        recipientFixAgeMs: Math.max(0, now - p.ts), matchConfidencePct: confidence, headingDeltaDeg,
+        sameCarriageway, upstream, ambiguous, insideCorridor: true, fogDriveOn: p.fogDrive,
         alreadyAlerted: !!prior && !upgrade && !retry,
       }),
     });
