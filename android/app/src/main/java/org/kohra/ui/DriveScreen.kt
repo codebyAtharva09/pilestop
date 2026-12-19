@@ -234,6 +234,28 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         else -> lastConfirmed?.alert?.distanceBucketM?.let { org.kohra.reliability.AlertDistance.card(it) } ?: "Stopped vehicles ahead"
     }
     val hazardSynthetic = (if (hazard == UiRules.MapHazard.CONFIRMED) lastConfirmed else lastPossible)?.synthetic == true
+    // live guidance: the alert says where the vehicles are stopped, so the distance counts down and a recommended speed comes down with it.
+    // It stays for the life of an incident (15 min), not the 2 minutes of the plain card, and goes once the vehicles are behind the driver.
+    val visibilityNow = (corridorFog[here.on] ?: areaFog)?.takeIf { now - it.receivedAtMs < 2 * 3_600_000L }?.visibilityM
+    // GPS does not always give a heading (a phone moving slowly, or a simulated position): then the direction is worked out from where
+    // the phone was 15 m or more ago, so that vehicles already passed are recognised
+    var trail by remember { mutableStateOf<org.kohra.weather.HazardGuidance.Point?>(null) }
+    var derivedHeading by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(position) {
+        val p = position?.let { org.kohra.weather.HazardGuidance.Point(it.lat, it.lon) } ?: return@LaunchedEffect
+        val t = trail
+        if (t == null) trail = p
+        else if (org.kohra.weather.HazardGuidance.haversineM(t, p) >= 15.0) { derivedHeading = org.kohra.weather.HazardGuidance.bearing(t, p); trail = p }
+    }
+    val guidance = lastConfirmed?.takeIf { now - it.shownAtMs < 15 * 60_000L && it.alert.hazardLat != null && it.alert.hazardLon != null }?.let { a ->
+        position?.let { p ->
+            org.kohra.weather.HazardGuidance.compute(
+                org.kohra.weather.HazardGuidance.Point(p.lat, p.lon), FogDriveState.headingDeg?.toDouble() ?: derivedHeading, if (speedUsable) speed.toDouble() else null,
+                org.kohra.weather.HazardGuidance.Point(a.alert.hazardLat!!, a.alert.hazardLon!!), visibilityNow,
+            )
+        }
+    }
+    val guidanceSynthetic = lastConfirmed?.synthetic == true
     // fog evidence for a POSSIBLE warning: only from a current forecast for the corridor this phone is on, labelled a forecast, never a cause
     val possibleEvidence = org.kohra.reliability.PossibleEvidence.line(
         coverageFog.corridorId?.takeIf { coverageFog.scope == org.kohra.weather.CoverageFog.Scope.CURRENT }
@@ -414,8 +436,15 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             onWarningPreview = { confirmed ->
                                 // debug sheet only (its button is offered only in a debuggable build)
                                 val t = System.currentTimeMillis()
+                                // with a position fix, the preview places the stopped vehicles 2 km ahead of the phone along its heading, so the live
+                                // distance and recommended speed can be tried by moving (a simulated position, or a replay)
+                                val here = FogDriveState.position.value
+                                val hd = Math.toRadians((FogDriveState.headingDeg ?: 0f).toDouble())
+                                val hLat = here?.let { it.lat + 2000.0 * Math.cos(hd) / 111_195.0 }
+                                val hLon = here?.let { it.lon + 2000.0 * Math.sin(hd) / (111_195.0 * Math.cos(Math.toRadians(it.lat))) }
                                 FogDriveState.showAlert(FogDriveState.AlertShown(
-                                    org.kohra.net.Alert("synthetic-$t", "synthetic", if (confirmed) "CONFIRMED" else "POSSIBLE", 1000, "preview", t, t, t, t, t + 30_000, replay = true), t, synthetic = true,
+                                    org.kohra.net.Alert("synthetic-$t", "synthetic", if (confirmed) "CONFIRMED" else "POSSIBLE", 2000, "preview", t, t, t, t, t + 30_000, replay = true,
+                                        hazardLat = hLat.takeIf { confirmed }, hazardLon = hLon.takeIf { confirmed }), t, synthetic = true,
                                 ))
                             },
                             onSosPreview = { FogDriveState.setSos(it) },
@@ -582,7 +611,11 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                 },
                             )
                         }
-                        AnimatedVisibility(hazard != UiRules.MapHazard.NONE, enter = fadeIn(), exit = fadeOut()) {
+                        if (guidance != null) {
+                            GuidanceCard(guidance, if (speedUsable) speed.toInt() else null, org.kohra.weather.FogLevel.of(visibilityNow)?.let { "${it.label} (forecast, about ${visibilityNow} m)" }, Modifier.fillMaxWidth().padding(end = 64.dp), synthetic = guidanceSynthetic)
+                        } else if (!(hazard == UiRules.MapHazard.CONFIRMED && lastConfirmed?.alert?.hazardLat != null)) AnimatedVisibility(hazard != UiRules.MapHazard.NONE, enter = fadeIn(), exit = fadeOut()) {
+                            // (an alert that says where the vehicles are stopped is shown only as live guidance: once they are passed or far off,
+                            //  the old range text would be wrong, so nothing is shown)
                             HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), evidence = possibleEvidence, synthetic = hazardSynthetic)
                         }
                     }

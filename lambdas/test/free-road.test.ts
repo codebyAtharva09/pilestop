@@ -97,6 +97,9 @@ describe('road-agnostic mode: a road with no corridor file', () => {
       expect(res).toMatchObject({ status: 'OPEN', sent: 1 });
       const alert = ctx.published.find((m) => m.topic === 'kohra/alert/behind');
       expect(alert?.payload).toMatchObject({ level: 'CONFIRMED', distanceBucketM: 1000, clipId: 'confirmed_1000' });
+      // the alert carries where the vehicles are stopped, so the phone can count the distance down as it approaches
+      expect(alert?.payload.hazardLat).toBeCloseTo(pt(0).lat, 4);
+      expect(alert?.payload.hazardLon).toBeCloseTo(pt(0).lon, 4);
     });
 
     test('a car already past the stop, a car on the other carriageway, and a car on a road 500 m to the side are not', async () => {

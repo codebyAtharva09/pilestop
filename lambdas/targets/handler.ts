@@ -223,6 +223,7 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
           t0: (inc.level === 'CONFIRMED' ? inc.t0Confirm : undefined) ?? inc.t0First, t1: inc.t1 ?? inc.createdAt, t2: inc.t2 ?? inc.createdAt, t3: alertT3,
           expiresAt: deps.now() + DEFAULTS.alertTtlS * 1000, replay: inc.replay,
           ...(fogReports ? { fogReports } : {}),
+          hazardLat: Math.round(inc.lat * 1e5) / 1e5, hazardLon: Math.round(inc.lon * 1e5) / 1e5,
         };
         try {
           await deps.iot.publish(`kohra/alert/${c.p.deviceId}`, alert, { qos: 1 });

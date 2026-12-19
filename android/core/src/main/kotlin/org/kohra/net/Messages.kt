@@ -20,6 +20,9 @@ data class Alert(
     val t3: Long,
     val expiresAt: Long,
     val replay: Boolean = false,
+    /** Where the vehicles are stopped (optional: older backends do not send it). With it the phone can count the distance down as it approaches. */
+    val hazardLat: Double? = null,
+    val hazardLon: Double? = null,
 ) {
     companion object {
         fun parse(json: String): Alert {
@@ -30,6 +33,8 @@ data class Alert(
                 clipId = j.getString("clipId"), t0 = j.getLong("t0"), t1 = j.getLong("t1"),
                 t2 = j.getLong("t2"), t3 = j.getLong("t3"), expiresAt = j.getLong("expiresAt"),
                 replay = j.optBoolean("replay", false),
+                hazardLat = if (j.has("hazardLat") && !j.isNull("hazardLat")) j.getDouble("hazardLat").takeIf { it in -90.0..90.0 } else null,
+                hazardLon = if (j.has("hazardLon") && !j.isNull("hazardLon")) j.getDouble("hazardLon").takeIf { it in -180.0..180.0 } else null,
             )
         }
     }
