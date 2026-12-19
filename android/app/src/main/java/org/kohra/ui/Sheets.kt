@@ -35,8 +35,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,21 +93,21 @@ fun FogDriveSheet(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Fog Drive", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (running) Pill("ON", KohraColors.Good, Color(0xFF04281B)) else Pill("OFF", KohraColors.CardRaised, KohraColors.TextMuted)
-                if (replay) Pill("REPLAY", KohraColors.Warn, Color.Black)
+                if (running) Pill("ON", KohraColors.Good, KohraColors.OnGood) else Pill("OFF", KohraColors.CardRaised, KohraColors.TextMuted)
+                if (replay) Pill("REPLAY", AlertColors.Caution, AlertColors.CautionInk)
             }
             Muted(if (running) "Listening for fog warnings on supported expressways" else "Off: no location is collected")
         }
         Button(
             onClick = onStartStop,
             colors = if (running) ButtonDefaults.buttonColors(containerColor = KohraColors.CardRaised, contentColor = KohraColors.Text)
-            else ButtonDefaults.buttonColors(containerColor = KohraColors.Good, contentColor = Color(0xFF04281B)),
+            else ButtonDefaults.buttonColors(containerColor = KohraColors.Good, contentColor = KohraColors.OnGood),
             shape = RoundedCornerShape(16.dp), modifier = Modifier.height(52.dp),
         ) { Text(if (running) "Stop" else "Start", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
     }
     Indicators(running, acc, connected, fogHighOf(fogRisk), vertical = false)
-    if (running && offline) Banner("Offline: you will not get alerts", KohraColors.DangerDeep)
-    message?.let { Banner(it, KohraColors.CardRaised) }
+    if (running && offline) Banner("Offline: you will not get alerts", AlertColors.DangerDeep)
+    message?.let { Banner(it, KohraColors.CardRaised, textColor = KohraColors.Text) }
 
     Spacer(Modifier.height(4.dp))
     Row(verticalAlignment = Alignment.Bottom) {
@@ -118,21 +121,63 @@ fun FogDriveSheet(
         StatusCard("NETWORK", if (running && connected) "Connected" else "Not connected", if (running && connected) Tone.Good else if (running) Tone.Warn else Tone.Neutral, Modifier.weight(1f))
     }
     val fogText = fogRisk?.removePrefix("Fog risk")?.trim()?.trimStart(':')?.trim()?.replaceFirstChar { it.uppercase() } ?: "Waiting for forecast"
-    StatusCard("FOG RISK", fogText, when (fogHighOf(fogRisk)) { null -> Tone.Neutral; true -> Tone.Warn; false -> Tone.Good }, Modifier.fillMaxWidth())
+    StatusCard("FOG RISK (FORECAST)", fogText, when (fogHighOf(fogRisk)) { null -> Tone.Neutral; true -> Tone.Warn; false -> Tone.Good }, Modifier.fillMaxWidth())
+    Muted("A forecast or an airport's reading, not the visibility measured on your road. Warnings come from vehicles that stopped ahead.")
 
     Button(
         onClick = onSos, enabled = running && UiRules.sosEnabled(speed),
-        colors = ButtonDefaults.buttonColors(containerColor = KohraColors.Bad, contentColor = Color(0xFF2B0602), disabledContainerColor = KohraColors.Card, disabledContentColor = Color(0xFF5E7080)),
+        colors = ButtonDefaults.buttonColors(containerColor = KohraColors.Bad, contentColor = KohraColors.OnBad, disabledContainerColor = KohraColors.Card, disabledContentColor = Color(0xFF5E7080)),
         shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(56.dp),
     ) { Text("SOS (only when stopped)", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
 
-    if (running && parked) {
-        SectionTitle("Testing")
-        OutlinedButton(onClick = { onReplay("dme-nuh/A_stop") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Replay stop trace (testing)") }
-        OutlinedButton(onClick = { onReplay("dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Replay as approaching vehicle (second device)") }
-    }
-    Muted(if (clockOffset == null) "Clock not synced: trials will not be measured" else "Clock offset $clockOffset ms")
     Muted("Advisory only. Not a substitute for safe driving.")
+
+    // replay controls and the clock offset are for testing: only in a debug build, folded away until asked for
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // never while moving: the long testing block must not push the driver's own display off the screen
+    if (isDebuggable(ctx) && parked) {
+        var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("TESTING AND DIAGNOSTICS", Modifier.weight(1f), fontSize = 12.sp, letterSpacing = 1.5.sp, color = KohraColors.TextMuted)
+            Text(if (open) "Hide" else "Show", fontSize = 13.sp, color = KohraColors.TextMuted)
+        }
+        if (open) {
+            if (running && parked) {
+                OutlinedButton(onClick = { onReplay("dme-nuh/A_stop") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Replay stop trace (testing)") }
+                OutlinedButton(onClick = { onReplay("dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Replay as approaching vehicle (second device)") }
+            }
+            Muted(if (clockOffset == null) "Clock not synced: trials will not be measured" else "Clock offset $clockOffset ms")
+
+            // location source: with this on, only Android test-provider fixes are used, so a simulated run can never
+            // take (or publish) the real position. It applies the next time Fog Drive starts.
+            val prefs = androidx.compose.runtime.remember { org.kohra.Prefs(ctx) }
+            var simulatedOnly by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(prefs.simulatedOnly) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Use only simulated location (applies on next start)", Modifier.weight(1f), fontSize = 14.sp, color = KohraColors.TextMuted)
+                androidx.compose.material3.Switch(checked = simulatedOnly, onCheckedChange = { simulatedOnly = it; prefs.simulatedOnly = it })
+            }
+            Muted("Location fixes used: ${org.kohra.LocationAudit.used}; real or live fixes dropped: ${org.kohra.LocationAudit.dropped}")
+            // telemetry: with this on, nothing about this device (position, stops, SOS, acknowledgements) is published to AWS
+            var telemetryOff by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(prefs.telemetryOff) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Do not send telemetry to AWS (applies at once)", Modifier.weight(1f), fontSize = 14.sp, color = KohraColors.TextMuted)
+                androidx.compose.material3.Switch(checked = telemetryOff, onCheckedChange = { telemetryOff = it; prefs.telemetryOff = it })
+            }
+            Muted("Messages withheld from AWS: ${org.kohra.TelemetryAudit.gate?.withheld ?: 0}; sent: ${org.kohra.TelemetryAudit.gate?.sent ?: 0}")
+            // every change of the navigation voice's mute state, and whether a touch or key press came just before it
+            val changes = org.kohra.VoiceAudit.audit.entries
+            Muted(
+                if (changes.isEmpty()) "Voice mute changes: none recorded"
+                else "Voice mute changes: " + changes.joinToString("; ") { e ->
+                    val s = (e.atMs / 1000) % 100_000
+                    "${if (e.muted) "muted" else "unmuted"} (${e.cause.name.lowercase().replace('_', ' ')}) at ${s}s"
+                },
+            )
+        }
+    }
 }
 
 fun fogHighOf(fogRisk: String?): Boolean? = fogRisk?.startsWith("Fog risk HIGH")
@@ -157,7 +202,7 @@ fun NearbySheet(
         }
         error != null -> Text(error, color = KohraColors.Warn)
         results.isEmpty() -> Muted("None found here in OpenStreetMap data. Move the map and try again.")
-        else -> Column { results.forEach { (p, m) -> PlaceRow(Icons.Filled.Place, p.name, p.detail, UiRules.distanceText(m)) { onPick(p) } } }
+        else -> Column { results.forEach { (p, m) -> PlacePinRow(category.pin, p.name, p.detail, UiRules.distanceText(m)) { onPick(p) } } }
     }
     Muted("Places from OpenStreetMap via Photon; opening hours and services are not known.")
 }
@@ -271,7 +316,7 @@ fun PlanSheet(
         StartState.NEED_FOG_DRIVE -> {
             Button(
                 onClick = onStartFogDrive, shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = KohraColors.Good, contentColor = Color(0xFF04281B)),
+                colors = ButtonDefaults.buttonColors(containerColor = KohraColors.Good, contentColor = KohraColors.OnGood),
                 modifier = Modifier.fillMaxWidth().height(54.dp),
             ) { Text("Start Fog Drive to navigate", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
             Muted("Navigation uses Fog Drive's GPS. Your location is not read until you start it.")
@@ -360,11 +405,20 @@ fun FogRow(corridorId: String, fog: CorridorFog?, nowMs: Long, zone: ZoneId) {
 fun LayersSheetContent(
     controller: MapController, hazardLine: String, corridorIds: List<String>,
     corridorFog: Map<String, CorridorFog>, nowMs: Long,
+    appearance: Appearance = Appearance.DEFAULT, canChangeAppearance: Boolean = true, onAppearance: (Appearance) -> Unit = {},
 ) = SheetColumn {
-    Text("Map", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text("Map and appearance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    // the choice is kept across restarts; the map style and every screen follow it at once, without touching navigation
+    SectionTitle("Appearance")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Appearance.values().forEach { a ->
+            Choice(a.label, appearance == a, Modifier.weight(1f), enabled = canChangeAppearance) { onAppearance(a) }
+        }
+    }
+    if (!canChangeAppearance) Muted("Appearance can be changed only while parked.")
     SectionTitle("Map type")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Choice("Dark street map", !controller.satellite, Modifier.weight(1f)) { controller.satellite = false }
+        Choice("Street map", !controller.satellite, Modifier.weight(1f)) { controller.satellite = false }
         Choice("Satellite", controller.satellite, Modifier.weight(1f)) { controller.satellite = true }
     }
     SectionTitle("Perspective")
@@ -389,13 +443,13 @@ fun LayersSheetContent(
     }
     SectionTitle("Fog risk")
     corridorIds.forEach { FogRow(it, corridorFog[it], nowMs, ZoneId.systemDefault()) }
-    Muted("Fog risk is given per expressway from forecasts and airport readings. The map does not draw fog areas, and it shows no live traffic.")
+    Muted("Fog risk is a forecast or an airport's reading for each expressway, not the visibility measured on the road. The map does not draw fog areas, and it shows no live traffic.")
 }
 
 @Composable
-private fun Choice(label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun Choice(label: String, on: Boolean, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Surface(
-        modifier.height(48.dp).clickable(onClick = onClick), shape = RoundedCornerShape(14.dp),
+        modifier.height(48.dp).alpha(if (enabled) 1f else 0.5f).clickable(enabled = enabled, onClick = onClick), shape = RoundedCornerShape(14.dp),
         color = if (on) KohraColors.Route.copy(alpha = 0.22f) else KohraColors.CardRaised,
         border = BorderStroke(2.dp, if (on) KohraColors.Route else KohraColors.CardRaised),
     ) { Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(label, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) } }

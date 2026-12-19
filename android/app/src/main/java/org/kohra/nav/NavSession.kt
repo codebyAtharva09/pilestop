@@ -36,7 +36,7 @@ class NavSession(context: Context, val prefs: RoutePrefs) {
     companion object {
         // Public OpenStreetMap-hosted Valhalla: free, no key, fair-use. Swap for a router we host before real traffic.
         const val ROUTER = "https://valhalla1.openstreetmap.de/route"
-        const val MAP_STYLE = "asset://${MapStyle.BASE_ASSET}"   // the same street map as the Drive screen
+        const val MAP_STYLE = "asset://${MapStyle.NAV_ASSET}"   // the Drive screen's street map with fewer labels
         private const val USER_AGENT = "KohraAlert/0.1 (hackathon prototype)"
 
         private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
@@ -56,7 +56,7 @@ class NavSession(context: Context, val prefs: RoutePrefs) {
             Places.parse(get(Places.searchUrl(query, near?.lat, near?.lon)))
 
         suspend fun nearby(category: Places.Category, centre: org.kohra.geo.RoadAhead.Point): List<Place> =
-            Places.parse(get(Places.nearbyUrl(category, centre.lat, centre.lon)))
+            Places.nearest(Places.parse(get(Places.nearbyUrl(category, centre.lat, centre.lon))), centre.lat, centre.lon)
 
         /** A dropped pin, named by its address when Photon finds one. */
         suspend fun pin(lat: Double, lon: Double): Place =

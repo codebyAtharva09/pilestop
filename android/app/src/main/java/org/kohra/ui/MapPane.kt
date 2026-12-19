@@ -64,7 +64,7 @@ class MapController {
     fun toggle3d() {
         threeD = !threeD
         // while following, the next fix applies the tilt too; ease now so the switch shows at once either way
-        map?.easeCamera(CameraUpdateFactory.tiltTo(if (threeD) UiRules.DRIVE_PITCH else 0.0), 600)
+        map?.easeCamera(CameraUpdateFactory.tiltTo(if (threeD) UiRules.EXPLORE_PITCH else 0.0), 600)
     }
 
     fun recenter() { follow = true; recentre = true }
@@ -106,6 +106,7 @@ fun MapPane(
     accuracyM: Float?,
     headingDeg: Float?,
     remainingM: Int?,
+    limitedDetail: Boolean = false,
     routeLines: List<List<RoadAhead.Point>>,
     selectedRoute: Int,
     routeLabels: List<Triple<RoadAhead.Point, String, Boolean>>,
@@ -114,6 +115,8 @@ fun MapPane(
     onTap: (Double, Double) -> Unit,
     onRouteTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** How far the credit stands off the bottom edge: above the peeking sheet and the system navigation bar. */
+    creditLift: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -178,13 +181,16 @@ fun MapPane(
         }
     }
 
-    // the style: loaded once, and again only when the base map is switched
-    LaunchedEffect(map, controller.satellite) {
+    // the style: loaded once, and again only when the base map or the appearance is switched. Every overlay below is
+    // keyed on `style`, so it is drawn again on the new one (vehicle, route choices, pins, hazard path); the camera
+    // belongs to the map, not to the style, so it stays where it is
+    val dark = isDarkTheme
+    LaunchedEffect(map, controller.satellite, dark) {
         val m = map ?: return@LaunchedEffect
         style = null
-        val base = context.assets.open(MapStyle.BASE_ASSET).bufferedReader().use { it.readText() }
-        m.setStyle(Style.Builder().fromJson(MapStyle.json(controller.satellite, base))) { s ->
-            MapIcons.addTo(s, context)
+        val base = context.assets.open(MapStyle.baseAsset(dark, nav = false)).bufferedReader().use { it.readText() }
+        m.setStyle(Style.Builder().fromJson(MapStyle.json(controller.satellite, base, dark))) { s ->
+            MapIcons.addTo(s, context, dark || controller.satellite)
             val corridors = (context.assets.list("corridors") ?: emptyArray())
                 .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
                 .map { context.assets.open("corridors/$it").bufferedReader().readText() }
@@ -225,7 +231,7 @@ fun MapPane(
         val target = if (driving) {
             CameraPosition.Builder().target(LatLng(p.lat, p.lon))
                 .zoom(UiRules.immersiveZoom(speedKmh, remainingM, null))   // closer when slow, wider at speed
-                .tilt(UiRules.DRIVE_PITCH)
+                .tilt(UiRules.drivePitch(speedKmh, null, limitedDetail))   // flatter where the map has little to show
                 .bearing(bearing ?: now.bearing)
                 .padding(0.0, UiRules.drivingTopPaddingPx(view.height), 0.0, 0.0)   // the vehicle sits low: more road ahead
                 .build()
@@ -233,7 +239,7 @@ fun MapPane(
             // parked: flat or 3D as chosen, keeping the driver's own zoom and rotation once centred
             CameraPosition.Builder().target(LatLng(p.lat, p.lon))
                 .zoom(if (centred && !controller.recentre) now.zoom else UiRules.OVERVIEW_ZOOM)
-                .tilt(if (controller.threeD) UiRules.DRIVE_PITCH else 0.0)
+                .tilt(if (controller.threeD) UiRules.EXPLORE_PITCH else 0.0)
                 .bearing(if (centred) now.bearing else 0.0)
                 .padding(0.0, 0.0, 0.0, 0.0)
                 .build()
@@ -275,8 +281,9 @@ fun MapPane(
 
     Box(modifier) {
         AndroidView(factory = { view })
-        // MapLibre 11.13.5 draws no sky or atmosphere: in the tilted view a dark band fades the far distance
-        // into the night instead, like a horizon haze (drawn over the map, under the controls)
+        // MapLibre 11.13.5 draws no sky or atmosphere: in the tilted view a band fades the far distance into the
+        // background colour instead, like a horizon haze (drawn over the map, under the controls)
+        val haze = if (dark || controller.satellite) Color(0xFF060B10) else Color(0xFFF4F2ED)
         androidx.compose.animation.AnimatedVisibility(
             visible = (driving && controller.follow) || controller.threeD,
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut(),
@@ -284,15 +291,15 @@ fun MapPane(
             Box(
                 Modifier.fillMaxSize().background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to Color(0xF2060B10), 0.16f to Color(0x99060B10), 0.30f to Color(0x00060B10),
+                        0f to haze.copy(alpha = 0.95f), 0.16f to haze.copy(alpha = 0.6f), 0.30f to haze.copy(alpha = 0f),
                     ),
                 ),
             )
         }
         Text(
             MapStyle.credit(controller.satellite),
-            Modifier.align(Alignment.BottomEnd).background(Color(0xAA000000)).padding(horizontal = 6.dp, vertical = 2.dp),
-            color = Color.White,
+            Modifier.align(Alignment.BottomEnd).padding(bottom = creditLift).background(KohraColors.CreditBack).padding(horizontal = 6.dp, vertical = 2.dp),
+            color = KohraColors.CreditText,
             fontSize = 10.sp,
         )
     }

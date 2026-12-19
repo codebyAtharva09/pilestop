@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,7 +91,12 @@ fun CategoryChips(selected: Places.Category?, onPick: (Places.Category?) -> Unit
                 border = BorderStroke(1.dp, if (on) KohraColors.Route else KohraColors.CardRaised),
                 shadowElevation = 3.dp,
             ) {
-                Text(c.label, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = KohraColors.Text, fontSize = 14.sp)
+                // the picked chip is filled with the route blue, so its text is the on-blue colour (white on light: 4.5:1)
+                Text(
+                    c.label, Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    color = if (on) KohraColors.OnRoute else KohraColors.Text, fontSize = 14.sp,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
         }
     }
@@ -116,13 +122,14 @@ fun MapTextButton(text: String, description: String, onClick: () -> Unit) =
 /** The compass: a needle turned against the map's bearing (red tip = north); a tap turns the map north-up. */
 @Composable
 fun Compass(bearing: Double, onClick: () -> Unit) = MapButton(onClick, "Turn map north up") {
+    val tip = KohraColors.Bad; val tail = KohraColors.TextMuted; val hub = KohraColors.Card
     Canvas(Modifier.size(26.dp).rotate(-bearing.toFloat())) {
         val w = size.width; val h = size.height
         val north = Path().apply { moveTo(w / 2, 0f); lineTo(w * 0.72f, h / 2); lineTo(w * 0.28f, h / 2); close() }
         val south = Path().apply { moveTo(w / 2, h); lineTo(w * 0.72f, h / 2); lineTo(w * 0.28f, h / 2); close() }
-        drawPath(north, KohraColors.Bad)
-        drawPath(south, KohraColors.TextMuted)
-        drawCircle(KohraColors.Card, radius = w * 0.08f, center = Offset(w / 2, h / 2))
+        drawPath(north, tip)
+        drawPath(south, tail)
+        drawCircle(hub, radius = w * 0.08f, center = Offset(w / 2, h / 2))
     }
 }
 
@@ -225,14 +232,30 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) =
     Text(text.uppercase(), modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp), color = KohraColors.TextMuted, fontSize = 12.sp, letterSpacing = 1.5.sp)
 
 @Composable
-fun PlaceRow(icon: ImageVector, title: String, detail: String, trailing: String? = null, onClick: () -> Unit) {
+fun PlaceRow(icon: ImageVector, title: String, detail: String, trailing: String? = null, onClick: () -> Unit) =
+    PlaceRowLayout({ Icon(icon, contentDescription = null, tint = KohraColors.TextMuted, modifier = Modifier.size(20.dp)) }, title, detail, trailing, onClick)
+
+/** A place in a nearby list, with the same pin symbol the map shows for its category (fuel, hospital, rest area, food). */
+@Composable
+fun PlacePinRow(pinKind: String, title: String, detail: String, trailing: String? = null, onClick: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val dark = isDarkTheme
+    val image = androidx.compose.runtime.remember(pinKind, dark) { MapIcons.pin(ctx, pinKind, dark).asImageBitmap() }
+    PlaceRowLayout(
+        { androidx.compose.foundation.Image(image, contentDescription = null, modifier = Modifier.size(width = 26.dp, height = 33.dp)) },
+        title, detail, trailing, onClick,
+    )
+}
+
+@Composable
+private fun PlaceRowLayout(leading: @Composable () -> Unit, title: String, detail: String, trailing: String?, onClick: () -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(Modifier.size(36.dp).background(KohraColors.CardRaised, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = KohraColors.TextMuted, modifier = Modifier.size(20.dp))
+                leading()
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

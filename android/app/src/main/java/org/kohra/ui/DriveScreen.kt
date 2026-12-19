@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,6 +62,8 @@ import kotlinx.coroutines.withContext
 import org.kohra.FogDriveService
 import org.kohra.FogDriveState
 import org.kohra.Prefs
+import org.kohra.geo.LimitedDetail
+import org.kohra.geo.MapStyle
 import org.kohra.geo.RoadAhead
 import org.kohra.nav.Corridors
 import org.kohra.nav.FogCoverage
@@ -87,7 +92,7 @@ private enum class Mode { EXPLORE, NEARBY, PLACE, PLAN, NAVIGATE }
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DriveScreen(ctx: Context, prefs: Prefs) {
+fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.DEFAULT, onAppearance: (Appearance) -> Unit = {}) {
     val running by FogDriveState.running.collectAsState()
     val connected by FogDriveState.connected.collectAsState()
     val replay by FogDriveState.replay.collectAsState()
@@ -166,6 +171,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
         ahead != null -> UiRules.hazardDistance(remainingM)                       // counts down along the road
         else -> UiRules.hazardDistance(lastConfirmed?.alert?.distanceBucketM)   // not on a known road: the alert's own figure
     }
+    // over a corridor the base map does not draw: say so, and keep the camera flatter
+    val limitedDetail = LimitedDetail.applies(position, corridorLines)
     val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
 
     fun send(action: String?, vararg extras: Pair<String, String>) {
@@ -261,8 +268,11 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
         val lines = infos.map { it.lines }
         val sel = infos.getOrNull(selected)?.durationS
         routeLabels = withContext(Dispatchers.Default) {
-            infos.indices.mapNotNull { i ->
-                val at = RouteCallouts.anchor(lines, i, selected) ?: return@mapNotNull null
+            val placed = mutableListOf<RoadAhead.Point>()
+            // the picked route first, so the others keep clear of its bubble
+            (listOf(selected) + infos.indices.filter { it != selected }).filter { it in infos.indices }.mapNotNull { i ->
+                val at = RouteCallouts.anchor(lines, i, selected, placed) ?: return@mapNotNull null
+                placed += at
                 Triple(at, RouteCallouts.label(infos[i].durationS, sel ?: infos[i].durationS, i == selected) { UiRules.durationText(it) }, i == selected)
             }
         }
@@ -284,12 +294,14 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
             NavPane(
                 session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, ahead = ahead,
                 speedKmh = speed, accuracyM = acc, running = running, connected = connected, fogHigh = fogHighOf(fogRisk),
-                onExit = { backToExplore() },
+                limitedDetail = limitedDetail, onExit = { backToExplore() },
             )
         } else {
             val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded, skipHiddenState = true)
             val scaffold = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
             LaunchedEffect(mode) { runCatching { sheetState.partialExpand() } }
+            // once the vehicle moves, an expanded sheet folds back so it never covers the map the driver is following
+            LaunchedEffect(parked) { if (!parked) runCatching { sheetState.partialExpand() } }
             val peek = when (mode) {
                 Mode.EXPLORE -> 158.dp
                 Mode.NEARBY -> 290.dp
@@ -299,12 +311,14 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
 
             BottomSheetScaffold(
                 scaffoldState = scaffold,
-                sheetPeekHeight = peek,
+                sheetPeekHeight = peek + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 sheetContainerColor = KohraColors.Card,
                 sheetContentColor = KohraColors.Text,
                 sheetDragHandle = { BottomSheetDefaults.DragHandle(color = KohraColors.TextMuted) },
                 containerColor = KohraColors.Background,
                 sheetContent = {
+                    // keep the sheet clear of the system bars and the gesture-navigation bar
+                    Box(Modifier.navigationBarsPadding()) {
                     when (mode) {
                         Mode.EXPLORE, Mode.NAVIGATE -> FogDriveSheet(
                             running, replay, speed, acc, connected, fogRisk, message,
@@ -355,13 +369,14 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                             )
                         }
                     }
+                                    }
                 },
             ) { _ ->
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val wide = maxWidth > maxHeight
                     val pins: List<Pair<RoadAhead.Point, String>> = when (mode) {
                         Mode.PLACE -> listOfNotNull(place?.let { RoadAhead.Point(it.lat, it.lon) to "dest" })
-                        Mode.NEARBY -> nearby.map { RoadAhead.Point(it.lat, it.lon) to "stop" }
+                        Mode.NEARBY -> nearby.map { RoadAhead.Point(it.lat, it.lon) to (category?.pin ?: MapStyle.PIN_STOP) }
                         Mode.PLAN -> listOfNotNull(origin?.let { RoadAhead.Point(it.lat, it.lon) to "start" }) +
                             stops.map { RoadAhead.Point(it.lat, it.lon) to "stop" } +
                             listOfNotNull(destination?.let { RoadAhead.Point(it.lat, it.lon) to "dest" })
@@ -369,7 +384,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                     }
                     MapPane(
                         controller = controller, position = position, ahead = ahead, speedKmh = speed, accuracyM = acc,
-                        headingDeg = FogDriveState.headingDeg, remainingM = remainingM,
+                        headingDeg = FogDriveState.headingDeg, remainingM = remainingM, limitedDetail = limitedDetail,
                         routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
                         routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
                         pins = pins, tapsEnabled = parked && search == null,
@@ -385,6 +400,13 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                         },
                         onRouteTap = { if (mode == Mode.PLAN) selected = it },
                         modifier = Modifier.fillMaxSize(),
+                        // the required map credit rides on the top edge of the sheet, peeking or dragged up, so it is never
+                        // under the sheet or the gesture bar
+                        creditLift = run {
+                            val top = runCatching { sheetState.requireOffset() }.getOrNull()
+                            if (top != null) with(density) { (constraints.maxHeight - top).coerceAtLeast(0f).toDp() }
+                            else peek + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        },
                     )
 
                     // floating controls, clear of the status bar and cut-outs
@@ -473,15 +495,22 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                         UiRules.MapHazard.NONE -> "Red path and approximate place, shown when a warning arrives"
                     },
                     corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now,
+                    appearance = appearance, canChangeAppearance = Appearance.canChangeByHand(parked, mode == Mode.NAVIGATE),
+                    onAppearance = onAppearance,
                 )
             }
+        }
+
+        // the base map has no road data under this corridor: the dashed line is an approximate drawing, and the screen says so
+        if (limitedDetail && !parked && mode != Mode.NAVIGATE) {
+            LimitedDetailNotice(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
         }
 
         // Hazard warning: full screen for 20 s, over everything (the sound has already played)
         shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
             val confirmed = s.alert.level == "CONFIRMED"
             Column(
-                Modifier.fillMaxSize().background(if (confirmed) KohraColors.Danger else KohraColors.CautionDeep).padding(28.dp),
+                Modifier.fillMaxSize().background(if (confirmed) AlertColors.Danger else AlertColors.CautionDeep).padding(28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(112.dp).background(Color.White.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
@@ -493,7 +522,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                     Text("Vehicles stopped about ${s.alert.distanceBucketM} m ahead", fontSize = 24.sp, lineHeight = 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
                     Text(
                         "Reduce speed", Modifier.padding(top = 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
-                        fontSize = 28.sp, lineHeight = 34.sp, color = KohraColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        fontSize = 28.sp, lineHeight = 34.sp, color = AlertColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     )
                 } else {
                     Text("Traffic ahead may be slow", Modifier.padding(top = 16.dp), fontSize = 32.sp, lineHeight = 40.sp, color = Color.White, textAlign = TextAlign.Center)
@@ -506,13 +535,14 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
 /** Three stacked sheets: the usual "layers" sign, drawn so no extra icon set is needed. */
 @Composable
 private fun LayersGlyph() {
+    val top = KohraColors.Text; val under = KohraColors.TextMuted
     androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
         val w = size.width; val h = size.height
         for ((k, y) in listOf(0.62f, 0.45f, 0.28f).withIndex()) {
             val p = androidx.compose.ui.graphics.Path().apply {
                 moveTo(w * 0.5f, h * (y - 0.16f)); lineTo(w * 0.92f, h * y); lineTo(w * 0.5f, h * (y + 0.16f)); lineTo(w * 0.08f, h * y); close()
             }
-            drawPath(p, if (k == 2) KohraColors.Text else KohraColors.TextMuted)
+            drawPath(p, if (k == 2) top else under)
         }
     }
 }

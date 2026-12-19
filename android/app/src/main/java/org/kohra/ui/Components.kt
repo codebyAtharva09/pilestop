@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,8 +21,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** How a status reads at a glance: the colour of its dot. */
-enum class Tone(val color: Color) {
-    Good(KohraColors.Good), Warn(KohraColors.Warn), Bad(KohraColors.Bad), Neutral(KohraColors.TextMuted),
+enum class Tone {
+    Good, Warn, Bad, Neutral;
+
+    val color: Color
+        @Composable @ReadOnlyComposable get() = when (this) {
+            Good -> KohraColors.Good; Warn -> KohraColors.Warn; Bad -> KohraColors.Bad; Neutral -> KohraColors.TextMuted
+        }
 }
 
 /** A small card: a coloured dot and a label, then the value. State only, nothing to touch. */
@@ -50,6 +56,6 @@ fun Pill(text: String, background: Color, foreground: Color, modifier: Modifier 
 
 /** A message bar across the screen (offline, errors). */
 @Composable
-fun Banner(text: String, background: Color, modifier: Modifier = Modifier) {
-    Text(text, modifier.background(background, RoundedCornerShape(14.dp)).padding(14.dp), color = Color.White, fontWeight = FontWeight.SemiBold)
+fun Banner(text: String, background: Color, modifier: Modifier = Modifier, textColor: Color = Color.White) {
+    Text(text, modifier.background(background, RoundedCornerShape(14.dp)).padding(14.dp), color = textColor, fontWeight = FontWeight.SemiBold)
 }

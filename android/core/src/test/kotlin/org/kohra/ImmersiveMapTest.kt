@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.kohra.geo.MapStyle
 import org.kohra.geo.RoadAhead
+import org.kohra.nav.Local
 import org.kohra.nav.ManeuverArrow
 import org.kohra.nav.RouteCallouts
 import org.kohra.ui.UiRules
@@ -63,8 +64,9 @@ class ImmersiveMapTest {
 
     @Test fun `the immersive camera is closer when slow, further out at speed and keeps a hazard in view`() {
         assertEquals(17.0, UiRules.immersiveZoom(10f, null, null))
-        assertEquals(15.5, UiRules.immersiveZoom(120f, null, null))
-        assertTrue(UiRules.immersiveZoom(60f, null, null) in 15.5..17.0)
+        assertEquals(15.8, UiRules.immersiveZoom(120f, null, null), 1e-9)
+        assertTrue(UiRules.immersiveZoom(75f, null, null) in 16.2..16.4, "75 km/h on an expressway keeps its roads readable")
+        assertTrue(UiRules.immersiveZoom(60f, null, null) in 15.8..17.0)
         assertEquals(16.6, UiRules.immersiveZoom(100f, null, 150.0), 1e-9)       // a turn close by: closer view
         assertEquals(UiRules.immersiveZoom(100f, null, null), UiRules.immersiveZoom(100f, null, 900.0))
         assertEquals(UiRules.drivingZoom(1_600), UiRules.immersiveZoom(10f, 1_600, null))   // hazard 1.6 km ahead stays on screen
@@ -103,8 +105,27 @@ class ImmersiveMapTest {
         val mid = RouteCallouts.anchor(listOf(straight, detour), 0, 0)!!
         assertEquals(28.05, mid.lat, 1e-3)
         val apart = RouteCallouts.anchor(listOf(straight, detour), 1, 0)!!
-        assertEquals(77.05, apart.lon, 2e-3)
+        assertEquals(77.05, apart.lon, 0.01)   // on the detour's far side, a little inside the area's edge
         assertNull(RouteCallouts.anchor(listOf(straight), 3, 0))
+    }
+
+    @Test fun `an alternative's bubble stays off the edge of the area the routes cover`() {
+        // the farthest point from the picked route is the far-west end; the bubble must be pulled inwards
+        val picked = listOf(RoadAhead.Point(28.0, 77.10), RoadAhead.Point(28.1, 77.10))
+        val west = listOf(RoadAhead.Point(28.0, 77.10), RoadAhead.Point(28.05, 77.0), RoadAhead.Point(28.1, 77.10))
+        val a = RouteCallouts.anchor(listOf(picked, west), 1, 0)!!
+        assertTrue(a.lon >= 77.0 + 0.10 * 0.12 - 1e-9, "anchor lon ${a.lon} must be inside the 12% margin")
+        assertTrue(a.lat in 28.0..28.1)
+    }
+
+    @Test fun `two alternatives sharing a corridor do not stack their bubbles`() {
+        val picked = listOf(RoadAhead.Point(28.0, 77.10), RoadAhead.Point(28.1, 77.10))
+        val a = listOf(RoadAhead.Point(28.0, 77.10), RoadAhead.Point(28.05, 77.0), RoadAhead.Point(28.1, 77.10))
+        val b = listOf(RoadAhead.Point(28.0, 77.10), RoadAhead.Point(28.049, 77.0), RoadAhead.Point(28.1, 77.10))
+        val lines = listOf(picked, a, b)
+        val first = RouteCallouts.anchor(lines, 1, 0)!!
+        val second = RouteCallouts.anchor(lines, 2, 0, listOf(first))!!
+        assertTrue(Local.metres(first, second) > 1_500.0, "bubbles ${Local.metres(first, second)} m apart")
     }
 
     @Test fun `route times are the router's estimates with the difference, never a traffic saving`() {

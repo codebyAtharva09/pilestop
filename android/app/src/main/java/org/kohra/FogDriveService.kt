@@ -65,6 +65,7 @@ class FogDriveService : Service() {
     @Volatile private var offsetMs: Long? = null
     @Volatile private var trialId: String? = null
     private val fog = FogForecasts()
+    private val debuggable by lazy { (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
 
     private fun networkNow(): Long = System.currentTimeMillis() + (offsetMs ?: 0L)
 
@@ -89,10 +90,9 @@ class FogDriveService : Service() {
     // ---------------------------------------------------------------- start / stop
 
     /** Delegates to the MQTT client once it exists; until then (or without AWS config) messages are dropped, never queued. */
-    private val outbox = object : org.kohra.net.Publisher {
-        @Volatile var target: org.kohra.net.Publisher? = null
-        override fun publish(topic: String, json: String, qos: Int) { target?.publish(topic, json, qos) }
-    }
+    @Volatile private var link: org.kohra.net.Publisher? = null
+    // a debug build can keep everything about this device off AWS (Prefs.telemetryOff): used for visual testing
+    private val outbox = org.kohra.net.TelemetryGate({ debuggable && prefs.telemetryOff }, { link }).also { TelemetryAudit.gate = it }
 
     private fun newPipeline(device: String): Pipeline {
         val config = runCatching { StopConfig.fromJson(assets.open("defaults.json").bufferedReader().readText()) }.getOrDefault(StopConfig())
@@ -113,7 +113,10 @@ class FogDriveService : Service() {
             // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
             val device = prefs.identityId ?: "local-${java.util.UUID.randomUUID()}"
             pipeline = newPipeline(device)
-            useSource(FusedSource(this@FogDriveService) { offsetMs ?: 0L })
+            // a debug build can take only test-provider fixes (never a real one), and drops real fixes once a test one has been seen
+            val debug = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val guard = org.kohra.location.LocationGuard(simulatedOnly = debug && prefs.simulatedOnly, latch = debug)
+            useSource(FusedSource(this@FogDriveService, { offsetMs ?: 0L }, guard, { FogDriveState.replay.value }))
 
             // 2. time sync, so timestamps from this phone and the other one are comparable
             offsetMs = NtpClient.measureOffsetMs()
@@ -146,7 +149,7 @@ class FogDriveService : Service() {
                 scope = scope,
             )
             mqtt = client
-            outbox.target = client
+            link = client
             client.connect()
             launch { watchConnection(client) }
             // the pipeline was built with a provisional id when no identity was saved yet: rebuild with the real one
@@ -201,7 +204,7 @@ class FogDriveService : Service() {
         player.play(handler.clipFor(a), handler.hasVoice(a)) {
             val device = identity?.identityId ?: return@play
             val t4 = networkNow()                                    // already phone clock + offset
-            mqtt?.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live"), 1)   // "live": the Trials table needs a key
+            outbox.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live"), 1)   // "live": the Trials table needs a key
         }
     }
 

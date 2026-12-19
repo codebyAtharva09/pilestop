@@ -28,6 +28,14 @@ class NavigationPlanningTest {
 
     // ---- places
 
+    @Test fun `nearby results are the closest ones, not the search's best text matches`() {
+        val far = Place("Far", "x", 28.30, 77.0)
+        val near = Place("Near", "x", 28.101, 77.0)
+        val mid = Place("Mid", "x", 28.15, 77.0)
+        assertEquals(listOf("Near", "Mid"), Places.nearest(listOf(far, mid, near), 28.1, 77.0, 2).map { it.name })
+        assertTrue("limit=${Places.CANDIDATES}&" in Places.nearbyUrl(Places.Category.FUEL, 28.1, 77.0))
+    }
+
     @Test fun `nearby search filters on the category tag inside a box around the centre`() {
         val url = Places.nearbyUrl(Places.Category.FUEL, 28.1, 77.0)
         assertTrue("osm_tag=amenity%3Afuel" in url, url)
@@ -197,7 +205,16 @@ class NavigationPlanningTest {
         val style = JSONObject(MapStyle.json(false, File(TestFixtures.dataDir, "map/kohra-dark.json").readText()))
         val layers = style.getJSONArray("layers")
         val pins = (0 until layers.length()).map { layers.getJSONObject(it) }.single { it.getString("id") == "pins" }
-        val paint = pins.getJSONObject("paint").toString()
-        assertFalse(MapStyle.HAZARD_RED in paint || MapStyle.HAZARD_DEEP in paint)
+        // pins are symbols, one image per kind (fuel, hospital, rest, food, destination ...), and none is hazard red
+        assertEquals("symbol", pins.getString("type"))
+        assertTrue(pins.getJSONObject("layout").getJSONArray("icon-image").toString().contains(MapStyle.ICON_PIN))
+        assertFalse(MapStyle.HAZARD_RED in pins.toString() || MapStyle.HAZARD_DEEP in pins.toString())
+    }
+
+    @Test fun `every kind of place has its own pin, told apart from the others`() {
+        val kinds = Places.Category.entries.map { it.pin }
+        assertEquals(kinds.size, kinds.toSet().size, "one symbol per category")
+        assertTrue(kinds.all { it in MapStyle.PIN_KINDS })
+        assertTrue(MapStyle.PIN_DEST in MapStyle.PIN_KINDS)
     }
 }

@@ -57,15 +57,44 @@ object UiRules {
     const val DRIVE_VIEW_FROM_KMH = 12f
     const val OVERVIEW_BELOW_KMH = 6f
 
-    const val DRIVE_PITCH = 58.0      // MapLibre 11.13.5 allows up to 60°; 58 keeps the horizon off the screen
+    /** The explore view's tilt: a long forward view without MapLibre 11.13.5's 60-degree maximum, where the horizon shows. */
+    const val EXPLORE_PITCH = 58.0
+
+    // Adaptive driving tilt (candidates tuned on the device): flatter in town and at a turn, steeper on a fast road,
+    // flatter again where the map has little to show
+    const val CITY_PITCH = 48.0
+    const val HIGHWAY_PITCH = 56.0
+    const val TURN_PITCH = 42.0
+    const val LIMITED_DETAIL_PITCH = 38.0
+    const val CITY_BELOW_KMH = 45f
+    const val HIGHWAY_FROM_KMH = 70f
+    const val TURN_WITHIN_M = 200.0
+    const val TURN_EASE_M = 400.0
+
+    /**
+     * The driving camera's tilt: [CITY_PITCH] up to 45 km/h rising to [HIGHWAY_PITCH] at 70 km/h; eases down to
+     * [TURN_PITCH] within [TURN_WITHIN_M] of a turn so the junction can be read; never above [LIMITED_DETAIL_PITCH]
+     * over a corridor the base map does not draw. Whole degrees, so it does not creep.
+     */
+    fun drivePitch(speedKmh: Float, maneuverM: Double?, limitedDetail: Boolean): Double {
+        val t = ((speedKmh - CITY_BELOW_KMH) / (HIGHWAY_FROM_KMH - CITY_BELOW_KMH)).toDouble().coerceIn(0.0, 1.0)
+        var pitch = CITY_PITCH + (HIGHWAY_PITCH - CITY_PITCH) * t
+        if (maneuverM != null && maneuverM < TURN_EASE_M) {
+            val near = ((TURN_EASE_M - maneuverM) / (TURN_EASE_M - TURN_WITHIN_M)).coerceIn(0.0, 1.0)
+            pitch = pitch + (minOf(pitch, TURN_PITCH) - pitch) * near
+        }
+        if (limitedDetail) pitch = minOf(pitch, LIMITED_DETAIL_PITCH)
+        return Math.round(pitch).toDouble()
+    }
     const val DRIVE_ZOOM = 16.0
     const val OVERVIEW_ZOOM = 14.5
 
     /**
-     * Top padding of the driving camera, as a share of the map's own height: the vehicle then sits at 65 % of the
-     * way down, leaving most of the view for the road ahead and staying clear of navigation's bottom bar.
+     * Top padding of the driving camera, as a share of the map's own height: the camera centre then sits halfway
+     * through the rest, so the vehicle is at 0.5 + 0.46 / 2 = 73 % of the way down, leaving most of the view for the
+     * road ahead.
      */
-    const val VEHICLE_LOW_FRACTION = 0.40
+    const val VEHICLE_LOW_FRACTION = 0.46
 
     /** The top camera padding in pixels for a map [mapHeightPx] tall (never the whole screen's height). */
     fun drivingTopPaddingPx(mapHeightPx: Int): Double = mapHeightPx.coerceAtLeast(0) * VEHICLE_LOW_FRACTION
@@ -113,7 +142,8 @@ object UiRules {
      */
     fun immersiveZoom(speedKmh: Float, hazardRemainingM: Int?, maneuverM: Double?): Double {
         val s = speedKmh.toDouble().coerceIn(20.0, 110.0)
-        var z = 17.0 - (s - 20.0) / 90.0 * 1.5
+        // 17 when crawling, about 16.3 at 75 km/h (an expressway's roads stay wide enough to read), 15.8 at 110+
+        var z = 17.0 - (s - 20.0) / 90.0 * 1.2
         if (maneuverM != null && maneuverM < 250.0) z = maxOf(z, 16.6)
         if (hazardRemainingM != null) z = minOf(z, drivingZoom(hazardRemainingM))
         return z.coerceIn(13.5, 17.0)
