@@ -7,10 +7,10 @@ screen recorder. Hide the AWS account id in every console shot (crop or blur).
 ## Before you start (10 minutes)
 
 1. Charge the phone and the tablet above 50 %. Plug the tablet in during recording.
-2. Install the **merged** APK on both (build it from the branch `integration/premium-map-merge`, not from `main`, until the team has merged it; the build must have `android/app/src/main/assets/config.json`, written by `python scripts/write_config.py`, or the app says "Not linked to AWS"), open the app,
+2. Install the **merged** APK on both (build it from `main`; the build must have `android/app/src/main/assets/config.json`, written by `python scripts/write_config.py`, or the app says "Not linked to AWS"), open the app,
    accept the privacy text, allow location and notifications, and finish the battery steps on the phone.
 3. Tap **Start** on the Fog Drive sheet on both. Both must show the network dot green / **Connected** and no "Not linked to AWS" message. The replay buttons are in the folded **Testing and diagnostics** panel: drag the sheet up and open it on both devices once. (The fog statement says "Outside monitored coverage" until a replay starts: that is correct, the phones are on a table.) If you want English warnings, set **Warning voice** to English in the layers sheet (the phone may still be on Hindi).
-   If you want the video to show the 19 Dec changes (outbox retry, first warning before Step Functions, stricter checks, fog freshness), deploy first with `deploy.ps1` and run `python scripts/cloud_smoke.py`; until then the stack is the 18 Dec build and the video must not claim those changes.
+   The backend was last deployed on 19 Dec. After any backend change, deploy with `deploy.ps1` and run `python scripts/cloud_smoke.py` before showing it.
 4. Open these tabs in the AWS console (region ap-south-1) and the browser: IoT Core MQTT test client subscribed to
    `kohra/alert/#`; Step Functions executions; Lambda functions list; CloudWatch alarms; the public API
    `/status` and `/decisions` (the address is printed at the end of `cdk deploy`, on the line ending `ViewApiUrl...`, and is saved in `cdk-outputs.json`).

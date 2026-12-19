@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kohra Alert: intro animation</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;font-family:"Segoe UI",system-ui,sans-serif}
+  svg{width:100vw;height:100vh;display:block}
+  #go{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);font-size:18px;padding:10px 26px;border-radius:24px;border:0;cursor:pointer}
+</style>
+</head>
+<body>
+<!-- Original drawing. 22 seconds. Click Play (or add ?t=12 to the address to freeze at 12 s). -->
+<svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1630"/><stop offset="1" stop-color="#46597a"/></linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff3b0" stop-opacity=".7"/><stop offset="1" stop-color="#fff3b0" stop-opacity="0"/></linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="28"/></filter>
+    <clipPath id="lens"><circle cx="1060" cy="190" r="140"/></clipPath>
+    <g id="car">
+      <path d="M0 40 Q4 16 34 14 L58 -12 Q64 -18 74 -18 L128 -18 Q138 -18 146 -10 L170 14 Q200 18 202 40 L202 52 L0 52 Z" fill="#3fa9c9"/>
+      <path d="M66 -8 L100 -8 L100 14 L46 14 Z M108 -8 L132 -8 L154 14 L108 14 Z" fill="#cdeefb"/>
+      <circle cx="46" cy="54" r="19" fill="#14181f"/><circle cx="46" cy="54" r="8" fill="#9aa4b2"/>
+      <circle cx="156" cy="54" r="19" fill="#14181f"/><circle cx="156" cy="54" r="8" fill="#9aa4b2"/>
+    </g>
+  </defs>
+
+  <rect width="1280" height="720" fill="url(#sky)"/>
+  <circle cx="150" cy="110" r="38" fill="#eef2ff" opacity=".85"/>
+  <path d="M0 470 Q160 390 330 455 T700 440 T1060 450 T1280 420 L1280 520 L0 520 Z" fill="#1b2a45"/>
+  <g id="trees" fill="#132238"></g>
+  <rect y="500" width="1280" height="220" fill="#222b38"/>
+  <rect y="500" width="1280" height="8" fill="#d8dee9" opacity=".5"/>
+  <g id="dashes" fill="#e9edf5"></g>
+
+  <!-- the stopped car, visible on the road only at the end -->
+  <g id="roadcar" transform="translate(940 556)">
+    <use href="#car"/>
+    <circle cx="6" cy="30" r="8" fill="#ff3b30"/><circle id="hazard" cx="6" cy="30" r="20" fill="#ff3b30" opacity=".4"/>
+  </g>
+
+  <!-- Ramesh's truck -->
+  <g id="truck">
+    <polygon points="350,590 760,520 760,665" fill="url(#beam)"/>
+    <rect x="30" y="455" width="220" height="128" rx="8" fill="#c8862f"/>
+    <path d="M60 465 V573 M110 465 V573 M160 465 V573 M210 465 V573" stroke="#a96d1f" stroke-width="6"/>
+    <path d="M258 495 H318 Q332 495 340 508 L360 548 V600 H258 Z" fill="#d64b3c"/>
+    <path d="M272 508 H314 L334 546 H272 Z" fill="#cdeefb"/>
+    <circle cx="296" cy="530" r="12" fill="#7a4a2b"/><path d="M284 527 Q296 508 308 527 Z" fill="#20242c"/>
+    <rect x="30" y="580" width="330" height="24" fill="#2e3440"/>
+    <g fill="#14181f"><circle cx="80" cy="610" r="28"/><circle cx="145" cy="610" r="28"/><circle cx="312" cy="610" r="28"/></g>
+    <g fill="#9aa4b2"><circle cx="80" cy="610" r="11"/><circle cx="145" cy="610" r="11"/><circle cx="312" cy="610" r="11"/></g>
+    <circle cx="358" cy="582" r="7" fill="#fff3b0"/>
+  </g>
+
+  <g id="fog" filter="url(#soft)" fill="#cfd8e6"></g>
+
+  <!-- what Ramesh cannot see -->
+  <g id="inset">
+    <circle cx="1060" cy="190" r="146" fill="#e9edf5"/>
+    <g clip-path="url(#lens)">
+      <rect x="920" y="50" width="280" height="280" fill="#35466a"/>
+      <rect x="920" y="230" width="280" height="100" fill="#222b38"/>
+      <g transform="translate(958 166)"><use href="#car"/><circle id="brake" cx="6" cy="30" r="10" fill="#ff3b30"/></g>
+    </g>
+    <text x="1060" y="362" text-anchor="middle" fill="#fff" font-size="26" font-weight="700">2 km ahead</text>
+  </g>
+
+  <!-- cloud and signal -->
+  <g id="cloud">
+    <g fill="#fff"><circle cx="575" cy="170" r="46"/><circle cx="635" cy="145" r="62"/><circle cx="700" cy="172" r="48"/><rect x="575" y="170" width="125" height="48"/></g>
+    <text x="638" y="192" text-anchor="middle" font-size="28" font-weight="700" fill="#232f3e">AWS</text>
+  </g>
+  <path id="up" d="M940 230 Q840 120 720 165" fill="none" stroke="#7ee0a1" stroke-width="7" stroke-dasharray="4 18" stroke-linecap="round"/>
+  <path id="down" d="M560 200 Q380 260 310 470" fill="none" stroke="#7ee0a1" stroke-width="7" stroke-dasharray="4 18" stroke-linecap="round"/>
+
+  <g id="chime"><rect x="275" y="348" width="360" height="62" rx="31" fill="#ffd166"/><text x="455" y="388" text-anchor="middle" font-size="24" font-weight="700" fill="#33270a">&#9835; Traffic ahead may be slow</text></g>
+  <g id="alarm"><rect x="285" y="300" width="360" height="124" rx="22" fill="#b3261e"/><text x="465" y="350" text-anchor="middle" font-size="34" font-weight="800" fill="#fff">CAREFUL</text><text x="465" y="394" text-anchor="middle" font-size="26" fill="#fff">Vehicles stopped ahead</text></g>
+
+  <g id="title">
+    <text x="640" y="190" text-anchor="middle" font-size="76" font-weight="800" fill="#fff">Stop the second crash</text>
+    <text x="640" y="250" text-anchor="middle" font-size="34" fill="#dbe4f3" letter-spacing="6">KOHRA ALERT</text>
+  </g>
+
+  <rect y="668" width="1280" height="52" fill="#000" opacity=".65"/>
+  <text id="caption" x="640" y="702" text-anchor="middle" font-size="28" fill="#fff"></text>
+  <text x="18" y="30" font-size="16" fill="#dbe4f3" opacity=".8">Illustration, not footage</text>
+</svg>
+<button id="go">Play</button>
+<script>
+const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+function make(parent, tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); $(parent).appendChild(e); return e; }
+const dashes = [...Array(10)].map(() => make('dashes', 'rect', { y: 648, width: 70, height: 9, rx: 4 }));
+const trees = [...Array(9)].map(() => make('trees', 'path', { d: 'M0 0 L26 -70 L52 0 Z M4 -34 L26 -96 L48 -34 Z' }));
+const fog = [...Array(14)].map((_, i) => make('fog', 'ellipse', { cy: 330 + (i * 67) % 300, rx: 190 + (i % 4) * 50, ry: 55 + (i % 3) * 18, opacity: .2 }));
+
+const ease = (t, a, b) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
+const show = (id, o) => $(id).setAttribute('opacity', o);
+const CAPTIONS = [[0, '5 am. December. Fog on the expressway.'], [3.8, 'Ahead, a car stops hard. Ramesh cannot see it.'],
+  [8, 'The car’s phone notices the stop. Nobody presses anything.'], [11.5, 'Ramesh hears a chime.'],
+  [14, 'The stopped driver sends SOS. The chime becomes an alarm.'], [18.2, 'He slows down while there is still road.']];
+
+function draw(t) {
+  const slow = ease(t, 14.5, 19);
+  // distance travelled: constant speed, then easing to a halt
+  const d = t < 14.5 ? t * 320 : 14.5 * 320 + 320 * 4.5 * ((Math.min(t, 19) - 14.5) / 4.5 - ((Math.min(t, 19) - 14.5) / 4.5) ** 2 / 2);
+  dashes.forEach((e, i) => e.setAttribute('x', ((i * 150 - d) % 1500 + 1500) % 1500 - 100));
+  trees.forEach((e, i) => e.setAttribute('transform', `translate(${((i * 170 - d * .25) % 1530 + 1530) % 1530 - 100} 500) scale(${.8 + (i % 3) * .2})`));
+  const bounce = t < 19 ? Math.sin(t * 22) * 1.6 * (1 - slow) : 0;
+  $('truck').setAttribute('transform', `translate(${40 * slow} ${bounce})`);
+  fog.forEach((e, i) => e.setAttribute('cx', ((i * 131 - t * (14 + i % 5 * 5)) % 1700 + 1700) % 1700 - 200));
+  show('fog', 1 - .55 * ease(t, 17.5, 20));
+  show('inset', ease(t, 3.8, 4.6) * (1 - ease(t, 17, 17.8)));
+  show('brake', t > 5 ? (Math.floor(t * 3) % 2 ? 1 : .25) : 0);
+  show('cloud', ease(t, 8, 8.6) * (1 - ease(t, 17, 17.8)));
+  show('up', ease(t, 8.6, 9) * (1 - ease(t, 17, 17.8)));
+  show('down', ease(t, 10.6, 11) * (1 - ease(t, 17, 17.8)));
+  $('up').setAttribute('stroke-dashoffset', t * 70); $('down').setAttribute('stroke-dashoffset', -t * 70);
+  show('chime', ease(t, 11.5, 11.9) * (1 - ease(t, 13.8, 14.1)));
+  show('alarm', ease(t, 14.2, 14.5) * (1 - ease(t, 18.8, 19.3)));
+  $('roadcar').setAttribute('transform', `translate(${940 + 500 * (1 - ease(t, 16.5, 19))} 556)`);
+  show('roadcar', ease(t, 16.5, 18)); show('hazard', Math.floor(t * 3) % 2 ? .45 : 0);
+  show('title', ease(t, 19.5, 20.5));
+  $('caption').textContent = t < 19.5 ? CAPTIONS.filter(c => t >= c[0]).pop()[1] : 'Android app on AWS. Our demo uses replayed drives.';
+}
+
+let audio;
+function beep(freq, at, len, vol) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = freq; g.gain.setValueAtTime(vol, audio.currentTime + at); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + at + len);
+  o.connect(g).connect(audio.destination); o.start(audio.currentTime + at); o.stop(audio.currentTime + at + len);
+}
+$('go').onclick = () => {
+  $('go').style.display = 'none';
+  audio = new AudioContext();
+  beep(660, 11.5, .25, .2); beep(880, 11.75, .35, .2);                 // the chime
+  for (let i = 0; i < 6; i++) beep(i % 2 ? 740 : 980, 14.2 + i * .3, .28, .25);   // the alarm
+  const start = performance.now();
+  const frame = now => { const t = Math.min(22, (now - start) / 1000); draw(t); if (t < 22) requestAnimationFrame(frame); else $('go').style.display = ''; };
+  requestAnimationFrame(frame);
+};
+const frozen = new URLSearchParams(location.search).get('t');
+if (frozen !== null) $('go').style.display = 'none';
+draw(Number(frozen) || 0);
+</script>
+</body>
+</html>
