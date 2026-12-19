@@ -115,6 +115,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val offset by FogDriveState.clockOffsetMs.collectAsState()
     val realFog by FogDriveState.corridorFog.collectAsState()
     val areaFog by FogDriveState.areaFog.collectAsState()
+    val fogAheadRes by FogDriveState.fogAhead.collectAsState()
     val weatherPreview by FogDriveState.weatherPreview.collectAsState()
     val shown by FogDriveState.alert.collectAsState()
     val message by FogDriveState.message.collectAsState()
@@ -256,6 +257,10 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         }
     }
     val guidanceSynthetic = lastConfirmed?.synthetic == true
+    // fog on the way ahead: the nearest foggy stretch in the forecast at 5-20 km ahead, its distance counted down from where it was asked
+    val fogAheadNow = fogAheadRes?.takeIf { running && !org.kohra.net.FogAhead.isStale(it, now) }
+    val nearestFogAhead = fogAheadNow?.let { r -> org.kohra.net.FogAhead.nearestFog(r)?.let { f -> r to f } }
+    val fogAheadGeoJson = remember(fogAheadNow) { fogAheadNow?.let { org.kohra.net.FogAhead.yellowGeoJson(it) } ?: org.kohra.geo.MapStyle.EMPTY }
     // fog evidence for a POSSIBLE warning: only from a current forecast for the corridor this phone is on, labelled a forecast, never a cause
     val possibleEvidence = org.kohra.reliability.PossibleEvidence.line(
         coverageFog.corridorId?.takeIf { coverageFog.scope == org.kohra.weather.CoverageFog.Scope.CURRENT }
@@ -570,6 +575,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         onRouteTap = { if (mode == Mode.PLAN) selected = it },
                         modifier = Modifier.fillMaxSize(),
                         weather = weatherJson,
+                        fogAhead = fogAheadGeoJson,
                         // the required map credit rides on the top edge of the sheet, peeking or dragged up, so it is never
                         // under the sheet or the gesture bar
                         creditLift = run {
@@ -610,6 +616,11 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                     }
                                 },
                             )
+                        }
+                        if (nearestFogAhead != null && position != null) {
+                            val (r, f) = nearestFogAhead
+                            val m = org.kohra.net.FogAhead.distanceAheadM(r, org.kohra.weather.HazardGuidance.Point(position!!.lat, position!!.lon), f)
+                            FogAheadCard(f.level!!, org.kohra.net.FogAhead.distanceText(m), f.visibilityM, isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
                         }
                         if (guidance != null) {
                             GuidanceCard(guidance, if (speedUsable) speed.toInt() else null, org.kohra.weather.FogLevel.of(visibilityNow)?.let { "${it.label} (forecast, about ${visibilityNow} m)" }, Modifier.fillMaxWidth().padding(end = 64.dp), synthetic = guidanceSynthetic)

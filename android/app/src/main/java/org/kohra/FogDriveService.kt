@@ -151,6 +151,7 @@ class FogDriveService : Service() {
         driveJob = scope.launch {
             launch { watchEnvironment() }
             launch { watchAreaFog() }
+            launch { watchFogAhead() }
             // 1. GPS and the stop detector start no matter what: the screen must come alive even before AWS is linked
             val device = prefs.identityId ?: "local-${java.util.UUID.randomUUID()}"
             pipeline = newPipeline(device)
@@ -240,14 +241,53 @@ class FogDriveService : Service() {
         }
     }
 
-    private fun fetchAreaForecast(c: org.kohra.net.AreaFog.Cell): String? = runCatching {
-        val conn = java.net.URL(org.kohra.net.AreaFog.url(c)).openConnection() as java.net.HttpURLConnection
+    private fun fetchAreaForecast(c: org.kohra.net.AreaFog.Cell): String? = fetchForecastUrl(org.kohra.net.AreaFog.url(c))
+
+    private fun fetchForecastUrl(url: String): String? = runCatching {
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         try {
             conn.connectTimeout = 8_000; conn.readTimeout = 8_000
             conn.setRequestProperty("User-Agent", "KohraAlert/0.1 (hackathon prototype)")
             if (conn.responseCode != 200) null else conn.inputStream.bufferedReader().use { it.readText() }
         } finally { conn.disconnect() }
     }.getOrNull()
+
+    /**
+     * Fog on the way ahead: the forecast at 5, 10, 15 and 20 km along the direction of travel (see FogAhead), asked for again after 10 minutes,
+     * after 2.5 km of driving, or when the direction changes by more than 45 degrees. The direction is the GPS heading, or else the direction
+     * between positions 15 m or more apart. Nothing is asked for in a replay, or without a direction; a failed answer is retried in a minute.
+     */
+    private suspend fun watchFogAhead() {
+        var last: org.kohra.net.FogAhead.Result? = null
+        var prev: org.kohra.weather.HazardGuidance.Point? = null
+        var derived: Double? = null
+        var retryAt = 0L
+        while (scope.isActive) {
+            val p = FogDriveState.position.value
+            if (p != null && !FogDriveState.replay.value) {
+                val cur = org.kohra.weather.HazardGuidance.Point(p.lat, p.lon)
+                val pv = prev
+                if (pv == null) prev = cur
+                else if (org.kohra.weather.HazardGuidance.haversineM(pv, cur) >= 15.0) { derived = org.kohra.weather.HazardGuidance.bearing(pv, cur); prev = cur }
+                val heading = FogDriveState.headingDeg?.toDouble() ?: derived
+                val now = System.currentTimeMillis()
+                val l = last
+                if (heading != null && now >= retryAt && (
+                        l == null || now - l.atMs > org.kohra.net.FogAhead.REFRESH_MS ||
+                            org.kohra.weather.HazardGuidance.haversineM(l.origin, cur) > org.kohra.net.FogAhead.REFRESH_DISTANCE_M ||
+                            run { val d = Math.abs(l.headingDeg - heading) % 360; (if (d > 180) 360 - d else d) > 45 })
+                ) {
+                    val samples = org.kohra.net.FogAhead.samples(cur, heading)
+                    val body = withContext(Dispatchers.IO) { fetchForecastUrl(org.kohra.net.FogAhead.url(samples)) }
+                    val readings = body?.let { org.kohra.net.FogAhead.parse(it, samples, System.currentTimeMillis()) }
+                    if (readings != null) {
+                        last = org.kohra.net.FogAhead.Result(cur, heading, readings, System.currentTimeMillis()); FogDriveState.setFogAhead(last)
+                    } else retryAt = now + 60_000L
+                }
+            }
+            delay(10_000)
+        }
+    }
 
     private suspend fun keepClockSynced() {
         while (scope.isActive) {

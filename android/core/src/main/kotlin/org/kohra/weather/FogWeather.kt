@@ -40,6 +40,9 @@ object FogWeather {
      */
     const val DENSE_FOG_M = 1_000
 
+    /** The one freshness test for a forecast that was received at [receivedAtMs]: older than the rule above is stale. */
+    fun isForecastStale(receivedAtMs: Long, nowMs: Long): Boolean = nowMs - receivedAtMs > FORECAST_MAX_AGE_MS
+
     enum class State { LIVE, STALE, UNAVAILABLE }
     enum class Risk { HIGH, LOW, UNKNOWN }
     /** What drives the headline: the airport's report, the model forecast, or nothing. */

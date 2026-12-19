@@ -123,6 +123,8 @@ fun MapPane(
     creditCompact: Boolean = false,
     /** GeoJSON of the weather points (forecast and airport), from org.kohra.weather.WeatherMap. */
     weather: String = MapStyle.EMPTY,
+    /** Road stretches with fog ahead, drawn in yellow (see FogAhead.yellowGeoJson). */
+    fogAhead: String = MapStyle.EMPTY,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -212,6 +214,7 @@ fun MapPane(
     }
 
     LaunchedEffect(style, weather) { style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_WEATHER)?.setGeoJson(weather) }
+    LaunchedEffect(style, fogAhead) { style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_FOG_AHEAD)?.setGeoJson(fogAhead) }
     LaunchedEffect(style, controller.fogPoints) {
         listOf("wx-halo", "wx-point", "wx-label").forEach {
             style?.getLayer(it)?.setProperties(PropertyFactory.visibility(if (controller.fogPoints) Property.VISIBLE else Property.NONE))

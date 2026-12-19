@@ -61,6 +61,23 @@ private fun Card(
     }
 }
 
+/** The fog-ahead card: the nearest foggy stretch ahead, its level and how far. Yellow, in the owner's two yellows (light and dark theme). */
+@Composable
+fun FogAheadCard(level: org.kohra.weather.FogLevel, distanceText: String, visibilityM: Int?, dark: Boolean, modifier: Modifier = Modifier) {
+    val bg = if (dark) Color(0xFFFFC857) else Color(0xFFF5B942)
+    val ink = Color(0xFF1A1300)
+    Row(
+        modifier.widthIn(max = 460.dp).background(bg, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(34.dp).background(ink, CircleShape), contentAlignment = Alignment.Center) { Text("~", color = bg, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+        Column {
+            Text(if (distanceText == "0 m") "In a foggy stretch" else "Fog detected $distanceText ahead", color = ink, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+            Text(level.label + (visibilityM?.let { " · forecast about $it m" } ?: "") + " · forecast, not measured on the road", color = ink, fontSize = 13.sp)
+        }
+    }
+}
+
 /**
  * The live guidance card: the distance to the stopped vehicles counting down as the driver approaches, and a road-sign style
  * recommended speed that comes down with it, to STOP (0) near the vehicles. Advice only; it is worked out by [org.kohra.weather.HazardGuidance].
