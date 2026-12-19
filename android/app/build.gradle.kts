@@ -75,7 +75,7 @@ dependencies {
         // the SDK pulls in the desktop aws-crt jar; Android uses the aws-crt-android aar instead (same classes)
         exclude(group = "software.amazon.awssdk.crt", module = "aws-crt")
     }
-    implementation("software.amazon.awssdk.crt:aws-crt-android:0.+")
+    implementation("software.amazon.awssdk.crt:aws-crt-android:0.50.3")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 

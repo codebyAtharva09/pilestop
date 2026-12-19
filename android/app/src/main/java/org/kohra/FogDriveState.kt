@@ -111,7 +111,7 @@ object FogDriveState {
     fun setConnected(v: Boolean, lastMs: Long?) { _connected.value = v; _lastConnectedMs.value = lastMs }
     fun setClockOffset(v: Long?) { _clockOffsetMs.value = v }
     fun setWeatherPreview(v: WeatherPreview) { _weatherPreview.value = v }
-    fun setCorridorFog(corridorId: String, v: CorridorFog) { _corridorFog.value = _corridorFog.value + (corridorId to v) }
+    fun setCorridorFog(corridorId: String, v: CorridorFog) { _corridorFog.value = org.kohra.net.CorridorFogs.replace(_corridorFog.value, corridorId, v) }
     fun showAlert(a: AlertShown?) {
         _alert.value = a
         when {

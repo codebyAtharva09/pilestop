@@ -73,6 +73,23 @@ class FrontendReliabilityTest {
 
     private fun assertNotEquals(a: Any?, b: Any?) = assertTrue(a != b, "$a must differ from $b")
 
+    @Test fun `a newer fog message for the same corridor replaces the older one and leaves other corridors alone`() {
+        // restored from the removed FogForecastsTest: the store is CorridorFogs.replace (used by FogDriveState), the input is the real message parser
+        val now = "2026-12-19T10:20:00+05:30"
+        fun msg(vis: Int) = """{"armed":false,"visibilityM":$vis,"validAt":"2026-12-19T10:00:00+05:30"}"""
+        var store = emptyMap<String, CorridorFog>()
+        store = org.kohra.net.CorridorFogs.replace(store, "yew-mathura", org.kohra.net.FogMessage.parse(msg(900), at(now))!!)
+        store = org.kohra.net.CorridorFogs.replace(store, "dme-nuh", org.kohra.net.FogMessage.parse(msg(150), at(now))!!)
+        assertEquals(FogWeather.Risk.HIGH, FogWeather.build("dme-nuh", store["dme-nuh"], at(now), zone).risk)
+        store = org.kohra.net.CorridorFogs.replace(store, "dme-nuh", org.kohra.net.FogMessage.parse(msg(7240), at(now) + 60_000)!!)
+        assertEquals(2, store.size, "still one entry per corridor")
+        assertEquals(7240, store["dme-nuh"]!!.visibilityM, "the newer message replaced the older one")
+        assertEquals(FogWeather.Risk.LOW, FogWeather.build("dme-nuh", store["dme-nuh"], at(now) + 60_000, zone).risk)
+        assertEquals(900, store["yew-mathura"]!!.visibilityM, "the other corridor is untouched")
+        // and the app really stores through it
+        assertTrue("CorridorFogs.replace(_corridorFog.value, corridorId, v)" in app("FogDriveState.kt"), "FogDriveState must store through CorridorFogs.replace")
+    }
+
     @Test fun `FE-01 low needs a current visibility of at least 1000 m, and armed alone never makes it high`() {
         val now = "2026-12-19T10:20:00+05:30"; val valid = "2026-12-19T10:00:00+05:30"
         assertEquals(FogWeather.Risk.LOW, FogWeather.build("dme-nuh", fogAt(now, valid, 1000, armed = false), at(now), zone).risk)

@@ -18,6 +18,11 @@ object FogMessage {
     }.getOrNull()
 }
 
+/** The latest fog message per corridor: a message for a corridor replaces that corridor's earlier one and leaves the other corridors alone. */
+object CorridorFogs {
+    fun replace(current: Map<String, CorridorFog>, corridorId: String, fog: CorridorFog): Map<String, CorridorFog> = current + (corridorId to fog)
+}
+
 data class ReplayCommand(val trialId: String, val traceId: String, val startAtMs: Long)
 
 object ControlMessage {
