@@ -16,6 +16,8 @@
     "t3": { "type": "integer" },
     "expiresAt": { "type": "integer", "description": "epoch ms, t3 + 30000" },
     "replay": { "type": "boolean" },
+    "hazardLat": { "type": "number", "minimum": -90, "maximum": 90, "description": "where the vehicles are stopped (the incident position), for a live distance on the phone; optional, older phones ignore it" },
+    "hazardLon": { "type": "number", "minimum": -180, "maximum": 180 },
     "fogReports": { "type": "integer", "minimum": 1, "description": "distinct vehicles near the stop that reported fog in the last 30 minutes; says nothing about why anyone stopped" }
   },
   "additionalProperties": false

@@ -105,4 +105,7 @@ export type Alert = {
   replay: boolean;
   /** distinct vehicles near the stop that reported fog in the last 30 minutes. Says nothing about why anyone stopped. */
   fogReports?: number;
+  /** where the vehicles are stopped (the incident's position, rounded to about 1 m), so the phone can show a live distance that shrinks as it approaches */
+  hazardLat?: number;
+  hazardLon?: number;
 };

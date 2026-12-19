@@ -60,3 +60,36 @@ private fun Card(
         }
     }
 }
+
+/**
+ * The live guidance card: the distance to the stopped vehicles counting down as the driver approaches, and a road-sign style
+ * recommended speed that comes down with it, to STOP (0) near the vehicles. Advice only; it is worked out by [org.kohra.weather.HazardGuidance].
+ */
+@Composable
+fun GuidanceCard(g: org.kohra.weather.HazardGuidance.Guidance, speedKmh: Int?, fogLabel: String?, modifier: Modifier = Modifier, synthetic: Boolean = false) {
+    val bg = if (g.stop || g.tooFast) AlertColors.Danger else AlertColors.CautionDeep
+    Row(
+        modifier.widthIn(max = 460.dp).background(bg.copy(alpha = 0.97f), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("STOPPED VEHICLE" + if (synthetic) " · SYNTHETIC PREVIEW" else "", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text(org.kohra.weather.HazardGuidance.distanceText(g.distanceM), color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+            val line = when {
+                g.stop -> "Stop now"
+                speedKmh != null && g.tooFast -> "Slow down: you are at $speedKmh km/h"
+                else -> "Keep to the recommended speed"
+            }
+            Text(line, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (fogLabel != null) Text(fogLabel, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+        }
+        // recommended speed, drawn like a speed sign: white disc, red ring; STOP when it reaches zero
+        Box(Modifier.size(78.dp).background(Color.Red.copy(alpha = 0.9f), CircleShape).padding(6.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+            if (g.stop) Text("STOP", color = AlertColors.Danger, fontSize = 20.sp, fontWeight = FontWeight.Black)
+            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${g.recommendedKmh}", color = Color.Black, fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.Black)
+                Text("km/h", color = Color.Black.copy(alpha = 0.7f), fontSize = 11.sp, lineHeight = 12.sp)
+            }
+        }
+    }
+}
