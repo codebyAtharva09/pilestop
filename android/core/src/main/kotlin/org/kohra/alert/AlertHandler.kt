@@ -17,15 +17,21 @@ import org.kohra.net.Alert
 class AlertHandler(private val inReplayMode: () -> Boolean = { false }) {
     private val seen = LinkedHashSet<String>()
     private val confirmedIncidents = LinkedHashSet<String>()
+    private var confirmedPlayedAtMs: Long? = null
 
     fun shouldPlay(a: Alert, nowMs: Long): Boolean {
         if (nowMs > a.expiresAt) return false
         if (a.replay != inReplayMode()) return false
         if (a.level == "POSSIBLE" && a.incidentId in confirmedIncidents) return false
         val first = seen.add(a.alertId).also { if (seen.size > 200) seen.remove(seen.first()) }
+        if (first && a.level == "CONFIRMED") confirmedPlayedAtMs = nowMs
         if (first && a.level == "CONFIRMED") confirmedIncidents.add(a.incidentId).also { if (confirmedIncidents.size > 50) confirmedIncidents.remove(confirmedIncidents.first()) }
         return first
     }
+
+    /** A caution about another stop must not cut off a warning that is still speaking, or repaint it amber. */
+    fun wouldCutOffWarning(a: Alert, nowMs: Long): Boolean =
+        a.level == "POSSIBLE" && confirmedPlayedAtMs?.let { nowMs - it < CONFIRMED_HOLD_MS } == true
 
     /**
      * Raw clip name: possible_chime, or confirmed_500 / _1000 / _2000 / _3000 by distance bucket, with "_hi" added for
@@ -41,6 +47,8 @@ class AlertHandler(private val inReplayMode: () -> Boolean = { false }) {
     private fun nearestBucket(m: Int): Int = BUCKETS.minByOrNull { Math.abs(it - m) }!!
 
     companion object {
+        /** As long as the full-screen warning stays up. */
+        const val CONFIRMED_HOLD_MS = 20_000L
         val BUCKETS = listOf(500, 1000, 2000, 3000)
         val CLIPS = listOf("possible_chime") + BUCKETS.map { "confirmed_$it" } + BUCKETS.map { "confirmed_${it}_hi" }
     }
