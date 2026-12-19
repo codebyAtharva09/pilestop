@@ -236,6 +236,7 @@ class FogDriveService : Service() {
     private fun onAlertMessage(json: String) {
         val a = runCatching { Alert.parse(json) }.getOrNull() ?: return
         if (!handler.shouldPlay(a, networkNow())) return             // expired, duplicate, or replay mismatch
+        if (handler.wouldCutOffWarning(a, networkNow())) return       // the red warning on screen matters more than a caution
         FogDriveState.showAlert(FogDriveState.AlertShown(a, System.currentTimeMillis()))
         showAlertOnMap(a)
         showAlertNotification(a)
