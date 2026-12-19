@@ -1,5 +1,7 @@
 import { CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
 import { Data } from './data';
 import { Functions } from './functions';
@@ -36,9 +38,11 @@ export class KohraStack extends Stack {
       POLICY_ENGINE: policyEngine,
       SNAP_MODE: snapMode, ...(avpTimeout ? { AVP_TIMEOUT_MS: avpTimeout } : {}),
     });
+    // A stop that still fails after that one retry goes to this queue (kept 7 days, with an alarm on it) instead of vanishing.
+    const failedStops = new sqs.Queue(this, 'FailedStops', { retentionPeriod: Duration.days(7) });
     const workflow = new IncidentWorkflow(this, 'Workflow', fns.targets);
     const iot = new Iot(this, 'Iot', data, fns.candidate);
-    new Ops(this, 'Ops', fns, this.node.tryGetContext('alertEmail') || undefined);
+    new Ops(this, 'Ops', fns, this.node.tryGetContext('alertEmail') || undefined, failedStops);
     new PublicView(this, 'View', fns);
 
     // ---- permissions that cross constructs
@@ -47,7 +51,8 @@ export class KohraStack extends Stack {
     }
     fns.candidate.addEnvironment('STATE_MACHINE_ARN', workflow.machine.stateMachineArn);
     // IoT calls candidate asynchronously: a stop that cannot be handled within two minutes is useless, so do not retry it for hours
-    fns.candidate.configureAsyncInvoke({ maxEventAge: Duration.minutes(2), retryAttempts: 1 });
+    // (the FailedStops queue is created above, next to the functions)
+    fns.candidate.configureAsyncInvoke({ maxEventAge: Duration.minutes(2), retryAttempts: 1, onFailure: new destinations.SqsDestination(failedStops) });
     workflow.machine.grantStartExecution(fns.candidate);
     // targets runs inside the workflow: it must not reference the state machine (that would be circular)
     for (const f of [fns.candidate, fns.targets]) {

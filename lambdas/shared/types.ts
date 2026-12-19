@@ -74,7 +74,15 @@ export type Decision = {
   expiresAt: number;
 };
 
-export type AlertSent = { incidentId: string; deviceId: string; alertId: string; level: Level; t3: number; expiresAt: number };
+/**
+ * The outbox row for one alert. `status` PENDING means the row was written but the MQTT publish has not succeeded yet, so a later
+ * run retries it with the SAME alertId. SENT means the publish succeeded. A row without `status` (written before this field
+ * existed) counts as SENT. `leaseUntil` stops two workers retrying the same row at once; `attempts` caps the retries.
+ */
+export type AlertSent = {
+  incidentId: string; deviceId: string; alertId: string; level: Level; t3: number; expiresAt: number;
+  status?: 'PENDING' | 'SENT'; attempts?: number; leaseUntil?: number;
+};
 
 export type Alert = {
   alertId: string;

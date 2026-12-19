@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoRepo } from '../shared/repo';
 import type { Incident } from '../shared/types';
@@ -65,6 +65,30 @@ describe('DynamoRepo talks to the right tables with the right conditions', () =>
     ddb.reset();
     ddb.on(PutCommand).rejects(condition());
     expect(await repo().putAlertSent(a)).toBe(false);
+  });
+
+  test('the retry lease is taken only for a PENDING row with this alertId, no live lease and attempts left', async () => {
+    ddb.on(UpdateCommand).resolves({});
+    expect(await repo().claimAlertRetry('i1', 'd', 'x', 1000, 3000, 6)).toBe(true);
+    const input = ddb.commandCalls(UpdateCommand)[0].args[0].input;
+    expect(input).toMatchObject({ TableName: 'Alerts', Key: { incidentId: 'i1', deviceId: 'd' }, ExpressionAttributeValues: { ':a': 'x', ':pending': 'PENDING', ':now': 1000, ':until': 4000, ':max': 6 } });
+    expect(input.ConditionExpression).toContain('leaseUntil < :now');
+    expect(input.ConditionExpression).toContain('attempts < :max');
+    ddb.reset();
+    ddb.on(UpdateCommand).rejects(condition());
+    expect(await repo().claimAlertRetry('i1', 'd', 'x', 1000, 3000, 6)).toBe(false);   // another worker has it, or it was delivered
+  });
+
+  test('marking an alert sent is conditional on the alertId, and a replaced row is not an error', async () => {
+    ddb.on(UpdateCommand).resolves({});
+    await repo().markAlertSent('i1', 'd', 'x');
+    expect(ddb.commandCalls(UpdateCommand)[0].args[0].input).toMatchObject({ ConditionExpression: 'alertId = :a', ExpressionAttributeValues: { ':sent': 'SENT', ':a': 'x' } });
+    ddb.reset();
+    ddb.on(UpdateCommand).rejects(condition());
+    await expect(repo().markAlertSent('i1', 'd', 'x')).resolves.toBeUndefined();
+    ddb.reset();
+    ddb.on(UpdateCommand).rejects(Object.assign(new Error('slow down'), { name: 'ThrottlingException' }));
+    await expect(repo().markAlertSent('i1', 'd', 'x')).rejects.toThrow('slow down');
   });
 
   test('positions are looked up per geohash cell on the cell index, and joined', async () => {

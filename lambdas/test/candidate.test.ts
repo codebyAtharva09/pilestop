@@ -264,7 +264,10 @@ describe('candidate: incidents', () => {
     expect(r).toMatchObject({ status: 'incident', level: 'CONFIRMED', created: false, incidentId: id });
     expect(repo.incidents.size).toBe(1);
     expect(repo.incidents.get(id)!.stoppedDevices.sort()).toEqual(['a', 'b']);
-    expect(started).toEqual([]); // the winner starts the execution, not the loser
+    // the winner starts the execution. The loser may repeat the call while the winner has not yet saved the execution id (that is
+    // the recovery for a failed start); the execution name is the incident id, so it can never be a second execution.
+    expect(new Set(started)).toEqual(new Set(started.length ? [id] : []));
+    expect(started.length).toBeLessThanOrEqual(1);
   });
 
   test('a replay stop never joins a real incident, and the reverse', async () => {

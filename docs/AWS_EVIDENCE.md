@@ -4,6 +4,8 @@ Read from the deployed stack `KohraAlert` in `ap-south-1` on 18 Dec 2026 18:30 U
 
 Stack status: **UPDATE_COMPLETE**, last updated 18 Dec 2026 18:27 UTC.
 
+This is a snapshot of the account at the time above. It shows what is deployed, not what is in the repository: compare the last-updated time with the latest commit, and regenerate it after any deploy. The 19 Dec code changes (alert retry, first warning before Step Functions, stricter input checks, fog freshness states) are **not** in this snapshot.
+
 ## What is deployed
 
 | Resource type | Count |

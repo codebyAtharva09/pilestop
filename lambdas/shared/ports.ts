@@ -10,7 +10,12 @@ export interface SnapClient {
 }
 
 export interface WorkflowStarter {
-  /** Start the Step Functions run for an incident; the execution name is the incident id so it cannot start twice. */
+  /**
+   * Start the Step Functions run for an incident. The execution name is the incident id. For a STANDARD workflow, AWS documents that a
+   * repeated StartExecution with the same name and the same input returns the existing execution instead of starting another (and
+   * a different input is rejected as ExecutionAlreadyExists, which is handled). That is AWS's documented behaviour; it has not been
+   * confirmed against the live stack by this project.
+   */
   start(incidentId: string): Promise<string | undefined>;
 }
 

@@ -34,6 +34,25 @@ describe('fog message with an airport observation', () => {
   });
 });
 
+describe('fog message freshness contract', () => {
+  test('an UNAVAILABLE message validates, with null numbers and not armed', () => {
+    expect(validators.fog(fixture('fog-unavailable'))).toBe(true);
+  });
+  test('a message without status or issuedAt, or with a text visibility, is rejected', () => {
+    for (const drop of ['status', 'issuedAt', 'forecastVisibilityM']) {
+      const m = fixture('fog');
+      delete m[drop];
+      expect(validators.fog(m)).toBe(false);
+    }
+    const bad = fixture('fog');
+    bad.visibilityM = 'low';
+    expect(validators.fog(bad)).toBe(false);
+    const neg = fixture('fog');
+    neg.forecastVisibilityM = -5;
+    expect(validators.fog(neg)).toBe(false);
+  });
+});
+
 describe('invalid messages are rejected', () => {
   test('position without deviceId fails', () => {
     const p = fixture('position');

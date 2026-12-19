@@ -3,6 +3,8 @@ import * as cw from 'aws-cdk-lib/aws-cloudwatch';
 import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
@@ -13,7 +15,7 @@ import { Construct } from 'constructs';
  * and the latency alarms. The p95 limits are engineering targets (NFR-1: p95 under 5 s end to end), not safety standards.
  */
 export class Ops extends Construct {
-  constructor(scope: Construct, id: string, fns: { candidate: lambda.Function; targets: lambda.Function; fogGate: lambda.Function }, alertEmail?: string) {
+  constructor(scope: Construct, id: string, fns: { candidate: lambda.Function; targets: lambda.Function; fogGate: lambda.Function }, alertEmail?: string, failedStops?: sqs.Queue) {
     super(scope, id);
 
     const role = new iam.Role(this, 'SchedulerRole', { assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com') });
@@ -52,6 +54,32 @@ export class Ops extends Construct {
         });
       }
     }
+    // Failures that the function-level Errors alarm cannot see, because the function itself succeeded:
+    //  - an alert whose MQTT publish failed on every attempt (the row stays PENDING and is not delivered): log line alert_delivery_exhausted
+    //  - an incident whose Step Functions workflow could not be started: log line workflow_start_failed
+    //  - a stop that failed even after Lambda's one retry: a message in the FailedStops queue
+    const countLogEvent = (name: string, fn: lambda.Function, evt: string, description: string) => {
+      const metricName = `${name}Count`;
+      new logs.MetricFilter(this, `${name}Filter`, {
+        logGroup: fn.logGroup, filterPattern: logs.FilterPattern.stringValue('$.evt', '=', evt),
+        metricNamespace: 'Kohra', metricName, metricValue: '1', defaultValue: 0,
+      });
+      new cw.Alarm(this, `${name}Alarm`, {
+        metric: new cw.Metric({ namespace: 'Kohra', metricName, statistic: 'Sum', period: Duration.minutes(5) }),
+        threshold: 1, evaluationPeriods: 1, comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cw.TreatMissingData.NOT_BREACHING, alarmDescription: description,
+      });
+    };
+    countLogEvent('AlertDeliveryExhausted', fns.targets, 'alert_delivery_exhausted', 'An alert could not be published after all retries: a driver was not warned');
+    countLogEvent('WorkflowStartFailed', fns.candidate, 'workflow_start_failed', 'An incident workflow could not be started (the first warning was still attempted)');
+    if (failedStops) {
+      new cw.Alarm(this, 'FailedStopsAlarm', {
+        metric: failedStops.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+        threshold: 1, evaluationPeriods: 1, comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cw.TreatMissingData.NOT_BREACHING, alarmDescription: 'A stop event failed even after the retry and is waiting in the FailedStops queue',
+      });
+    }
+
     // every alarm in this construct, the two latency ones included, tells the same topic
     for (const a of this.node.findAll().filter((n): n is cw.Alarm => n instanceof cw.Alarm)) {
       if (action) a.addAlarmAction(action);

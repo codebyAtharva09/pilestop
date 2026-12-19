@@ -43,3 +43,6 @@ replay/devices.json
 
 cdk-outputs.json
 
+
+# IDE build output
+android/*/bin/

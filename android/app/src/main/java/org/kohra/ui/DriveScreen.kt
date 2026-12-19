@@ -2,6 +2,8 @@ package org.kohra.ui
 
 import android.content.Context
 import android.content.Intent
+import org.kohra.geo.Coverage
+import org.kohra.geo.SupportedRoads
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,10 +65,12 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val message by FogDriveState.message.collectAsState()
     val position by FogDriveState.position.collectAsState()
     val ahead by FogDriveState.ahead.collectAsState()
+    val coverage by FogDriveState.coverage.collectAsState()
 
     var voice by remember { mutableStateOf(prefs.voice) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var navigating by remember { mutableStateOf(false) }
+    var showTools by remember { mutableStateOf(false) }          // replay and clock details: for demos and testing, collapsed by default
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
 
     fun send(action: String?, vararg extras: Pair<String, String>) {
@@ -90,7 +93,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
         val gpsTone = when { acc == null -> Tone.Neutral; acc!! > 30f -> Tone.Warn; else -> Tone.Good }
         val gps = when { acc == null -> "Waiting"; acc!! > 30f -> "Weak, ${acc!!.toInt()} m: alerts paused"; else -> "Good, ${acc!!.toInt()} m" }
         val online = running && connected
-        val fogTone = when { fogRisk == null -> Tone.Neutral; fogRisk!!.startsWith("Fog risk HIGH") -> Tone.Bad; else -> Tone.Good }
+        // only a current "low" reading is green: unknown, unavailable and out-of-date fog data stay neutral
+        val fogTone = when { fogRisk == null -> Tone.Neutral; fogRisk!!.startsWith("Fog risk HIGH") -> Tone.Bad; fogRisk!!.startsWith("Fog risk low") -> Tone.Good; else -> Tone.Neutral }
         val fogText = fogRisk?.removePrefix("Fog risk")?.trim()?.trimStart(':')?.trim()?.replaceFirstChar { it.uppercase() } ?: "Waiting for forecast"
 
         Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -114,6 +118,19 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                 StatusCard("GPS", gps, gpsTone, Modifier.weight(1f))
                 StatusCard("NETWORK", if (online) "Connected" else "Not connected", if (online) Tone.Good else if (running) Tone.Bad else Tone.Neutral, Modifier.weight(1f))
             }
+            // coverage: three different reasons for "no alerts" are kept apart: no usable GPS, no network, and outside the supported roads
+            val gpsBad = acc == null || acc!! > 30f
+            val cov = coverage
+            val (covText, covTone) = when {
+                !running -> "Pilot: works only on two expressway stretches (Nuh and Mathura)" to Tone.Neutral
+                gpsBad -> "Unknown: GPS is unavailable or weak" to Tone.Warn
+                cov == null -> "Checking your location..." to Tone.Neutral
+                cov is Coverage.Outside -> "Outside the supported roads (nearest ${SupportedRoads.distanceText(cov.nearestM)} away): no alerts here" to Tone.Warn
+                cov is Coverage.On && !online -> "On ${SupportedRoads.displayName(cov.corridorId)}, but offline: alerts cannot reach this phone" to Tone.Bad
+                cov is Coverage.On -> "On ${SupportedRoads.displayName(cov.corridorId)}: alerts active" to Tone.Good
+                else -> "Checking your location..." to Tone.Neutral
+            }
+            StatusCard("COVERAGE", covText, covTone, Modifier.fillMaxWidth())
             StatusCard("FOG RISK", fogText, fogTone, Modifier.fillMaxWidth())
 
             message?.let { Banner(it, KohraColors.DangerDeep) }
@@ -143,20 +160,28 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                 modifier = Modifier.fillMaxWidth().height(60.dp),
             ) { Text("SOS (only when stopped)", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 
-            if (running) {
-                Text("TESTING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
-                OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/A_stop") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text("Replay stop trace (testing)")
-                }
-                OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text("Replay as approaching vehicle (second device)")
-                }
+            // developer and demo tools: not part of the driving screen, so they sit behind one small switch
+            OutlinedButton(onClick = { showTools = !showTools }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(if (showTools) "Hide test tools" else "Test tools (demo and QA)", style = MaterialTheme.typography.bodySmall)
             }
-            Text(
-                if (offset == null) "Clock not synced: trials will not be measured" else "Clock offset $offset ms",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text("Advisory only. Not a substitute for safe driving.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showTools) {
+                Text("TEST TOOLS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
+                if (running) {
+                    OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/A_stop") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text("Replay stop trace (testing)")
+                    }
+                    OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text("Replay as approaching vehicle (second device)")
+                    }
+                } else {
+                    Text("Start Fog Drive first: the replay buttons appear here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    if (offset == null) "Clock not synced: trials will not be measured" else "Clock offset $offset ms",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("Advisory only. It cannot replace safe driving and can miss stops.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
