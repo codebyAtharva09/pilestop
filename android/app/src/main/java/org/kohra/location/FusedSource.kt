@@ -26,6 +26,7 @@ class FusedSource(
 ) : LocationSource {
     private val client = LocationServices.getFusedLocationProviderClient(context)
     private var callback: LocationCallback? = null
+    private var lastSpeedKmh = 0f
 
     @SuppressLint("MissingPermission") // the setup screen asks for the permission before Fog Drive can start
     override fun start(onFix: (Fix) -> Unit) {
@@ -38,7 +39,9 @@ class FusedSource(
                     val test = if (Build.VERSION.SDK_INT >= 31) l.isMock else @Suppress("DEPRECATION") l.isFromMockProvider
                     if (!guard.accept(test, replaying())) { org.kohra.LocationAudit.dropped = guard.dropped; continue }
                     org.kohra.LocationAudit.used++
-                    val speedKmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
+                    // a fix without a speed keeps the last one: reading it as 0 would invent a sudden stop
+                    val speedKmh = if (l.hasSpeed()) l.speed * 3.6f else lastSpeedKmh
+                    lastSpeedKmh = speedKmh
                     val ageMs = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
                     onFix(
                         Fix(

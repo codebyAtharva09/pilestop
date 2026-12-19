@@ -55,13 +55,13 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
         Text("Where it works", style = MaterialTheme.typography.titleMedium)
         Text(
             "This is a pilot. It works on two expressway stretches only, each about 11 km: the Delhi-Mumbai Expressway near Nuh and the Yamuna Expressway near Mathura. " +
-                "Anywhere else the app tells you it is outside the supported roads and sends nothing. It cannot see every stop or crash, so it never guarantees a warning.",
+                "Anywhere else it tells you it is outside the supported roads; no warnings work there. It cannot see every stop or crash, so it never guarantees a warning.",
             style = MaterialTheme.typography.bodyMedium,
         )
 
         Text("What we collect and why", style = MaterialTheme.typography.titleMedium)
-        Text("While Fog Drive is on we send your phone's location, speed and a random device ID, about once a second. Nothing is collected when it is off.", style = MaterialTheme.typography.bodyMedium)
-        Text("We use them only to warn drivers behind a stopped vehicle.", style = MaterialTheme.typography.bodyMedium)
+        Text("While Fog Drive is on we send your phone's location, speed and a random device ID to our AWS server about once a second, wherever you are. Nothing is collected when it is off.", style = MaterialTheme.typography.bodyMedium)
+        Text("We use them only to warn drivers behind a stopped vehicle. Map tiles, place search and routes come from public map services, which receive the area or places you look up.", style = MaterialTheme.typography.bodyMedium)
         Text("Positions expire after 5 minutes; incident and decision logs after 7 days. AWS then erases them automatically, which can take a few days.", style = MaterialTheme.typography.bodyMedium)
         Text("We store no names or phone numbers. Use the app only if you are 18 or over.", style = MaterialTheme.typography.bodyMedium)
         Text(

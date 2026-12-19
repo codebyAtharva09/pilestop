@@ -84,7 +84,19 @@ class FogDriveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopDrive(); return START_NOT_STICKY }
-            ACTION_SOS -> { if (pipeline?.sos() != true) FogDriveState.setMessage("SOS works only when stopped") }
+            ACTION_SOS -> FogDriveState.setMessage(
+                when {
+                    mqtt?.isConnected?.value != true -> "SOS NOT sent: no connection. Call 112 in an emergency."
+                    pipeline?.sos() != true -> "SOS works only when stopped"
+                    else -> "SOS sent to Kohra Alert. It does not call emergency services: call 112."
+                },
+            )
+            ACTION_FOG_REPORT -> {
+                val onRoad = FogDriveState.coverage.value is org.kohra.geo.Coverage.On
+                if (onRoad && pipeline?.reportFog(networkNow()) == true) FogDriveState.setFogReportedAt(FogReport.active(networkNow())?.atMs)
+                else FogDriveState.setMessage("Fog report needs: stopped, on a supported road, with a good GPS fix")
+            }
+            ACTION_FOG_UNDO -> clearFogReport()
             ACTION_TEST_REPLAY -> startReplay(intent.getStringExtra(EXTRA_TRACE) ?: "dme-nuh/A_stop", networkNow() + 5_000, "LOCAL")
             else -> if (!FogDriveState.running.value) startDrive()
         }
@@ -139,9 +151,15 @@ class FogDriveService : Service() {
             // 3. identity and MQTT
             val cognito = CognitoCredentials(cfg.region, cfg.identityPoolId, HttpsPost())
             val cache = CredentialCache({ cognito.fetch(prefs.identityId) }, { System.currentTimeMillis() / 1000 })
-            val creds = runCatching { cache.get() }.getOrElse {
-                FogDriveState.setMessage("Sign-in failed: ${it.message}"); return@launch
+            var wait = 2_000L
+            var signedIn = runCatching { cache.get() }.getOrNull()
+            while (signedIn == null && isActive && FogDriveState.running.value) {      // no signal at Start must not end alerts for the drive
+                FogDriveState.setMessage("No connection: warnings are off, retrying")
+                delay(wait); wait = (wait * 2).coerceAtMost(30_000L)
+                signedIn = runCatching { cache.get() }.getOrNull()
             }
+            val creds = signedIn ?: return@launch
+            FogDriveState.setMessage(null)
             prefs.identityId = creds.identityId
             identity = creds
             val clientId = creds.identityId
@@ -173,6 +191,7 @@ class FogDriveService : Service() {
 
     private fun stopDrive() {
         source?.stop(); source = null
+        clearFogReport()
         mqtt?.disconnect(); mqtt = null
         FogDriveState.setRunning(false); FogDriveState.setReplay(false); FogDriveState.showAlert(null); FogDriveState.setAhead(null)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -180,6 +199,8 @@ class FogDriveService : Service() {
     }
 
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
+
+    private fun clearFogReport() { FogReport.clear(); FogDriveState.setFogReportedAt(null) }
 
     private fun useSource(next: LocationSource) {
         source?.stop()
@@ -251,7 +272,7 @@ class FogDriveService : Service() {
         if (msg.unavailable || corridorVisibility == null || !fog.isCurrent(msg, networkNow())) {
             FogDriveState.clearCorridorFog(corridorId)
         } else {
-            FogDriveState.setCorridorFog(corridorId, org.kohra.net.CorridorFog(msg.armed, corridorVisibility, msg.validAt ?: "", msg.airport, System.currentTimeMillis()))
+            FogDriveState.setCorridorFog(corridorId, org.kohra.net.CorridorFog(msg.armed, corridorVisibility, msg.validAt ?: "", msg.airport, System.currentTimeMillis(), forecastVisibilityM = msg.forecastVisibilityM))
         }
     }
 
@@ -264,6 +285,7 @@ class FogDriveService : Service() {
             FogDriveState.setMessage("Unknown trace $traceId"); return
         }
         FogDriveState.setReplay(true)
+        clearFogReport()                 // a real report must not travel into a replay
         // a clean detector: no real-GPS history, recent fixes or stop cooldown carried into the replay
         deviceId?.let { pipeline = newPipeline(it) }
         val src = ReplaySource(csv, clock = { networkNow() })
@@ -350,6 +372,8 @@ class FogDriveService : Service() {
     companion object {
         const val ACTION_STOP = "org.kohra.STOP"
         const val ACTION_SOS = "org.kohra.SOS"
+        const val ACTION_FOG_REPORT = "org.kohra.FOG_REPORT"
+        const val ACTION_FOG_UNDO = "org.kohra.FOG_UNDO"
         const val ACTION_TEST_REPLAY = "org.kohra.TEST_REPLAY"
         const val EXTRA_TRACE = "trace"
         private const val CH_ONGOING = "fogdrive"

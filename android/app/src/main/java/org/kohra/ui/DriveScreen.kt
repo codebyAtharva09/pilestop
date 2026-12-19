@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.kohra.FogDriveService
+import androidx.compose.ui.input.pointer.pointerInput
 import org.kohra.FogDriveState
 import org.kohra.Prefs
 import org.kohra.geo.LimitedDetail
@@ -84,7 +86,7 @@ private enum class Mode { EXPLORE, NEARBY, PLACE, PLAN, NAVIGATE }
 
 /**
  * The app's one main screen, map first: the full-screen map with floating controls and Material 3 bottom sheets.
- *  - Explore: search, nearby categories, place pins, compass / 2D-3D / layers / recenter, and the Fog Drive sheet.
+ *  - Explore: the warning-first home card (search behind its icon), place pins, compass / layers / recenter, and the Fog Drive sheet.
  *  - Route planning: from / stops / to, route choices on the map and in the sheet, preferences, fog coverage.
  *  - Active navigation: [NavPane], full screen.
  *  - Hazard warning: the full-screen alert for 20 s, then the hazard stays on the map and in navigation.
@@ -112,6 +114,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val position = positionRaw.takeIf { running }          // privacy: nothing of the location once Fog Drive is off
 
     val scope = rememberCoroutineScope()
+    // a mounted phone must not sleep while it is listening for warnings
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(running) { view.keepScreenOn = running }
     val density = LocalDensity.current
     var voice by remember { mutableStateOf(prefs.voice) }          // the spoken warning's language: "en" (default) or "hi"
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -207,6 +212,13 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         else -> UiRules.hazardDistance(lastConfirmed?.alert?.distanceBucketM)   // not on a known road: the alert's own figure
     }
     // over a corridor the base map does not draw: say so, and keep the camera flatter
+    // what may be said about fog under the warning: only the corridor the driver is on, only readings still fresh now
+    val alertFog = here.on?.let { corridorFog[it] }
+    val hazardCause = org.kohra.alert.FogEvidence.text(
+        org.kohra.alert.FogEvidence.assess(alertFog, (shown ?: lastConfirmed)?.alert?.fogReports ?: 0, now),
+        airportName = alertFog?.airport?.let { org.kohra.weather.Airports.shortName(it.station) },
+        synthetic = alertFog?.synthetic == true,
+    )
     val limitedDetail = LimitedDetail.applies(position, corridorLines)
     val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
 
@@ -327,7 +339,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     Box(Modifier.fillMaxSize()) {
         if (mode == Mode.NAVIGATE) {
             NavPane(
-                session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, ahead = ahead,
+                session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, hazardCause = hazardCause, ahead = ahead,
                 speedKmh = speed, accuracyM = acc, running = running, connected = connected, fog = coverageFog,
                 limitedDetail = limitedDetail, onExit = { backToExplore() },
             )
@@ -366,6 +378,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             UiRules.offlineBanner(connected, lastConnected, now), offset, parked,
                             onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
                             onSos = { send(FogDriveService.ACTION_SOS) },
+                            onFogReport = { send(if (it) FogDriveService.ACTION_FOG_REPORT else FogDriveService.ACTION_FOG_UNDO) },
                             onReplay = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to it) },
                             corridorFog = corridorFog, nowMs = now, decorate = decorate,
                             preview = weatherPreview, onPreview = { FogDriveState.setWeatherPreview(it) },
@@ -475,14 +488,29 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     )
 
                     // floating controls, clear of the status bar and cut-outs
+                    var topHeight by remember { mutableIntStateOf(0) }      // the right-hand controls start below whatever is up here
                     Column(
-                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing).onSizeChanged { topHeight = it.height }.padding(12.dp)
                             .then(if (wide) Modifier.widthIn(max = 520.dp) else Modifier.fillMaxWidth()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (parked && mode != Mode.PLAN) {
+                        if (parked && mode == Mode.EXPLORE && hazard == UiRules.MapHazard.NONE) {
+                            // "watching" is said only when a warning could actually arrive
+                            val problem = when {
+                                !connected -> "No connection: warnings are off"
+                                position == null -> "Waiting for GPS"
+                                !replay && now - FogDriveState.lastFixMs > 10_000 -> "No GPS signal: warnings are paused"
+                                (acc ?: 0f) > 30f -> "GPS is weak: warnings are paused"
+                                here.on == null -> "Not on a covered stretch: no warnings here"
+                                else -> null
+                            }
+                            HomeCard(
+                                status = if (!running) null else problem ?: "Watching the road ahead", ready = problem == null,
+                                onStart = { send(null) }, onSearch = { search = SearchTarget.DEST },
+                            )
+                        } else if (parked && mode != Mode.PLAN) {
                             SearchBar(onOpen = { search = SearchTarget.DEST })
-                            CategoryChips(category, onPick = { c -> if (c == null) backToExplore() else category = c })
+                            if (mode == Mode.NEARBY) CategoryChips(category, onPick = { c -> if (c == null) backToExplore() else category = c })
                         }
                         if (mode == Mode.PLAN) destination?.let { d ->
                             PlanHeader(
@@ -503,20 +531,21 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             )
                         }
                         AnimatedVisibility(hazard != UiRules.MapHazard.NONE, enter = fadeIn(), exit = fadeOut()) {
-                            HazardCard(hazard, hazardText, Modifier.fillMaxWidth())
+                            HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), hazardCause)
                         }
                     }
 
                     // map controls on the right
                     Column(
                         Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing)
-                            .padding(top = if (parked || mode == Mode.PLAN) (if (wide) 12.dp else 140.dp) else 12.dp, end = 12.dp),
+                            .padding(top = if (wide) 12.dp else with(density) { topHeight.toDp() }.coerceAtLeast(12.dp), end = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.End,
                     ) {
                         if (kotlin.math.abs(controller.bearing) > 1.0) Compass(controller.bearing) { controller.northUp() }
                         if (parked) {
-                            MapTextButton(if (controller.threeD) "2D" else "3D", "Switch between flat and 3D view") { controller.toggle3d() }
+                            // on the home screen the flat/3D choice stays in the layers sheet
+                            if (mode != Mode.EXPLORE) MapTextButton(if (controller.threeD) "2D" else "3D", "Switch between flat and 3D view") { controller.toggle3d() }
                             MapButton({ showLayers = true }, "Map layers") { LayersGlyph() }
                         }
                         if (position != null && !controller.follow) {
@@ -545,6 +574,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         }
                     },
                     onClose = { search = null },
+                    onCategory = if (target == SearchTarget.DEST && mode != Mode.PLAN) ({ c -> search = null; category = c }) else null,
                 )
             }
         }
@@ -570,7 +600,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         }
 
         // the base map has no road data under this corridor: the dashed line is an approximate drawing, and the screen says so
-        if (limitedDetail && !parked && mode != Mode.NAVIGATE) {
+        if (limitedDetail && !parked && mode != Mode.NAVIGATE && !alertOnScreen) {
             LimitedDetailNotice(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
         }
 
@@ -578,7 +608,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
             val confirmed = s.alert.level == "CONFIRMED"
             Column(
-                Modifier.fillMaxSize().background(if (confirmed) AlertColors.Danger else AlertColors.CautionDeep).padding(28.dp),
+                Modifier.fillMaxSize().background(if (confirmed) AlertColors.Danger else AlertColors.CautionDeep)
+                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+                    .padding(28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(112.dp).background(Color.White.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
@@ -586,8 +618,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                 }
                 Text("CAREFUL", Modifier.padding(top = 20.dp), fontSize = 30.sp, lineHeight = 36.sp, color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, textAlign = TextAlign.Center)
                 if (confirmed) {
-                    Text("${s.alert.distanceBucketM} m", Modifier.padding(top = 8.dp), fontSize = 96.sp, lineHeight = 104.sp, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Text("${s.alert.distanceBucketM} m", Modifier.padding(top = 8.dp), fontSize = 76.sp, lineHeight = 84.sp, maxLines = 1, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     Text("Vehicles stopped about ${s.alert.distanceBucketM} m ahead", fontSize = 24.sp, lineHeight = 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
+                    Text(hazardCause, Modifier.padding(top = 12.dp), fontSize = 18.sp, lineHeight = 24.sp, color = Color.White, textAlign = TextAlign.Center)
                     Text(
                         "Reduce speed", Modifier.padding(top = 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
                         fontSize = 28.sp, lineHeight = 34.sp, color = AlertColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
