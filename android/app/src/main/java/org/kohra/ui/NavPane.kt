@@ -87,7 +87,7 @@ fun NavPane(
     accuracyM: Float?,
     running: Boolean,
     connected: Boolean,
-    fogHigh: Boolean?,
+    fog: org.kohra.weather.CoverageFog.Status,
     limitedDetail: Boolean = false,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -218,7 +218,7 @@ fun NavPane(
             Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            NavDashboard(speedKmh, running, accuracyM, connected, fogHigh)
+            NavDashboard(speedKmh, running, accuracyM, connected, fog)
             if (limitedDetail) LimitedDetailNotice(Modifier.width(212.dp))
             if (ui.routeDeviation is uniffi.ferrostar.RouteDeviation.OffRoute) Chip("Off route: finding a new route…", KohraColors.Warn)
         }
@@ -289,7 +289,7 @@ private fun Chip(text: String, colour: Color) {
  * off. Red is kept for confirmed hazards only.
  */
 @Composable
-fun Indicators(running: Boolean, accuracyM: Float?, connected: Boolean, fogHigh: Boolean?, vertical: Boolean, modifier: Modifier = Modifier) {
+fun Indicators(running: Boolean, accuracyM: Float?, connected: Boolean, fogTone: org.kohra.weather.CoverageFog.Tone, vertical: Boolean, modifier: Modifier = Modifier) {
     val items = listOf(
         "Fog Drive" to if (running) KohraColors.Good else KohraColors.TextMuted,
         "GPS" to when (UiRules.gpsLevel(if (running) accuracyM else null)) {
@@ -298,7 +298,7 @@ fun Indicators(running: Boolean, accuracyM: Float?, connected: Boolean, fogHigh:
             null -> KohraColors.TextMuted
         },
         "Network" to when { !running -> KohraColors.TextMuted; connected -> KohraColors.Good; else -> KohraColors.Warn },
-        "Fog forecast" to when (fogHigh) { null -> KohraColors.TextMuted; true -> KohraColors.Warn; false -> KohraColors.Good },
+        "Fog forecast" to when (fogTone) { org.kohra.weather.CoverageFog.Tone.NEUTRAL -> KohraColors.TextMuted; org.kohra.weather.CoverageFog.Tone.WARN -> KohraColors.Warn; org.kohra.weather.CoverageFog.Tone.GOOD -> KohraColors.Good },
     )
     val content: @Composable () -> Unit = {
         items.forEach { (label, colour) ->

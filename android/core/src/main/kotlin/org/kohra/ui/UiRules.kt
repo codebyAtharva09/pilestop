@@ -227,15 +227,15 @@ object UiRules {
         val approx = nearOnly.sorted().map {
             "Passes the ${Corridors.name(it)} stretch. Its map shape in this prototype is approximate, so how much of the route is covered is not measured."
         }
-        if (used.isEmpty()) return approx.ifEmpty { listOf("This route does not use a supported expressway: no fog warnings on it.") }
+        if (used.isEmpty()) return approx.ifEmpty { listOf("Outside monitored coverage: this route does not use a supported expressway.") }
         val lines = used.map { "Fog warnings on ${distanceText(it.metres)} of this route: ${Corridors.name(it.corridorId)}" }
         val rest = routeM - used.sumOf { it.metres }
-        return (if (rest >= 1_000) lines + "No fog warnings on the other ${distanceText(rest)}." else lines) + approx
+        return (if (rest >= 1_000) lines + "The other ${distanceText(rest)} is outside monitored coverage." else lines) + approx
     }
 
     /** The fog risk line for one corridor, from its latest fog message; says where the number comes from. */
     fun fogRiskText(fog: CorridorFog?): String = when {
-        fog == null -> "No fog forecast received yet (it arrives once Fog Drive is on)"
+        fog == null -> "Forecast not yet received (it arrives once Fog Drive is on and connected)"
         fog.armed && fog.airport != null && fog.airport.visibilityM < 1000 ->
             "Fog risk HIGH: airport ${fog.airport.station} sees ${fog.airport.visibilityM} m"
         fog.armed -> "Fog risk HIGH: forecast visibility ${fog.visibilityM} m"

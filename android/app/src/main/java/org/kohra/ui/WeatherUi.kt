@@ -45,7 +45,7 @@ private fun Small(text: String, color: Color = KohraColors.TextMuted, modifier: 
 @Composable
 private fun KindPill(m: FogWeather.Model) {
     val (text, bg) = when {
-        m.state == FogWeather.State.UNAVAILABLE -> "UNAVAILABLE" to KohraColors.CardRaised
+        m.state == FogWeather.State.UNAVAILABLE -> "NOT YET RECEIVED" to KohraColors.CardRaised
         m.basis == FogWeather.Basis.AIRPORT_OBSERVATION -> "AIRPORT REPORT" to KohraColors.CardRaised
         else -> "MODEL FORECAST" to KohraColors.CardRaised
     }
