@@ -12,7 +12,7 @@ Deadline: **midnight IST, Sunday 20 December 2026.** Aim to submit by Sunday eve
 - [ ] One submission for the whole team.
 
 ## The app the video shows
-- [ ] `main` (which holds the merged map-first app) is pushed to GitHub, and the README, writeup and runbook match it.
+- [x] `main` (which holds the merged map-first app) is pushed to GitHub, and the README, writeup and runbook match it.
 - [ ] On that exact build, on a real phone: the spoken warning, the on-screen warning and the stopped vehicles on the map have been **seen** (not yet done: the phone's battery died during the test). Then take a screenshot of the warning for the README (the screenshots now there show the launch, home screen and settings only).
 - [ ] The build is linked to AWS (`config.json` present; the app does not say "Not linked to AWS").
 - [ ] Whoever built the map-first screen and navigation writes their own contribution line.
