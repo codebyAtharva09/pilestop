@@ -101,7 +101,6 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val acc by FogDriveState.accM.collectAsState()
     val lastConnected by FogDriveState.lastConnectedMs.collectAsState()
     val offset by FogDriveState.clockOffsetMs.collectAsState()
-    val fogRisk by FogDriveState.fogRisk.collectAsState()
     val realFog by FogDriveState.corridorFog.collectAsState()
     val weatherPreview by FogDriveState.weatherPreview.collectAsState()
     val shown by FogDriveState.alert.collectAsState()
@@ -169,9 +168,23 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val hazard = UiRules.mapHazard(lastConfirmed?.shownAtMs, lastPossible?.shownAtMs, now)
 
     // the fog messages every weather screen reads: the real ones, or (debug builds, asked for) a labelled SYNTHETIC stale pair
-    val syntheticFog = remember(weatherPreview) { if (weatherPreview) syntheticStaleFog(System.currentTimeMillis()) else emptyMap() }
-    val corridorFog = if (weatherPreview) syntheticFog else realFog
+    val syntheticFog = remember(weatherPreview) {
+        when (weatherPreview) {
+            org.kohra.WeatherPreview.STALE -> syntheticStaleFog(System.currentTimeMillis())
+            org.kohra.WeatherPreview.HIGH -> syntheticHighFog(System.currentTimeMillis())
+            else -> emptyMap()      // NONE: pretend nothing has been received; OFF: not used
+        }
+    }
+    val previewing = weatherPreview != org.kohra.WeatherPreview.OFF
+    val corridorFog = if (previewing) syntheticFog else realFog
     val weatherZone = remember { java.time.ZoneId.systemDefault() }
+    val here = remember(position, corridorLines) { FogCoverage.at(position, corridorLines) }
+    val navRoute = if (mode == Mode.NAVIGATE) infos.getOrNull(selected) else null
+    val coverageFog = org.kohra.weather.CoverageFog.resolve(
+        on = here.on, routeUsed = navRoute?.coverage?.filter { it.metres >= org.kohra.weather.RouteReadiness.MIN_STRETCH_M }?.map { it.corridorId }.orEmpty(),
+        near = here.near + (navRoute?.near ?: emptySet()), hasRoute = navRoute != null, hasPosition = position != null,
+        running = running, connected = connected, fog = corridorFog, nowMs = now, zone = weatherZone, replay = replay, synthetic = previewing,
+    )
     // where the weather points go: the backend's own sample point (the middle one) of each corridor file
     val fogAnchors = remember {
         (ctx.assets.list("corridors") ?: emptyArray())
@@ -314,7 +327,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         if (mode == Mode.NAVIGATE) {
             NavPane(
                 session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, ahead = ahead,
-                speedKmh = speed, accuracyM = acc, running = running, connected = connected, fogHigh = fogHighOf(fogRisk),
+                speedKmh = speed, accuracyM = acc, running = running, connected = connected, fog = coverageFog,
                 limitedDetail = limitedDetail, onExit = { backToExplore() },
             )
         } else {
@@ -348,7 +361,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     Box(Modifier.padding(bottom = if (creditInSheet) 30.dp else 0.dp)) {
                     when (mode) {
                         Mode.EXPLORE, Mode.NAVIGATE -> FogDriveSheet(
-                            running, replay, speed, acc, connected, fogRisk, message,
+                            running, replay, speed, acc, connected, coverageFog, message,
                             UiRules.offlineBanner(connected, lastConnected, now), offset, parked,
                             onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
                             onSos = { send(FogDriveService.ACTION_SOS) },
@@ -619,6 +632,16 @@ private fun syntheticStaleFog(nowMs: Long): Map<String, org.kohra.net.CorridorFo
     return mapOf(
         "dme-nuh" to org.kohra.net.CorridorFog(true, 400, old, null, received, synthetic = true),
         "yew-mathura" to org.kohra.net.CorridorFog(false, 3200, old, null, received, synthetic = true),
+    )
+}
+
+/** Debug-only preview data, labelled SYNTHETIC wherever it shows: a fresh HIGH-risk forecast for one corridor and a fresh low one for the other. */
+private fun syntheticHighFog(nowMs: Long): Map<String, org.kohra.net.CorridorFog> {
+    val ist = java.time.ZoneOffset.ofHoursMinutes(5, 30)
+    val hour = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs), ist).truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString()
+    return mapOf(
+        "dme-nuh" to org.kohra.net.CorridorFog(true, 400, hour, null, nowMs - 60_000L, synthetic = true),
+        "yew-mathura" to org.kohra.net.CorridorFog(false, 3200, hour, null, nowMs - 60_000L, synthetic = true),
     )
 }
 

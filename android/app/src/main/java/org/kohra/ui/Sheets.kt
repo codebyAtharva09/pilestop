@@ -50,6 +50,7 @@ import org.kohra.nav.FogCoverage
 import org.kohra.nav.Place
 import org.kohra.nav.Places
 import org.kohra.net.CorridorFog
+import org.kohra.weather.CoverageFog
 import org.kohra.weather.FogWeather
 import org.kohra.weather.RouteReadiness
 import java.time.ZoneId
@@ -87,11 +88,11 @@ private fun Muted(text: String, modifier: Modifier = Modifier) =
  */
 @Composable
 fun FogDriveSheet(
-    running: Boolean, replay: Boolean, speed: Float, acc: Float?, connected: Boolean, fogRisk: String?,
+    running: Boolean, replay: Boolean, speed: Float, acc: Float?, connected: Boolean, fog: CoverageFog.Status,
     message: String?, offline: Boolean, clockOffset: Long?, parked: Boolean,
     onStartStop: () -> Unit, onSos: () -> Unit, onReplay: (String) -> Unit,
     corridorFog: Map<String, CorridorFog> = emptyMap(), nowMs: Long = 0L, decorate: Boolean = false,
-    preview: Boolean = false, onPreview: (Boolean) -> Unit = {},
+    preview: org.kohra.WeatherPreview = org.kohra.WeatherPreview.OFF, onPreview: (org.kohra.WeatherPreview) -> Unit = {},
 ) = SheetColumn {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
@@ -109,7 +110,7 @@ fun FogDriveSheet(
             shape = RoundedCornerShape(16.dp), modifier = Modifier.height(52.dp),
         ) { Text(if (running) "Stop" else "Start", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
     }
-    Indicators(running, acc, connected, fogHighOf(fogRisk), vertical = false)
+    Indicators(running, acc, connected, fog.tone, vertical = false)
     if (running && offline) Banner("Offline: you will not get alerts", AlertColors.DangerDeep)
     message?.let { Banner(it, KohraColors.CardRaised, textColor = KohraColors.Text) }
 
@@ -125,7 +126,12 @@ fun FogDriveSheet(
         StatusCard("NETWORK", if (running && connected) "Connected" else "Not connected", if (running && connected) Tone.Good else if (running) Tone.Warn else Tone.Neutral, Modifier.weight(1f))
     }
     if (parked) {
-        // parked and pre-drive: the weather intelligence card, the foggiest corridor first and in full, the other compact
+        // parked and pre-drive: what the forecast says for where this vehicle is, then the weather card of each corridor
+        // (the foggiest first and in full, the other compact), each named for its own road
+        if (preview != org.kohra.WeatherPreview.OFF) Banner("SYNTHETIC PREVIEW: not real weather", AlertColors.Caution, textColor = AlertColors.CautionInk)
+        StatusCard(fogCardLabel(fog), fog.text, fogTone(fog.tone), Modifier.fillMaxWidth())
+        fog.detail?.let { Muted(it) }
+        SectionTitle("Monitored expressways")
         val zone = ZoneId.systemDefault()
         val ids = RouteReadiness.KNOWN
         val order = ids.sortedWith(compareByDescending<String> { corridorFog[it]?.armed == true }.thenBy { corridorFog[it]?.visibilityM ?: Int.MAX_VALUE })
@@ -135,8 +141,8 @@ fun FogDriveSheet(
         Muted("Warnings come from vehicles that stopped ahead; the forecast does not replace them.")
     } else {
         // moving: only the compact risk indicator, as before
-        val fogText = fogRisk?.removePrefix("Fog risk")?.trim()?.trimStart(':')?.trim()?.replaceFirstChar { it.uppercase() } ?: "Waiting for forecast"
-        StatusCard("FOG RISK (REGIONAL ESTIMATE)", fogText, when (fogHighOf(fogRisk)) { null -> Tone.Neutral; true -> Tone.Warn; false -> Tone.Good }, Modifier.fillMaxWidth())
+        StatusCard(fogCardLabel(fog), fog.text, fogTone(fog.tone), Modifier.fillMaxWidth())
+        fog.detail?.let { Muted(it) }
         Muted("A forecast or an airport's reading, not the visibility measured on your road. Warnings come from vehicles that stopped ahead.")
     }
 
@@ -167,8 +173,13 @@ fun FogDriveSheet(
             }
             Muted(if (clockOffset == null) "Clock not synced: trials will not be measured" else "Clock offset $clockOffset ms")
             // a labelled SYNTHETIC stale forecast, only to review how a stale forecast looks; the real messages are untouched
-            OutlinedButton(onClick = { onPreview(!preview) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(if (preview) "Stop the synthetic weather preview" else "Preview a stale forecast (SYNTHETIC, not real weather)")
+            listOf(
+                org.kohra.WeatherPreview.STALE to "a stale forecast", org.kohra.WeatherPreview.HIGH to "a HIGH-risk forecast",
+                org.kohra.WeatherPreview.NONE to "no forecast received",
+            ).forEach { (which, what) ->
+                OutlinedButton(onClick = { onPreview(if (preview == which) org.kohra.WeatherPreview.OFF else which) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (preview == which) "Stop the synthetic weather preview" else "Preview $what (SYNTHETIC, not real weather)")
+                }
             }
 
             // location source: with this on, only Android test-provider fixes are used, so a simulated run can never
@@ -200,7 +211,11 @@ fun FogDriveSheet(
     }
 }
 
-fun fogHighOf(fogRisk: String?): Boolean? = fogRisk?.startsWith("Fog risk HIGH")
+/** The card's title: it names the regional estimate only when there is one for the corridor in question. */
+fun fogCardLabel(fog: CoverageFog.Status): String =
+    if (fog.kind == CoverageFog.Kind.LOW || fog.kind == CoverageFog.Kind.HIGH) "FOG RISK (REGIONAL ESTIMATE)" else "FOG FORECAST"
+
+fun fogTone(t: CoverageFog.Tone): Tone = when (t) { CoverageFog.Tone.GOOD -> Tone.Good; CoverageFog.Tone.WARN -> Tone.Warn; CoverageFog.Tone.NEUTRAL -> Tone.Neutral }
 
 // ---------------------------------------------------------------- nearby
 
@@ -375,10 +390,10 @@ fun PlanSheet(
                     Text(
                         when {
                             covered > 0 -> "Fog warnings on ${UiRules.distanceText(covered)}"
-                            r.near.isNotEmpty() -> "Passes a supported expressway (coverage not measured)"
-                            else -> "No fog warnings on this route"
+                            r.near.isNotEmpty() -> "Corridor match uncertain: passes a supported expressway"
+                            else -> "Outside monitored coverage"
                         },
-                        color = if (covered > 0 || r.near.isNotEmpty()) KohraColors.Good else KohraColors.TextMuted, fontSize = 13.sp,
+                        color = if (covered > 0) KohraColors.Good else KohraColors.TextMuted, fontSize = 13.sp,
                     )
                 }
             }

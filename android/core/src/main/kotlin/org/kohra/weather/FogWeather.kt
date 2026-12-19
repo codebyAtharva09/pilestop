@@ -84,8 +84,8 @@ object FogWeather {
         val replayBadge = if (replay) listOf("REPLAY SESSION") else emptyList()
         if (fog == null) {
             return Model(
-                corridorId, place, State.UNAVAILABLE, Risk.UNKNOWN, Basis.NONE, "Fog risk unavailable", null, null, null, null,
-                "No forecast received yet", "Nothing received yet: forecasts arrive once Fog Drive is on and connected",
+                corridorId, place, State.UNAVAILABLE, Risk.UNKNOWN, Basis.NONE, "Forecast not yet received", null, null, null, null,
+                "Forecast not yet received", "Nothing received yet: forecasts arrive once Fog Drive is on and connected",
                 null, null, false,
                 listOf("This is not a low-risk reading: there is no information."), DISCLAIMER, replayBadge, false,
             )

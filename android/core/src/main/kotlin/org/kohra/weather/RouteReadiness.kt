@@ -40,13 +40,13 @@ object RouteReadiness {
                     }
                     val usedIds = used.map { it.corridorId }.toSet()
                     (near - usedIds).sorted().forEach {
-                        rows += Row("Coverage unknown", "Passes near the ${Corridors.name(it)}; its drawn shape is approximate, so it is not measured", Tone.UNKNOWN)
+                        rows += Row("Corridor match uncertain", "Passes near the ${Corridors.name(it)}; its drawn shape is approximate, so coverage is not measured", Tone.UNKNOWN)
                     }
                 }
                 near.isNotEmpty() -> near.sorted().forEach {
-                    rows += Row("Coverage unknown", "Passes near the ${Corridors.name(it)}; its drawn shape is approximate, so it is not measured", Tone.UNKNOWN)
+                    rows += Row("Corridor match uncertain", "Passes near the ${Corridors.name(it)}; its drawn shape is approximate, so coverage is not measured", Tone.UNKNOWN)
                 }
-                else -> rows += Row("Fog warnings", "None: this route does not use a supported expressway", Tone.NEUTRAL)
+                else -> rows += Row("Fog coverage", "Outside monitored coverage: this route does not use a supported expressway", Tone.NEUTRAL)
             }
         } else {
             rows += Row("Route", "No route chosen: route coverage is unavailable until you choose one", Tone.UNKNOWN)
@@ -76,7 +76,7 @@ object RouteReadiness {
                 else -> Tone.OK
             }
             val value = when (m.state) {
-                FogWeather.State.UNAVAILABLE -> "No forecast received yet"
+                FogWeather.State.UNAVAILABLE -> "Forecast not yet received" + if (!running) " (Fog Drive is off)" else if (!connected) " (not connected)" else ""
                 else -> "${m.headline.removePrefix("Fog risk ").replaceFirstChar { it.uppercase() }} · " + m.freshnessText.lineSequence().first()
             }
             rows += Row("Forecast: ${Corridors.name(id)}", value, tone)

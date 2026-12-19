@@ -131,6 +131,32 @@ object FogCoverage {
         return out
     }
 
+    /**
+     * Where one position is against the corridors: [on] is the corridor whose drawn line it is within [TOLERANCE_M] of (the
+     * nearest one), [near] those it is within [radiusM] of but not on. The drawn lines are approximate, so "near" is exactly
+     * the case where it is uncertain whether the vehicle is on the monitored road.
+     */
+    data class Here(val on: String?, val near: Set<String>)
+
+    fun at(p: RoadAhead.Point?, corridors: Map<String, List<List<RoadAhead.Point>>>, radiusM: Double = NEAR_M): Here {
+        if (p == null || corridors.isEmpty()) return Here(null, emptySet())
+        val ky = 110_540.0
+        val kx = 111_320.0 * cos(Math.toRadians(p.lat))
+        var on: String? = null
+        var onDist = Double.MAX_VALUE
+        val near = mutableSetOf<String>()
+        for ((id, lines) in corridors) {
+            var best = Double.MAX_VALUE
+            for (l in lines) for ((s, e) in l.zipWithNext()) {
+                val d = distance(p.lon * kx, p.lat * ky, s.lon * kx, s.lat * ky, e.lon * kx, e.lat * ky)
+                if (d < best) best = d
+            }
+            if (best <= TOLERANCE_M) { if (best < onDist) { on = id; onDist = best } }
+            else if (best <= radiusM) near += id
+        }
+        return Here(on, near)
+    }
+
     private fun distance(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
         val dx = bx - ax; val dy = by - ay
         val l2 = dx * dx + dy * dy

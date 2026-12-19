@@ -45,7 +45,7 @@ class PhaseThreeTest {
         assertEquals(FogWeather.Risk.UNKNOWN, m.risk)
         assertNotEquals(FogWeather.Risk.LOW, m.risk)
         assertNull(m.valueLine, "no number is made up")
-        assertTrue("unavailable" in m.headline.lowercase())
+        assertEquals("Forecast not yet received", m.headline)
         assertTrue(m.limitations.any { "not a low-risk reading" in it })
     }
 
@@ -310,7 +310,7 @@ class PhaseThreeTest {
 
     @Test fun `a route beside a corridor with no measured stretch has unknown coverage`() {
         val m = ready(10_000, emptyList(), near = setOf("yew-mathura"))
-        val row = m.rows.first { it.label == "Coverage unknown" }
+        val row = m.rows.first { it.label == "Corridor match uncertain" }
         assertEquals(RouteReadiness.Tone.UNKNOWN, row.tone)
         assertTrue("not measured" in row.value)
         assertTrue(m.rows.none { it.label == "Fog warnings" }, "no percentage is invented")
@@ -318,7 +318,7 @@ class PhaseThreeTest {
 
     @Test fun `a route on no supported expressway says there are no fog warnings, not that it is covered`() {
         val m = ready(8_000)
-        assertTrue(m.rows.any { it.label == "Fog warnings" && "does not use a supported expressway" in it.value })
+        assertTrue(m.rows.any { it.label == "Fog coverage" && "Outside monitored coverage" in it.value })
         assertTrue(m.rows.any { it.label == "Forecast" && "Not needed" in it.value })
     }
 
@@ -353,7 +353,7 @@ class PhaseThreeTest {
         assertEquals(RouteReadiness.Tone.CAUTION, rows.first { "Yamuna" in it.label }.tone)
         assertTrue("STALE" in rows.first { "Yamuna" in it.label }.value)
         val none = ready(9_000, cov).rows.filter { it.label.startsWith("Forecast:") }
-        assertTrue(none.all { it.tone == RouteReadiness.Tone.UNKNOWN && "No forecast received yet" in it.value })
+        assertTrue(none.all { it.tone == RouteReadiness.Tone.UNKNOWN && "Forecast not yet received" in it.value })
     }
 
     @Test fun `readiness never blocks starting and says an ordinary road is not monitoring`() {

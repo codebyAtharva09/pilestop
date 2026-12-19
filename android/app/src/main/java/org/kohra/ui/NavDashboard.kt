@@ -96,7 +96,7 @@ private fun Stat(label: String, value: String) {
  * measured on this road.
  */
 @Composable
-fun NavDashboard(speedKmh: Float, running: Boolean, accuracyM: Float?, connected: Boolean, fogHigh: Boolean?, modifier: Modifier = Modifier) {
+fun NavDashboard(speedKmh: Float, running: Boolean, accuracyM: Float?, connected: Boolean, fog: org.kohra.weather.CoverageFog.Status, modifier: Modifier = Modifier) {
     val gps = UiRules.gpsLevel(if (running) accuracyM else null)
     Surface(modifier.width(212.dp), shape = RoundedCornerShape(20.dp), color = KohraColors.MapChip) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,8 +112,26 @@ fun NavDashboard(speedKmh: Float, running: Boolean, accuracyM: Float?, connected
                 when (gps) { UiRules.Level.GOOD -> KohraColors.Good; UiRules.Level.CAUTION, UiRules.Level.BAD -> KohraColors.Warn; null -> KohraColors.TextMuted },
             )
             Line("Network", when { !running -> "-"; connected -> "Online"; else -> "Offline" }, when { !running -> KohraColors.TextMuted; connected -> KohraColors.Good; else -> KohraColors.Warn })
-            Line("Fog forecast", when (fogHigh) { null -> "No data"; true -> "High risk"; false -> "Low risk" }, when (fogHigh) { null -> KohraColors.TextMuted; true -> KohraColors.Warn; false -> KohraColors.Good })
+            // the forecast of the corridor this vehicle or route is matched to, never the worst of every corridor; the states
+            // that need more words (outside coverage, uncertain, stale, not received) wrap under the label instead of squeezing it
+            val fogColour = when (fog.tone) { org.kohra.weather.CoverageFog.Tone.GOOD -> KohraColors.Good; org.kohra.weather.CoverageFog.Tone.WARN -> KohraColors.Warn; org.kohra.weather.CoverageFog.Tone.NEUTRAL -> KohraColors.TextMuted }
+            val fogShort = fog.kind == org.kohra.weather.CoverageFog.Kind.LOW || fog.kind == org.kohra.weather.CoverageFog.Kind.HIGH
+            if (fogShort) Line("Fog forecast", fog.short, fogColour)
+            else StackedLine("Fog forecast", fog.text, fogColour)
+            fog.detail?.let { Text(it, Modifier.padding(start = 17.dp), fontSize = 11.sp, lineHeight = 14.sp, color = KohraColors.TextMuted, maxLines = 3) }
         }
+    }
+}
+
+/** A line whose value is too long for the right-hand slot: the value sits on the next line, under the label. */
+@Composable
+private fun StackedLine(label: String, value: String, colour: Color) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).background(colour, CircleShape))
+            Text(label, Modifier.padding(start = 8.dp), fontSize = 13.sp, color = KohraColors.TextMuted, maxLines = 1)
+        }
+        Text(value, Modifier.padding(start = 17.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colour)
     }
 }
 

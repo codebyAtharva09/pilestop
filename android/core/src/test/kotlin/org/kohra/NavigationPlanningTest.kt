@@ -99,7 +99,7 @@ class NavigationPlanningTest {
         val delhi = listOf(RoadAhead.Point(28.61, 77.20), RoadAhead.Point(28.65, 77.25))
         assertTrue(FogCoverage.along(delhi, corridors).isEmpty())
         assertEquals(
-            listOf("This route does not use a supported expressway: no fog warnings on it."),
+            listOf("Outside monitored coverage: this route does not use a supported expressway."),
             UiRules.coverageLines(emptyList(), 8_000.0),
         )
     }
@@ -109,7 +109,7 @@ class NavigationPlanningTest {
         val cross = listOf(RoadAhead.Point(p.lat - 0.01, p.lon - 0.01), RoadAhead.Point(p.lat + 0.01, p.lon + 0.01))
         val m = FogCoverage.along(cross, corridors).sumOf { it.metres }
         assertTrue(m < 400, "$m")
-        assertEquals(listOf("This route does not use a supported expressway: no fog warnings on it."), UiRules.coverageLines(FogCoverage.along(cross, corridors).filter { it.metres > 100_000 }, 2_800.0))
+        assertEquals(listOf("Outside monitored coverage: this route does not use a supported expressway."), UiRules.coverageLines(FogCoverage.along(cross, corridors).filter { it.metres > 100_000 }, 2_800.0))
     }
 
     @Test fun `a route beside an approximate corridor is reported as passing it, not as covered`() {
@@ -125,7 +125,7 @@ class NavigationPlanningTest {
     @Test fun `coverage lines name the expressway and the uncovered rest, never a percentage`() {
         val lines = UiRules.coverageLines(listOf(FogCoverage.Stretch("dme-nuh", 28_400.0)), 61_000.0)
         assertEquals("Fog warnings on 28.4 km of this route: Delhi–Mumbai Expressway near Nuh", lines[0])
-        assertEquals("No fog warnings on the other 32.6 km.", lines[1])
+        assertEquals("The other 32.6 km is outside monitored coverage.", lines[1])
         assertTrue(lines.none { "%" in it })
     }
 
@@ -161,7 +161,7 @@ class NavigationPlanningTest {
         assertEquals("Fog risk HIGH: forecast visibility 120 m", UiRules.fogRiskText(fog))
         assertEquals("Fog risk HIGH: airport VIDP sees 400 m", UiRules.fogRiskText(fog.copy(airport = AirportReading("VIDP", 400))))
         assertEquals("Fog risk low: forecast visibility 6580 m", UiRules.fogRiskText(fog.copy(armed = false, visibilityM = 6580)))
-        assertTrue(UiRules.fogRiskText(null).startsWith("No fog forecast received yet"))
+        assertTrue(UiRules.fogRiskText(null).startsWith("Forecast not yet received"))
         assertEquals("Forecast for 12:00 · received 12 min ago", UiRules.forecastFreshness(fog, now, ist))
         assertEquals("Forecast for 12:00 · received just now", UiRules.forecastFreshness(fog.copy(receivedAtMs = now), now, ist))
         assertEquals("Forecast for 12:00 · received 2 h ago", UiRules.forecastFreshness(fog.copy(receivedAtMs = now - 130 * 60_000), now, ist))
