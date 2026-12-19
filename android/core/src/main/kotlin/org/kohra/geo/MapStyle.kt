@@ -73,7 +73,7 @@ object MapStyle {
 
     /** Overlay layer ids, bottom to top. */
     val OVERLAY_LAYERS = listOf(
-        "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "fog-ahead-casing", "fog-ahead", "accuracy", "route-labels",
+        "roads", "routes-alt-casing", "routes-alt", "route-casing", "route", "fog-ahead-band", "fog-ahead-casing", "fog-ahead", "accuracy", "route-labels",
         "ahead-casing", "ahead", "stop-halo", "stop", "pins", "me",
     )
     val SOURCES = listOf(SRC_WEATHER, SRC_FOG_AHEAD, SRC_ROADS, SRC_ROUTES, SRC_ACCURACY, SRC_ROUTE_LABELS, SRC_AHEAD, SRC_STOP, SRC_PINS, SRC_ME)
@@ -169,8 +169,11 @@ object MapStyle {
         layers.put(line("route", SRC_ROUTES, o.routeBlue, 0.0, 1.0).put("filter", sel).also { width(it, 4.0, 7.0, 11.0, 18.0) })
         // road stretches with fog ahead, in yellow, above the route and under the vehicle and the hazard
         val fogYellow = if (dark || satellite) FOG_YELLOW_DARK else FOG_YELLOW_LIGHT
-        layers.put(line("fog-ahead-casing", SRC_FOG_AHEAD, HAZARD_CASING, 0.0, 0.55).also { width(it, 8.0, 12.0, 18.0, 27.0) })
-        layers.put(line("fog-ahead", SRC_FOG_AHEAD, fogYellow, 0.0, 0.95).also { width(it, 5.0, 8.0, 12.0, 19.0) })
+        // the fog covers the whole road, every lane of it: a soft band about 44 m wide (both carriageways of a divided highway), and the strong
+        // yellow about 20 m wide over the lanes themselves; the widths are in metres, so they keep the road's size at every zoom
+        layers.put(line("fog-ahead-band", SRC_FOG_AHEAD, fogYellow, 0.0, 0.32).also { metreWidth(it, 44.0, 6.0) })
+        layers.put(line("fog-ahead-casing", SRC_FOG_AHEAD, HAZARD_CASING, 0.0, 0.45).also { metreWidth(it, 23.0, 7.0) })
+        layers.put(line("fog-ahead", SRC_FOG_AHEAD, fogYellow, 0.0, 0.92).also { metreWidth(it, 20.0, 5.0) })
         layers.put(accuracyLayer(o.routeBlue))
         layers.put(calloutLayer(o))
         layers.put(line("ahead-casing", SRC_AHEAD, HAZARD_CASING, 0.0, 0.9).also { width(it, 7.0, 11.0, 17.0, 26.0) })
@@ -276,6 +279,16 @@ object MapStyle {
     }
 
     /** Line width by zoom (z8, z12, z15, z17), exponential so it grows like the ground does. */
+    /** A line [metres] wide on the ground (at about 20° N), never thinner than [minPx] pixels. */
+    private fun metreWidth(layer: JSONObject, metres: Double, minPx: Double) {
+        fun px(z: Int) = maxOf(minPx, metres * 512.0 * (1L shl z) / (40_075_016.686 * 0.94))
+        layer.getJSONObject("paint").put(
+            "line-width",
+            JSONArray().put("interpolate").put(JSONArray().put("exponential").put(2)).put(JSONArray().put("zoom"))
+                .put(8).put(px(8)).put(12).put(px(12)).put(14).put(px(14)).put(16).put(px(16)).put(18).put(px(18)),
+        )
+    }
+
     private fun width(layer: JSONObject, z8: Double, z12: Double, z15: Double, z17: Double) {
         layer.getJSONObject("paint").put(
             "line-width",
@@ -302,7 +315,7 @@ object MapStyle {
     private fun hazardLayer(): JSONObject =
         JSONObject().put("id", "stop").put("type", "symbol").put("source", SRC_STOP).put(
             "layout",
-            JSONObject().put("icon-image", ICON_HAZARD).put("icon-anchor", "bottom")
+            JSONObject().put("icon-image", ICON_HAZARD).put("icon-anchor", "center")
                 .put("icon-allow-overlap", true).put("icon-ignore-placement", true)
                 .put("icon-pitch-alignment", "viewport").put("icon-rotation-alignment", "viewport"),
         )
@@ -364,7 +377,7 @@ object MapStyle {
     /** The vehicle indicator: a chevron turned to [bearingDeg], or a dot when there is no reliable heading. */
     fun vehicle(lat: Double, lon: Double, bearingDeg: Double?): String = feature(
         "Point", JSONArray().put(lon).put(lat),
-        JSONObject().put("icon", if (bearingDeg == null) ICON_DOT else ICON_CHEVRON).put("bearing", bearingDeg ?: 0.0),
+        JSONObject().put("icon", ICON_DOT).put("bearing", bearingDeg ?: 0.0),   // always the blue dot; the map turns, so the dot needs no direction
     )
 
     /** The GPS uncertainty circle around [lat],[lon] with radius [accuracyM] metres. */

@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
@@ -644,13 +647,31 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             )
                         }
                         val st0 = fogStretches.firstOrNull()
-                        if (st0 != null && nearestFogAhead != null) {
-                            // before the fog: how far. Once the vehicle reaches the start of the yellow stretch, the distance goes and a short message stays
-                            if (st0.fromM <= 30) FogCareCard(isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
-                            else FogAheadCard(st0.level, org.kohra.net.FogAhead.distanceText(st0.fromM), nearestFogAhead.second.visibilityM, isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
+                        // one card at a time, so the screen stays clean: a stopped vehicle first (the most serious), then the fog meter, then the short
+                        // "drive carefully" once inside the fog. A change of card fades and slides, and the numbers inside change in place
+                        val card = when {
+                            guidance != null -> 3
+                            st0 != null && nearestFogAhead != null -> if (st0.fromM <= 30) 2 else 1
+                            else -> 0
+                        }
+                        androidx.compose.animation.AnimatedContent(
+                            targetState = card,
+                            transitionSpec = {
+                                (fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 3 })
+                                    .togetherWith(fadeOut(androidx.compose.animation.core.tween(160)))
+                            },
+                            label = "alert-card",
+                        ) { c ->
+                            when {
+                                c == 3 && guidance != null ->
+                                    GuidanceCard(guidance, if (speedUsable) speed.toInt() else null, org.kohra.weather.FogLevel.of(visibilityNow)?.let { "${it.label} (forecast, about ${visibilityNow} m)" }, Modifier.fillMaxWidth().padding(end = 64.dp), synthetic = guidanceSynthetic)
+                                c == 2 -> FogCareCard(isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
+                                c == 1 && st0 != null && nearestFogAhead != null ->
+                                    FogAheadCard(st0.level, org.kohra.net.FogAhead.distanceText(st0.fromM), nearestFogAhead.second.visibilityM, isDarkTheme, Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 6.dp))
+                                else -> Spacer(Modifier.height(0.dp))
+                            }
                         }
                         if (guidance != null) {
-                            GuidanceCard(guidance, if (speedUsable) speed.toInt() else null, org.kohra.weather.FogLevel.of(visibilityNow)?.let { "${it.label} (forecast, about ${visibilityNow} m)" }, Modifier.fillMaxWidth().padding(end = 64.dp), synthetic = guidanceSynthetic)
                         } else if (!(hazard == UiRules.MapHazard.CONFIRMED && lastConfirmed?.alert?.hazardLat != null)) AnimatedVisibility(hazard != UiRules.MapHazard.NONE, enter = fadeIn(), exit = fadeOut()) {
                             // (an alert that says where the vehicles are stopped is shown only as live guidance: once they are passed or far off,
                             //  the old range text would be wrong, so nothing is shown)

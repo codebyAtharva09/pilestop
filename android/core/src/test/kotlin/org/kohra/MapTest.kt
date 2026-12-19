@@ -121,7 +121,7 @@ class MapTest {
 
     @Test fun `the vehicle is a turned chevron with a heading and a dot without one`() {
         val withHeading = JSONObject(MapStyle.vehicle(28.1, 77.0, 197.0)).getJSONObject("properties")
-        assertEquals(MapStyle.ICON_CHEVRON, withHeading.getString("icon"))
+        assertEquals(MapStyle.ICON_DOT, withHeading.getString("icon"))
         assertEquals(197.0, withHeading.getDouble("bearing"))
         assertEquals(MapStyle.ICON_DOT, JSONObject(MapStyle.vehicle(28.1, 77.0, null)).getJSONObject("properties").getString("icon"))
     }

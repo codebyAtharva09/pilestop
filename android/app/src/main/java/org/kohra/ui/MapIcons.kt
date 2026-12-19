@@ -53,10 +53,15 @@ object MapIcons {
 
     /** The red warning sign (res/drawable-nodpi/kohra_hazard.png, the same image the navigation map uses). */
     fun hazard(ctx: Context): Bitmap {
-        val raw = BitmapFactory.decodeResource(ctx.resources, R.drawable.kohra_hazard)
         val d = ctx.resources.displayMetrics.density
-        val w = (40 * d).toInt()
-        return Bitmap.createScaledBitmap(raw, w, w * raw.height / raw.width, true)
+        val size = (30 * d).toInt()
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val r = size / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawCircle(r, r, r, paint.apply { color = 0xFFFFFFFF.toInt() })
+        c.drawCircle(r, r, r - 3f * d, paint.apply { color = 0xFFD32F2F.toInt() })
+        return bmp
     }
 
     /** A rounded bubble that stretches around its text (icon-text-fit), only its middle stretching. */
