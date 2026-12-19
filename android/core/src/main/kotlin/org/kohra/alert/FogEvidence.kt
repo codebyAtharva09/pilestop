@@ -54,6 +54,22 @@ object FogEvidence {
         return if (synthetic) "TEST PREVIEW, not real weather: $line" else line
     }
 
+    /**
+     * The line for a supported road when no vehicle has stopped: fog evidence alone is an advisory, never a hazard.
+     * Driver reports are only known from alerts, so none are counted here.
+     */
+    fun advisory(fog: CorridorFog?, nowMs: Long, airportName: String? = null): String {
+        val line = when (assess(fog, 0, nowMs)) {
+            FogState.UNKNOWN, FogState.DRIVER_REPORTED -> "Fog on this road: unknown."
+            FogState.NO_CURRENT_EVIDENCE -> "No fog in the latest forecast or airport report."
+            FogState.FORECAST -> "Fog advisory: fog is forecast for this road. Slow down."
+            FogState.AIRPORT_OBSERVED ->
+                "Fog advisory: ${airportName ?: "the nearest airport"}, about $AIRPORT_DISTANCE_KM km away, reports low visibility. Slow down."
+            FogState.CORROBORATED -> "Fog advisory: forecast and airport both show low visibility. Slow down."
+        }
+        return if (fog?.synthetic == true) "TEST PREVIEW, not real weather: $line" else line
+    }
+
     private fun within(iso: String?, nowMs: Long, maxAgeMs: Long): Boolean {
         val at = iso?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: return false
         return nowMs - at <= maxAgeMs && at - nowMs <= FUTURE_SLACK_MS
