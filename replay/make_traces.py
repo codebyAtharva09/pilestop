@@ -14,6 +14,7 @@ profile plus 3 m of seeded Gaussian noise, so the output is identical on every r
   N2_opposite       approaches on the OTHER carriageway (negative: wrong carriageway)
   N3_service_road   drives along the parallel service road, within 5 m of it (negative: ambiguous road)
   N4_bad_gps        the same stop as A, but accuracy 45 m (negative: no incident)
+  N5_vehicle_ahead  the same carriageway and direction, 600 m PAST A's stop at 75 km/h (negative: the stop is behind it)
 
 HONEST NOTE: these are synthetic traces on synthetic corridor geometry. Nothing here is a recording of a real drive.
 """
@@ -136,6 +137,8 @@ def build(cid, negatives):
     # N4: the same stop as A but with 45 m accuracy in the stop window
     bad = {t: 45.0 for t in range(cruise - 2, cruise + 12)}
     write(cid, "N4_bad_gps", drive(n_line, a_start, a, 5.0, bad_acc=bad, seed=8))
+    # N5: a vehicle already past A's stop: same carriageway, same direction, in range, but the hazard is behind it
+    write(cid, "N5_vehicle_ahead", drive(n_line, stop_ch + 600, [75.0] * 60, 6.0, seed=9))
 
 
 def main():

@@ -60,6 +60,18 @@ describe('dme-nuh negatives', () => {
     expect(p.status).toBe('ON');
   });
 
+  test('N5: the vehicle ahead is ON the same carriageway and further along than the stop, so it is not upstream', () => {
+    const stop = stopRow(trace('dme-nuh', 'A_stop'));
+    const stopCh = project(c, { lat: stop.lat, lon: stop.lon, headingDeg: 0 }).chainageM as number;
+    const rows = trace('dme-nuh', 'N5_vehicle_ahead');
+    for (const r of [rows[5], rows[30], rows[55]]) {
+      const p = project(c, { lat: r.lat, lon: r.lon, headingDeg: r.headingDeg });
+      expect(p.status).toBe('ON');
+      expect(p.dir).toBe('N');
+      expect((p.chainageM as number) - stopCh).toBeGreaterThan(300);     // past the stop: stop chainage minus its chainage is negative
+    }
+  });
+
   test('N3: a phone on the parallel service road is never classed ON', () => {
     const rows = trace('dme-nuh', 'N3_service_road');
     const statuses = rows.map((r) => project(c, { lat: r.lat, lon: r.lon, headingDeg: r.headingDeg }).status);

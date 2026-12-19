@@ -166,6 +166,49 @@ describe('refusals (every one is in the decision log with its reason)', () => {
     expect(repo.reasons()).toContain('F-WRONG-CARRIAGEWAY');
   });
 
+  // T5 (the plan's "vehicle already ahead of the incident"): on the right carriageway, going the right way, inside the 3,200 m
+  // candidate range, but already PAST the stopped vehicle. The warning is about something behind it, so it is refused.
+  test('a vehicle already ahead of the stopped vehicle, same carriageway and direction: no alert, F-WRONG-CARRIAGEWAY', async () => {
+    for (const level of ['POSSIBLE', 'CONFIRMED'] as const) {
+      const { deps, repo, id, published } = await setup(level);
+      repo.putPosition(phone('ahead', CH, -600, deps.now()));            // 600 m past the stop, heading 0 on N, 75 km/h
+      const r = await runTargets(deps, id);
+      expect(published).toEqual([]);
+      expect(r.denied).toBe(1);
+      expect(repo.reasons()).toContain('F-WRONG-CARRIAGEWAY');
+      const d = repo.decisions.find((x) => x.tsDevice.endsWith('#ahead'))!;
+      expect(d).toMatchObject({ decision: 'DENY', determiningPolicies: ['F-WRONG-CARRIAGEWAY'] });
+      expect(d.context).toMatchObject({ sameCarriageway: true, upstream: false });   // the road and the direction are right; only the side of the stop is wrong
+      expect(repo.alerts.size).toBe(0);                                              // no AlertsSent row either
+    }
+  });
+
+  test('the boundary: exactly at the stop is not upstream, one metre behind it is', async () => {
+    const { deps, repo, id, published } = await setup('CONFIRMED');
+    repo.putPosition(phone('at-stop', CH, 0, deps.now(), { speedKmh: 40 }));
+    repo.putPosition(phone('just-behind', CH, 1, deps.now()));
+    await runTargets(deps, id);
+    const atStop = repo.decisions.find((x) => x.tsDevice.endsWith('#at-stop'))!;
+    expect(atStop).toMatchObject({ decision: 'DENY', determiningPolicies: ['F-WRONG-CARRIAGEWAY'] });
+    expect(atStop.context).toMatchObject({ upstream: false });
+    const behind = repo.decisions.find((x) => x.tsDevice.endsWith('#just-behind'))!;
+    expect(behind.context).toMatchObject({ upstream: true, sameCarriageway: true });
+    expect(published.map((p) => p.topic)).not.toContain('kohra/alert/at-stop');
+  });
+
+  test('ahead of the stop it is refused at any distance in range, and a vehicle behind it is still warned', async () => {
+    const { deps, repo, id, published } = await setup('CONFIRMED');
+    for (const [name, ahead] of [['a1', 50], ['a2', 600], ['a3', 1500], ['a4', 2500]] as const) repo.putPosition(phone(name, CH, -ahead, deps.now()));
+    repo.putPosition(phone('behind', CH, 1000, deps.now()));
+    const r = await runTargets(deps, id);
+    expect(r.denied).toBe(4);
+    for (const name of ['a1', 'a2', 'a3', 'a4']) {
+      expect(repo.decisions.find((x) => x.tsDevice.endsWith(`#${name}`))).toMatchObject({ decision: 'DENY', determiningPolicies: ['F-WRONG-CARRIAGEWAY'] });
+      expect(published.map((p) => p.topic)).not.toContain(`kohra/alert/${name}`);
+    }
+    expect(published.map((p) => p.topic)).toContain('kohra/alert/behind');           // the rule is about the side of the stop, nothing else changed
+  });
+
   test('Fog Drive off on the recipient: DENY F-FOG-DRIVE-OFF', async () => {
     const { deps, repo, id, published } = await setup('CONFIRMED');
     repo.putPosition(phone('b', CH, 1000, deps.now(), { fogDrive: false }));

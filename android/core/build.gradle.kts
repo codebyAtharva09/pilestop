@@ -21,5 +21,6 @@ tasks.test {
     // Tests read the shared contracts (schemas, fixtures, defaults) from the repo root.
     systemProperty("kohra.shared", rootProject.projectDir.parentFile.resolve("shared").absolutePath)
     systemProperty("kohra.data", rootProject.projectDir.parentFile.resolve("data").absolutePath)
+    systemProperty("kohra.app", rootProject.projectDir.resolve("app/src/main").absolutePath)   // read-only, for the source-structure tests
     testLogging { events("passed", "failed", "skipped"); showStandardStreams = false }
 }

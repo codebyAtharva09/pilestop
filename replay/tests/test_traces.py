@@ -122,6 +122,18 @@ def test_N4_has_45_m_accuracy_in_the_stop_window_and_is_otherwise_A():
     assert [r["speedKmh"] for r in n4] == [r["speedKmh"] for r in a]
 
 
+def test_N5_is_on_the_same_carriageway_and_already_past_A_stop_in_range():
+    a, n5 = trace("A_stop"), trace("N5_vehicle_ahead")
+    stop = stop_point(a)
+    assert all(dist_to(r, line("N")) < 12 for r in n5)            # on N, the carriageway A stops on
+    assert dist_to(n5[0], line("S")) > 20                          # and not on the other one
+    gaps = [haversine((r["lat"], r["lon"]), (stop["lat"], stop["lon"])) for r in n5]
+    assert all(500 <= g <= 1200 for g in gaps[:5])                 # starts about 600 m past the stop, inside the 3,200 m range
+    assert gaps[-1] > gaps[0]                                      # and keeps driving away from it, never toward it
+    assert all(r["speedKmh"] == 75.0 and r["headingDeg"] is not None for r in n5)
+    assert n5[1]["lat"] > n5[0]["lat"]                             # northbound: the same direction as A, so the only fault is the side of the stop
+
+
 def test_B_far_possible_is_700_m_behind_when_A_stops():
     a, b = trace("A_stop"), trace("B_far_possible")
     pos = at_time(b, stop_point(a)["tOffsetMs"])
