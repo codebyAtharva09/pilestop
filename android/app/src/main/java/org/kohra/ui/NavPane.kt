@@ -88,6 +88,7 @@ fun NavPane(
     running: Boolean,
     connected: Boolean,
     fog: org.kohra.weather.CoverageFog.Status,
+    replay: Boolean = false,
     limitedDetail: Boolean = false,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -213,14 +214,17 @@ fun NavPane(
         )
         }
 
-        // speed and the compact indicators, on the left, clear of the turn card and the trip bar
+        // speed and the compact indicators, on the left, left of the route line (which runs up the middle) and clear of the turn
+        // card and the trip bar. Moving, it is compact and the notices are one short line each; none is wider than the dashboard
+        val compact = UiRules.navCompact(speedKmh)
+        val dashWidth = UiRules.navDashboardWidthDp(maxWidth.value.toInt())
         Column(
-            Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            NavDashboard(speedKmh, running, accuracyM, connected, fog)
-            if (limitedDetail) LimitedDetailNotice(Modifier.width(212.dp))
-            if (ui.routeDeviation is uniffi.ferrostar.RouteDeviation.OffRoute) Chip("Off route: finding a new route…", KohraColors.Warn)
+            NavDashboard(speedKmh, running, accuracyM, connected, fog, dashWidth, replay)
+            if (limitedDetail) LimitedDetailNotice(Modifier.width(dashWidth.dp), compact)
+            if (ui.routeDeviation is uniffi.ferrostar.RouteDeviation.OffRoute) Chip("Off route: new route…", KohraColors.Warn, Modifier.width(dashWidth.dp))
         }
 
         // fog warnings before directions: the hazard card covers the turn card, the next turn stays in one line
@@ -277,10 +281,10 @@ private fun HorizonHaze(modifier: Modifier) {
 }
 
 @Composable
-private fun Chip(text: String, colour: Color) {
+private fun Chip(text: String, colour: Color, modifier: Modifier = Modifier) {
     Text(
-        text, Modifier.background(KohraColors.MapChip, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
-        color = colour, fontSize = 13.sp,
+        text, modifier.background(KohraColors.MapChip, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
+        color = colour, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 

@@ -172,18 +172,21 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         when (weatherPreview) {
             org.kohra.WeatherPreview.STALE -> syntheticStaleFog(System.currentTimeMillis())
             org.kohra.WeatherPreview.HIGH -> syntheticHighFog(System.currentTimeMillis())
+            org.kohra.WeatherPreview.LOW -> syntheticLowFog(System.currentTimeMillis())
             else -> emptyMap()      // NONE: pretend nothing has been received; OFF: not used
         }
     }
     val previewing = weatherPreview != org.kohra.WeatherPreview.OFF
     val corridorFog = if (previewing) syntheticFog else realFog
+    // a preview stands for a connected app with these messages (or none): the link's own state would say "unavailable" for every preview
+    val linkUp = connected || previewing
     val weatherZone = remember { java.time.ZoneId.systemDefault() }
     val here = remember(position, corridorLines) { FogCoverage.at(position, corridorLines) }
     val navRoute = if (mode == Mode.NAVIGATE) infos.getOrNull(selected) else null
     val coverageFog = org.kohra.weather.CoverageFog.resolve(
         on = here.on, routeUsed = navRoute?.coverage?.filter { it.metres >= org.kohra.weather.RouteReadiness.MIN_STRETCH_M }?.map { it.corridorId }.orEmpty(),
         near = here.near + (navRoute?.near ?: emptySet()), hasRoute = navRoute != null, hasPosition = position != null,
-        running = running, connected = connected, fog = corridorFog, nowMs = now, zone = weatherZone, replay = replay, synthetic = previewing,
+        running = running, connected = linkUp, fog = corridorFog, nowMs = now, zone = weatherZone, replay = replay, synthetic = previewing,
     )
     // where the weather points go: the backend's own sample point (the middle one) of each corridor file
     val fogAnchors = remember {
@@ -328,7 +331,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
             NavPane(
                 session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, ahead = ahead,
                 speedKmh = speed, accuracyM = acc, running = running, connected = connected, fog = coverageFog,
-                limitedDetail = limitedDetail, onExit = { backToExplore() },
+                replay = replay, limitedDetail = limitedDetail, onExit = { backToExplore() },
             )
         } else {
             val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded, skipHiddenState = true)
@@ -368,6 +371,31 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             onReplay = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to it) },
                             corridorFog = corridorFog, nowMs = now, decorate = decorate,
                             preview = weatherPreview, onPreview = { FogDriveState.setWeatherPreview(it) },
+                            onTestRoute = { kind ->
+                                // debug builds only (the button is offered only there). The route is the Delhi-Mumbai corridor's own
+                                // drawn line from the vehicle's nearest point on (or from 1.2 km before its start, for "approach"), with
+                                // no router call. "On the corridor" also plays the labelled replay trace, which runs along that line.
+                                val id = "dme-nuh"
+                                val line = corridorLines[id]?.firstOrNull()
+                                val here = position
+                                if (line == null || here == null) { routeError = "No position or corridor"; return@FogDriveSheet }
+                                val approach = kind != "corridor"
+                                val at = if (approach) 0 else line.indices.minByOrNull { i -> (line[i].lat - here.lat).let { a -> a * a } + (line[i].lon - here.lon).let { a -> a * a } } ?: 0
+                                val r = when (kind) {
+                                    "long" -> org.kohra.nav.TestRoute.build(line, at, 39_000.0, org.kohra.nav.TestRoute.LONG_TRIP_S)
+                                    "approach" -> org.kohra.nav.TestRoute.build(line, at, 1_200.0)
+                                    else -> org.kohra.nav.TestRoute.build(line, at)
+                                }
+                                if (r == null) { routeError = "No test route"; return@FogDriveSheet }
+                                routes = listOf(r); selected = 0
+                                val pts = r.geometry.map { RoadAhead.Point(it.lat, it.lng) }
+                                infos = listOf(RouteInfo(pts, r.distance, r.steps.sumOf { it.duration }, null, FogCoverage.along(pts, corridorLines), FogCoverage.passesNear(pts, corridorLines)))
+                                val err = session.start(r)
+                                if (err == null) {
+                                    if (kind == "corridor") send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/B_approach")
+                                    mode = Mode.NAVIGATE
+                                } else routeError = err
+                            },
                         )
                         Mode.NEARBY -> NearbySheet(
                             category ?: Places.Category.FUEL, fromYou = position != null, busy = nearbyBusy, error = nearbyError,
@@ -558,7 +586,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         UiRules.MapHazard.POSSIBLE -> "Caution only: no position to show"
                         UiRules.MapHazard.NONE -> "Red path and approximate place, shown when a warning arrives"
                     },
-                    corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now,
+                    corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now, running = running, connected = linkUp,
                     appearance = appearance, canChangeAppearance = Appearance.canChangeByHand(parked, mode == Mode.NAVIGATE),
                     onAppearance = onAppearance,
                     replay = replay, decorate = decorate,
@@ -641,6 +669,16 @@ private fun syntheticHighFog(nowMs: Long): Map<String, org.kohra.net.CorridorFog
     val hour = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs), ist).truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString()
     return mapOf(
         "dme-nuh" to org.kohra.net.CorridorFog(true, 400, hour, null, nowMs - 60_000L, synthetic = true),
+        "yew-mathura" to org.kohra.net.CorridorFog(false, 3200, hour, null, nowMs - 60_000L, synthetic = true),
+    )
+}
+
+/** Debug-only preview data, labelled SYNTHETIC: a fresh low-risk forecast for both corridors, so a low state can be reviewed with no network. */
+private fun syntheticLowFog(nowMs: Long): Map<String, org.kohra.net.CorridorFog> {
+    val ist = java.time.ZoneOffset.ofHoursMinutes(5, 30)
+    val hour = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs), ist).truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString()
+    return mapOf(
+        "dme-nuh" to org.kohra.net.CorridorFog(false, 3000, hour, null, nowMs - 60_000L, synthetic = true),
         "yew-mathura" to org.kohra.net.CorridorFog(false, 3200, hour, null, nowMs - 60_000L, synthetic = true),
     )
 }

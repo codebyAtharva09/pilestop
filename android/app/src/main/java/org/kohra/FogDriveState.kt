@@ -8,7 +8,7 @@ import org.kohra.net.CorridorFog
 
 /** What the screens show. Written by FogDriveService, read by Compose. Nothing here is persisted. */
 /** Debug builds only: which labelled SYNTHETIC weather to show instead of the real messages, to review each state. Never sent anywhere. */
-enum class WeatherPreview { OFF, STALE, HIGH, NONE }
+enum class WeatherPreview { OFF, STALE, HIGH, LOW, NONE }
 
 object FogDriveState {
     data class AlertShown(val alert: Alert, val shownAtMs: Long)

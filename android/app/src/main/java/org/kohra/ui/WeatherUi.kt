@@ -5,6 +5,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,18 +48,23 @@ private fun Small(text: String, color: Color = KohraColors.TextMuted, modifier: 
 @Composable
 private fun KindPill(m: FogWeather.Model) {
     val (text, bg) = when {
-        m.state == FogWeather.State.UNAVAILABLE -> "NOT YET RECEIVED" to KohraColors.CardRaised
+        m.state == FogWeather.State.UNAVAILABLE -> (if (m.unavailableReason != null) "UNAVAILABLE" else "NOT YET RECEIVED") to KohraColors.CardRaised
         m.basis == FogWeather.Basis.AIRPORT_OBSERVATION -> "AIRPORT REPORT" to KohraColors.CardRaised
         else -> "MODEL FORECAST" to KohraColors.CardRaised
     }
     Pill(text, bg, KohraColors.Text)
 }
 
+/**
+ * The kind pill and the badges (STALE, REPLAY SESSION, SYNTHETIC PREVIEW) in one flowing row: when they do not fit on one line
+ * a whole pill moves to the next line, and no pill ever breaks its own words. Caution colours are fixed, readable on both themes.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Badges(m: FogWeather.Model) {
-    m.badges.forEach {
-        // STALE, REPLAY SESSION and SYNTHETIC PREVIEW: fixed caution colours, readable on both themes
-        Pill(it, AlertColors.Caution, AlertColors.CautionInk)
+private fun PillRow(m: FogWeather.Model, withKind: Boolean) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (withKind) KindPill(m)
+        m.badges.forEach { Pill(it, AlertColors.Caution, AlertColors.CautionInk) }
     }
 }
 
@@ -70,10 +78,8 @@ fun FogWeatherCard(m: FogWeather.Model, animate: Boolean, modifier: Modifier = M
     if (compact) {
         Surface(shape = RoundedCornerShape(14.dp), color = KohraColors.CardRaised, modifier = modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.place, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Badges(m)
-                }
+                Text(m.place, fontWeight = FontWeight.SemiBold)
+                if (m.badges.isNotEmpty()) PillRow(m, withKind = false)
                 Text(
                     m.headline + (m.valueLine?.let { " · $it" } ?: ""),
                     color = if (m.risk == FogWeather.Risk.HIGH) KohraColors.Warn else KohraColors.Text, fontSize = 14.sp,
@@ -85,13 +91,12 @@ fun FogWeatherCard(m: FogWeather.Model, animate: Boolean, modifier: Modifier = M
     }
     Surface(shape = RoundedCornerShape(22.dp), color = KohraColors.Card, border = BorderStroke(1.dp, KohraColors.CardRaised), modifier = modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(184.dp).clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))) {
+            // the picture is at least 184 dp tall and grows with its text (a long regional-estimate line, pills on two lines, a
+            // larger system font), so nothing is ever cut off
+            Box(Modifier.fillMaxWidth().heightIn(min = 184.dp).clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))) {
                 FogAtmosphere(densityOf(m), animate, Modifier.matchParentSize())
-                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        KindPill(m)
-                        Badges(m)
-                    }
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PillRow(m, withKind = true)
                     Text(m.place, color = KohraColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text(
                         m.headline, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,

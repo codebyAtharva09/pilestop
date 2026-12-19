@@ -93,6 +93,7 @@ fun FogDriveSheet(
     onStartStop: () -> Unit, onSos: () -> Unit, onReplay: (String) -> Unit,
     corridorFog: Map<String, CorridorFog> = emptyMap(), nowMs: Long = 0L, decorate: Boolean = false,
     preview: org.kohra.WeatherPreview = org.kohra.WeatherPreview.OFF, onPreview: (org.kohra.WeatherPreview) -> Unit = {},
+    onTestRoute: (kind: String) -> Unit = {},
 ) = SheetColumn {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
@@ -136,7 +137,7 @@ fun FogDriveSheet(
         val ids = RouteReadiness.KNOWN
         val order = ids.sortedWith(compareByDescending<String> { corridorFog[it]?.armed == true }.thenBy { corridorFog[it]?.visibilityM ?: Int.MAX_VALUE })
         order.forEachIndexed { i, id ->
-            FogWeatherCard(FogWeather.build(id, corridorFog[id], nowMs, zone, replay), animate = decorate && i == 0, compact = i > 0)
+            FogWeatherCard(FogWeather.build(id, corridorFog[id], nowMs, zone, replay, FogWeather.reasonNoneCanArrive(running, connected || preview != org.kohra.WeatherPreview.OFF)), animate = decorate && i == 0, compact = i > 0)
         }
         Muted("Warnings come from vehicles that stopped ahead; the forecast does not replace them.")
     } else {
@@ -171,10 +172,23 @@ fun FogDriveSheet(
                 OutlinedButton(onClick = { onReplay("dme-nuh/A_stop") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Replay stop trace (testing)") }
                 OutlinedButton(onClick = { onReplay("dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Text("Replay as approaching vehicle (second device)") }
             }
+            // a navigation route drawn from the corridor's own line (no router, so no re-routing), for reviewing the navigation screen on a
+            // simulated trace. The first starts on the corridor and plays the labelled replay trace; the second starts 1.2 km before it
+            if (running && parked) {
+                OutlinedButton(onClick = { onTestRoute("corridor") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Test navigation on the corridor with the replay trace (SYNTHETIC route)")
+                }
+                OutlinedButton(onClick = { onTestRoute("approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Test navigation approaching the corridor (SYNTHETIC route, simulated position)")
+                }
+                OutlinedButton(onClick = { onTestRoute("long") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Test the trip bar with a long trip, 1 h 27 min (SYNTHETIC route, simulated position)")
+                }
+            }
             Muted(if (clockOffset == null) "Clock not synced: trials will not be measured" else "Clock offset $clockOffset ms")
             // a labelled SYNTHETIC stale forecast, only to review how a stale forecast looks; the real messages are untouched
             listOf(
-                org.kohra.WeatherPreview.STALE to "a stale forecast", org.kohra.WeatherPreview.HIGH to "a HIGH-risk forecast",
+                org.kohra.WeatherPreview.STALE to "a stale forecast", org.kohra.WeatherPreview.HIGH to "a HIGH-risk forecast", org.kohra.WeatherPreview.LOW to "a low-risk forecast",
                 org.kohra.WeatherPreview.NONE to "no forecast received",
             ).forEach { (which, what) ->
                 OutlinedButton(onClick = { onPreview(if (preview == which) org.kohra.WeatherPreview.OFF else which) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -425,7 +439,7 @@ fun PlanSheet(
     )
     if (route != null) {
         (route.coverage.filter { it.metres >= 100 }.map { it.corridorId } + route.near).distinct()
-            .forEach { id -> FogWeatherCard(FogWeather.build(id, corridorFog[id], nowMs, zone, replay), animate = false, compact = true) }
+            .forEach { id -> FogWeatherCard(FogWeather.build(id, corridorFog[id], nowMs, zone, replay, FogWeather.reasonNoneCanArrive(running, connected)), animate = false, compact = true) }
     }
 }
 
@@ -448,6 +462,7 @@ fun LayersSheetContent(
     corridorFog: Map<String, CorridorFog>, nowMs: Long,
     appearance: Appearance = Appearance.DEFAULT, canChangeAppearance: Boolean = true, onAppearance: (Appearance) -> Unit = {},
     replay: Boolean = false, decorate: Boolean = false, weatherControls: Boolean = true,
+    running: Boolean = true, connected: Boolean = true,
 ) = SheetColumn {
     Text("Map and appearance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     // the choice is kept across restarts; the map style and every screen follow it at once, without touching navigation
@@ -497,7 +512,7 @@ fun LayersSheetContent(
     val zone = ZoneId.systemDefault()
     val lead = FogWeather.primary(corridorIds, corridorFog)
     corridorIds.sortedBy { if (it == lead) 0 else 1 }.forEach {
-        FogWeatherCard(FogWeather.build(it, corridorFog[it], nowMs, zone, replay), animate = decorate && it == lead, compact = it != lead)
+        FogWeatherCard(FogWeather.build(it, corridorFog[it], nowMs, zone, replay, FogWeather.reasonNoneCanArrive(running, connected)), animate = decorate && it == lead, compact = it != lead)
     }
     Muted("Fog risk is a forecast or an airport's report for each expressway, not the visibility measured on the road. No fog areas are drawn: the data has no geographic extent beyond these points. The map shows no live traffic.")
     SectionTitle("Legend")

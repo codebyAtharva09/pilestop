@@ -75,13 +75,29 @@ object FogWeather {
         /** "STALE", "REPLAY SESSION", "SYNTHETIC PREVIEW": labels the card must show. */
         val badges: List<String>,
         val synthetic: Boolean,
+        /**
+         * Why nothing can be received now ("Fog Drive is off", "Not connected"), or null. Set only when there is no message AND none
+         * can arrive: that is "unavailable". Null with no message is "not yet received": Fog Drive is on and connected, so one is expected.
+         */
+        val unavailableReason: String? = null,
     )
+
+    /** The reason no forecast can arrive now, or null when one can (Fog Drive on and connected). */
+    fun reasonNoneCanArrive(running: Boolean, connected: Boolean): String? = when { !running -> "Fog Drive is off"; !connected -> "Not connected"; else -> null }
 
     const val DISCLAIMER = "Advisory only. A forecast or an airport's report is not the visibility on your road."
 
-    fun build(corridorId: String, fog: CorridorFog?, nowMs: Long, zone: ZoneId, replay: Boolean = false): Model {
+    fun build(corridorId: String, fog: CorridorFog?, nowMs: Long, zone: ZoneId, replay: Boolean = false, unavailableReason: String? = null): Model {
         val place = Corridors.name(corridorId)
         val replayBadge = if (replay) listOf("REPLAY SESSION") else emptyList()
+        if (fog == null && unavailableReason != null) {
+            // none can arrive (Fog Drive off, or not connected): said as unavailable, with the reason, never as "not yet received"
+            return Model(
+                corridorId, place, State.UNAVAILABLE, Risk.UNKNOWN, Basis.NONE, CoverageFog.UNAVAILABLE_TEXT, null, null, null, null,
+                CoverageFog.UNAVAILABLE_TEXT, unavailableReason, null, null, false,
+                listOf("This is not a low-risk reading: there is no information."), DISCLAIMER, replayBadge, false, unavailableReason,
+            )
+        }
         if (fog == null) {
             return Model(
                 corridorId, place, State.UNAVAILABLE, Risk.UNKNOWN, Basis.NONE, "Forecast not yet received", null, null, null, null,

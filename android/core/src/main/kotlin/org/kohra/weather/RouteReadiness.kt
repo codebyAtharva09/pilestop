@@ -68,7 +68,7 @@ object RouteReadiness {
         // forecast availability and freshness: for the corridors on the route, or every known one without a route
         val ids = if (hasRoute) (used.map { it.corridorId } + near).distinct() else knownCorridors
         ids.forEach { id ->
-            val m = FogWeather.build(id, fog[id], nowMs, zone, replay)
+            val m = FogWeather.build(id, fog[id], nowMs, zone, replay, FogWeather.reasonNoneCanArrive(running, connected))
             val tone = when {
                 m.state == FogWeather.State.UNAVAILABLE -> Tone.UNKNOWN
                 m.state == FogWeather.State.STALE -> Tone.CAUTION
@@ -76,7 +76,7 @@ object RouteReadiness {
                 else -> Tone.OK
             }
             val value = when (m.state) {
-                FogWeather.State.UNAVAILABLE -> "Forecast not yet received" + if (!running) " (Fog Drive is off)" else if (!connected) " (not connected)" else ""
+                FogWeather.State.UNAVAILABLE -> if (m.unavailableReason != null) "${CoverageFog.UNAVAILABLE_TEXT}: ${m.unavailableReason}" else CoverageFog.NOT_RECEIVED_TEXT
                 else -> "${m.headline.removePrefix("Fog risk ").replaceFirstChar { it.uppercase() }} · " + m.freshnessText.lineSequence().first()
             }
             rows += Row("Forecast: ${Corridors.name(id)}", value, tone)

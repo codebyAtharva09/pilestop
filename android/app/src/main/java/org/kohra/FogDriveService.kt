@@ -243,7 +243,9 @@ class FogDriveService : Service() {
     /** Replace GPS with a recorded trace. Refused without a clock offset: the trial could not be measured. */
     private fun startReplay(traceId: String, startAtMs: Long, trial: String?) {
         trialId = trial
-        val delay = ReplayController.delayMs(startAtMs, System.currentTimeMillis(), offsetMs)
+        // a LOCAL replay (the debug sheet's own button) measures nothing, so it does not need the clock sync that a measured two-device
+        // trial does; it can run with no network at all
+        val delay = ReplayController.delayMs(startAtMs, System.currentTimeMillis(), offsetMs ?: if (trial == "LOCAL") 0L else null)
         if (delay == null) { FogDriveState.setMessage("Replay refused: no time sync"); return }
         val csv = runCatching { assets.open("traces/$traceId.csv").bufferedReader().readText() }.getOrElse {
             FogDriveState.setMessage("Unknown trace $traceId"); return

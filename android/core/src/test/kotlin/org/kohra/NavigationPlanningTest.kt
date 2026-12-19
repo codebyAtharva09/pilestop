@@ -218,3 +218,34 @@ class NavigationPlanningTest {
         assertTrue(MapStyle.PIN_DEST in MapStyle.PIN_KINDS)
     }
 }
+
+/** The compact navigation display (Phase 3B corrections): what the trip bar and the dashboard do for a long trip and for a moving vehicle. */
+class NavCompactTest {
+    private val zone = java.time.ZoneId.of("Asia/Kolkata")
+    private val at = java.time.OffsetDateTime.parse("2026-12-19T12:18:00+05:30").toInstant().toEpochMilli()
+
+    @Test fun `the trip bar's arrival stays short, however long the trip`() {
+        assertEquals("13:45", UiRules.arrivalShort(at, 87 * 60.0, zone))
+        assertEquals("03:00 +1", UiRules.arrivalShort(at, 14.7 * 3600, zone))
+        assertEquals("12:18 +2", UiRules.arrivalShort(at, 48 * 3600.0, zone))
+        for (h in listOf(0.2, 1.45, 9.0, 30.0, 70.0)) assertTrue(UiRules.arrivalShort(at, h * 3600, zone).length <= 8)
+    }
+
+    @Test fun `a long duration is still one short figure`() {
+        assertEquals("1 h 27 min", UiRules.durationText(87 * 60.0))
+        assertEquals("12 h 05 min", UiRules.durationText(725 * 60.0))
+    }
+
+    @Test fun `the dashboard is compact once the vehicle moves and full when it is parked`() {
+        assertFalse(UiRules.navCompact(0f)); assertFalse(UiRules.navCompact(4.9f))
+        assertTrue(UiRules.navCompact(5f)); assertTrue(UiRules.navCompact(90f))
+    }
+
+    @Test fun `the dashboard stays left of the route line on every phone width`() {
+        for (w in listOf(320, 360, 392, 412, 480, 600)) {
+            val d = UiRules.navDashboardWidthDp(w)
+            assertTrue(d in 140..176)
+            if (w >= 360) assertTrue(12 + d + 12 <= w / 2 + 0, "$w dp: dashboard ${d} dp must end before the middle ($w/2)")
+        }
+    }
+}

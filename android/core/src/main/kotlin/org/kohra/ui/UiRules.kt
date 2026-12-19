@@ -201,6 +201,26 @@ object UiRules {
         return when (days) { 0L -> time; 1L -> "$time tomorrow"; else -> "$time in $days days" }
     }
 
+    /** The trip bar's arrival: "14:35", and "14:35 +1" the next day, "14:35 +2" two days on: short enough to sit beside two other figures. */
+    fun arrivalShort(nowMs: Long, seconds: Double, zone: ZoneId): String {
+        val at = Instant.ofEpochMilli(nowMs + (seconds * 1_000).toLong()).atZone(zone)
+        val days = java.time.temporal.ChronoUnit.DAYS.between(Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate(), at.toLocalDate())
+        val time = at.format(DateTimeFormatter.ofPattern("HH:mm"))
+        return if (days <= 0L) time else "$time +$days"
+    }
+
+    /** At or above this speed the navigation dashboard shows only what a driver can take in at a glance. */
+    const val NAV_COMPACT_FROM_KMH = 5f
+
+    /** True while the vehicle is moving: the navigation dashboard drops its detail lines, the notices shrink to one line. */
+    fun navCompact(speedKmh: Float): Boolean = speedKmh >= NAV_COMPACT_FROM_KMH
+
+    /**
+     * How wide the navigation dashboard may be: it stays left of the route line, which runs up the middle of the screen in
+     * the heading-up camera, with a margin each side. 140 dp is the least that holds the speed and one status line.
+     */
+    fun navDashboardWidthDp(screenWidthDp: Int): Int = (screenWidthDp / 2 - 24).coerceIn(140, 176)
+
     /**
      * Labels for route choices, from the routes' own numbers: "Fastest" on the shortest time and "Shortest" on the
      * shortest distance, only when there is more than one route to compare. Ties go to the first route.
