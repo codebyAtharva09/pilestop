@@ -55,7 +55,6 @@ class MainActivity : ComponentActivity() {
         systemDark.value = nightNow(resources.configuration)
         // the animated splash plays on a fresh launch only: a rotation, process restore or return from the background has saved state or no new activity
         val playSplash = SplashPolicy.playAtLaunch(freshLaunch = savedInstanceState == null, hazardActive = FogDriveState.alert.value != null)
-        if (playSplash) org.kohra.ui.SplashPlayer.preload(this)   // decoder prepares while the first frame is laid out
         // Android 12+: no second icon animation when the system splash ends; the first frame is already the navy splash host, so the video takes over
         if (android.os.Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
         val prefs = Prefs(this)
