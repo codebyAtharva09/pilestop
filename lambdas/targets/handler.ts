@@ -14,6 +14,32 @@ const MAX_POSITION_AGE_MS = 10_000;
 /** How long one worker owns the retry of a PENDING alert, and how many tries it gets (the loop runs every 5 s, so about 30 s). */
 const RETRY_LEASE_MS = 3_000;
 const MAX_PUBLISH_ATTEMPTS = 6;
+/** A driver's "Report fog here" counts for 30 minutes. */
+export const FOG_REPORT_WINDOW_MS = 30 * 60_000;
+
+export const FOG_REPORT_RADIUS_M = 1_000;
+export const STOPPED_KMH = 5;
+
+/**
+ * How many distinct vehicles give a usable fog report for this incident: made in the last 30 minutes, at a place within
+ * 1 km of it (not merely carried there later), by a vehicle the backend accepted as stopped or whose stored position is stopped.
+ * A claim by a person, from an unauthenticated demo identity: it can be faked.
+ */
+export function countFogReports(
+  positions: Array<Position | undefined>, inc: Pick<Incident, 'lat' | 'lon' | 'stoppedDevices' | 'replay'>, nowMs: number,
+): number {
+  const reporters = new Set<string>();
+  for (const p of positions) {
+    if (!p || !isWellFormedPosition(p) || p.replay !== inc.replay) continue;
+    const { fogReportedAt: t, fogReportLat: la, fogReportLon: lo } = p;
+    if (t === undefined || la === undefined || lo === undefined) continue;
+    if (nowMs - t > FOG_REPORT_WINDOW_MS || t > nowMs + 60_000) continue;
+    if (haversineM(inc.lat, inc.lon, la, lo) > FOG_REPORT_RADIUS_M) continue;
+    if (!inc.stoppedDevices.includes(p.deviceId) && p.speedKmh > STOPPED_KMH) continue;
+    reporters.add(p.deviceId);
+  }
+  return reporters.size;
+}
 
 /** The Verified Permissions timeout: 800 ms by default; AVP_TIMEOUT_MS can raise it if the measured p95 needs it. Still fails closed. */
 export const avpTimeoutMs = () => Number(process.env.AVP_TIMEOUT_MS) || DEFAULTS.avpTimeoutMs;
@@ -34,6 +60,9 @@ export function isWellFormedPosition(p: unknown): p is Position {
   if (!inRange(x.lat, -90, 90) || !inRange(x.lon, -180, 180) || !inRange(x.accM, 0, 10_000) || !inRange(x.speedKmh, 0, 400) || !inRange(x.ts, 1, 4_102_444_800_000)) return false;
   if (x.headingDeg !== null && x.headingDeg !== undefined && !inRange(x.headingDeg, 0, 360)) return false;
   if (typeof x.fogDrive !== 'boolean' || typeof x.replay !== 'boolean') return false;
+  if (x.fogReportedAt !== undefined && !inRange(x.fogReportedAt, 1, 4_102_444_800_000)) return false;
+  if (x.fogReportLat !== undefined && !inRange(x.fogReportLat, -90, 90)) return false;
+  if (x.fogReportLon !== undefined && !inRange(x.fogReportLon, -180, 180)) return false;
   if (x.vehicleType !== undefined && x.vehicleType !== 'CAR' && x.vehicleType !== 'BUS' && x.vehicleType !== 'TRUCK') return false;
   if (!Array.isArray(x.recent) || x.recent.length > 20) return false;
   return x.recent.every((f) => !!f && typeof f === 'object' && !Array.isArray(f) && inRange(f.ts, 1, 4_102_444_800_000) && inRange(f.lat, -90, 90) && inRange(f.lon, -180, 180));
@@ -75,6 +104,10 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
   const fresh = (await deps.repo.positionsInCells(cells, now - MAX_POSITION_AGE_MS)).filter(
     (p) => p.replay === inc.replay && !inc.stoppedDevices.includes(p.deviceId) && haversineM(inc.lat, inc.lon, p.lat, p.lon) <= DEFAULTS.candidateRangeM,
   );
+
+  // fog evidence from drivers: the stopped phones themselves and the phones nearby
+  const stoppedNow = await Promise.all(inc.stoppedDevices.map((d) => deps.repo.latestPosition(d)));
+  const fogReports = countFogReports([...stoppedNow, ...fresh], inc, now);
 
   const decisions: Decision[] = [];
   const log = (deviceId: string, decision: 'ALLOW' | 'DENY', policies: string[], context: Record<string, unknown>) =>
@@ -168,6 +201,7 @@ export async function runTargets(deps: Deps, incidentId: string, nowArg?: number
           alertId, incidentId, level: inc.level, distanceBucketM: bucket, clipId: clipIdFor(inc.level, bucket),
           t0: (inc.level === 'CONFIRMED' ? inc.t0Confirm : undefined) ?? inc.t0First, t1: inc.t1 ?? inc.createdAt, t2: inc.t2 ?? inc.createdAt, t3: alertT3,
           expiresAt: deps.now() + DEFAULTS.alertTtlS * 1000, replay: inc.replay,
+          ...(fogReports ? { fogReports } : {}),
         };
         try {
           await deps.iot.publish(`kohra/alert/${c.p.deviceId}`, alert, { qos: 1 });

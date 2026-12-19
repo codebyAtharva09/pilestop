@@ -89,7 +89,7 @@ def first_stop_s(rows: list[dict]) -> float:
     return next(r["t"] for r in rows if r["speedKmh"] < 5) / 1000
 
 
-def drive_device(pub, ddb, t_alerts: str, delay_s: float) -> int:
+def drive_device(pub, ddb, t_alerts: str, delay_s: float, fog_report: bool = False) -> int:
     """The device replays B_approach (starting 5 s after its button press); publish A and S1 to match."""
     a_rows, s1_rows = trace("A_stop"), trace("S1_second_stop")
     run = uuid.uuid4().hex[:6]
@@ -99,7 +99,10 @@ def drive_device(pub, ddb, t_alerts: str, delay_s: float) -> int:
         wait = start + first_stop_s(rows) - time.time()
         print(f"  in {wait:4.0f} s: {label}", flush=True)
         time.sleep(max(0, wait))
-        pub(f"$aws/rules/kohra_pos/v1/smoke-{run}-{name}", stop_position(f"smoke-{run}-{name}", rows))
+        pos = stop_position(f"smoke-{run}-{name}", rows)
+        if fog_report:                  # a synthetic report (replay=true): the alert should carry fogReports
+            pos.update(fogReportedAt=pos["ts"], fogReportLat=pos["lat"], fogReportLon=pos["lon"])
+        pub(f"$aws/rules/kohra_pos/v1/smoke-{run}-{name}", pos)
         time.sleep(0.4)
         pub(f"$aws/rules/kohra_stop/v1/smoke-{run}-{name}", stop(f"smoke-{run}-{name}", rows, int(time.time() * 1000)))
         print(f"  sent: {label}", flush=True)
@@ -123,6 +126,7 @@ def main() -> int:
     ap.add_argument("--region", default="ap-south-1")
     ap.add_argument("--drive-device", action="store_true", help="a real device is the approaching vehicle")
     ap.add_argument("--delay", type=float, default=5.0, help="seconds until the device's replay starts")
+    ap.add_argument("--fog-report", action="store_true", help="with --drive-device: the stopped vehicles also report fog (needs the 19 Dec backend)")
     args = ap.parse_args()
 
     cf = boto3.client("cloudformation", region_name=args.region)
@@ -142,7 +146,7 @@ def main() -> int:
         iot.publish(topic=topic, qos=1, payload=json.dumps(payload).encode())
 
     if args.drive_device:
-        return drive_device(pub, ddb, t_alerts, args.delay)
+        return drive_device(pub, ddb, t_alerts, args.delay, args.fog_report)
 
     def phones():
         now = int(time.time() * 1000)

@@ -27,6 +27,11 @@ export type Position = {
   geohash5: string;
   corridorHint?: string | null;
   fogDrive: boolean;
+  /** epoch ms when the driver last tapped "Report fog here" (the phone stops sending it after 30 min); absent if never */
+  fogReportedAt?: number;
+  /** where that report was made (the phone may have moved since) */
+  fogReportLat?: number;
+  fogReportLon?: number;
   vehicleType: string;
   recent: Fix[];
   expiresAt: number;
@@ -96,4 +101,6 @@ export type Alert = {
   t3: number;
   expiresAt: number;
   replay: boolean;
+  /** distinct vehicles near the stop that reported fog in the last 30 minutes. Says nothing about why anyone stopped. */
+  fogReports?: number;
 };
