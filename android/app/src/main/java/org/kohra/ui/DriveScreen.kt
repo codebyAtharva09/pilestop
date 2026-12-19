@@ -2,57 +2,98 @@ package org.kohra.ui
 
 import android.content.Context
 import android.content.Intent
-import org.kohra.geo.Coverage
-import org.kohra.geo.SupportedRoads
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.kohra.FogDriveService
 import org.kohra.FogDriveState
 import org.kohra.Prefs
+import org.kohra.geo.LimitedDetail
+import org.kohra.geo.MapStyle
+import org.kohra.geo.RoadAhead
+import org.kohra.nav.Corridors
+import org.kohra.nav.FogCoverage
+import org.kohra.nav.NavSession
+import org.kohra.nav.Place
+import org.kohra.nav.Places
+import org.kohra.nav.RouteCallouts
+import org.kohra.nav.RoutePrefs
+import uniffi.ferrostar.Route
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** The map states. The full-screen fog warning (Hazard Warning) draws over any of them. */
+private enum class Mode { EXPLORE, NEARBY, PLACE, PLAN, NAVIGATE }
 
 /**
- * The status screen. It shows state only: nothing here needs a touch while driving. The alert view is
- * full screen and large; the only controls are Start/Stop (while parked) and SOS (enabled only when stopped).
+ * The app's one main screen, map first: the full-screen map with floating controls and Material 3 bottom sheets.
+ *  - Explore: search, nearby categories, place pins, compass / 2D-3D / layers / recenter, and the Fog Drive sheet.
+ *  - Route planning: from / stops / to, route choices on the map and in the sheet, preferences, fog coverage.
+ *  - Active navigation: [NavPane], full screen.
+ *  - Hazard warning: the full-screen alert for 20 s, then the hazard stays on the map and in navigation.
+ * Search, route set-up, place details and map settings are offered only when parked ([UiRules.parked]); while
+ * moving they are hidden and the map, status and warnings remain. Location is read only while Fog Drive is on.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DriveScreen(ctx: Context, prefs: Prefs) {
+fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.DEFAULT, onAppearance: (Appearance) -> Unit = {}) {
     val running by FogDriveState.running.collectAsState()
     val connected by FogDriveState.connected.collectAsState()
     val replay by FogDriveState.replay.collectAsState()
@@ -60,151 +101,484 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
     val acc by FogDriveState.accM.collectAsState()
     val lastConnected by FogDriveState.lastConnectedMs.collectAsState()
     val offset by FogDriveState.clockOffsetMs.collectAsState()
-    val fogRisk by FogDriveState.fogRisk.collectAsState()
+    val realFog by FogDriveState.corridorFog.collectAsState()
+    val weatherPreview by FogDriveState.weatherPreview.collectAsState()
     val shown by FogDriveState.alert.collectAsState()
     val message by FogDriveState.message.collectAsState()
-    val position by FogDriveState.position.collectAsState()
+    val positionRaw by FogDriveState.position.collectAsState()
     val ahead by FogDriveState.ahead.collectAsState()
-    val coverage by FogDriveState.coverage.collectAsState()
+    val lastConfirmed by FogDriveState.lastConfirmed.collectAsState()
+    val lastPossible by FogDriveState.lastPossible.collectAsState()
+    val position = positionRaw.takeIf { running }          // privacy: nothing of the location once Fog Drive is off
 
-    var voice by remember { mutableStateOf(prefs.voice) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var voice by remember { mutableStateOf(prefs.voice) }          // the spoken warning's language: "en" (default) or "hi"
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var navigating by remember { mutableStateOf(false) }
-    var showTools by remember { mutableStateOf(false) }          // replay and clock details: for demos and testing, collapsed by default
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+
+    // parked or moving, steadied over the last few fixes; always parked while Fog Drive is off (no speed then)
+    var parked by remember { mutableStateOf(true) }
+    var speeds by remember { mutableStateOf<List<Float>>(emptyList()) }
+    LaunchedEffect(positionRaw, running) {
+        if (!running) { parked = true; speeds = emptyList(); return@LaunchedEffect }
+        speeds = (speeds + speed).takeLast(UiRules.PARKED_FIXES)
+        parked = UiRules.parkedAfter(parked, speeds)
+    }
+    // a finished replay sets speed to 0 and sends no further fix, so the hysteresis above would never see it stop
+    LaunchedEffect(replay, speed, running) {
+        if (running && replay && speed == 0f) { speeds = List(UiRules.PARKED_FIXES) { 0f }; parked = true }
+    }
+    val controller = remember { MapController() }
+    var mode by remember { mutableStateOf(Mode.EXPLORE) }
+    var search by remember { mutableStateOf<SearchTarget?>(null) }
+    var showLayers by remember { mutableStateOf(false) }
+    var recent by remember { mutableStateOf(prefs.recent) }
+    var saved by remember { mutableStateOf(prefs.saved) }
+
+    // explore
+    var place by remember { mutableStateOf<Place?>(null) }
+    var category by remember { mutableStateOf<Places.Category?>(null) }
+    var nearby by remember { mutableStateOf<List<Place>>(emptyList()) }
+    var nearbyFrom by remember { mutableStateOf<RoadAhead.Point?>(null) }
+    var nearbyBusy by remember { mutableStateOf(false) }
+    var nearbyError by remember { mutableStateOf<String?>(null) }
+
+    // route planning
+    var origin by remember { mutableStateOf<Place?>(null) }        // null = the driver's own position
+    var destination by remember { mutableStateOf<Place?>(null) }
+    var stops by remember { mutableStateOf<List<Place>>(emptyList()) }
+    var routePrefs by remember { mutableStateOf(RoutePrefs()) }
+    var routes by remember { mutableStateOf<List<Route>>(emptyList()) }
+    var infos by remember { mutableStateOf<List<RouteInfo>>(emptyList()) }
+    var selected by remember { mutableIntStateOf(0) }
+    var routing by remember { mutableStateOf(false) }
+    var routeError by remember { mutableStateOf<String?>(null) }
+
+    // Ferrostar fixes its request options when made: a new session when the preferences change (parked, not navigating)
+    val session = remember(routePrefs) { NavSession(ctx, routePrefs) }
+    DisposableEffect(session) { onDispose { session.close() } }
+
+    val corridorLines = remember {
+        (ctx.assets.list("corridors") ?: emptyArray())
+            .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
+            .associate { it.removeSuffix(".geojson") to Corridors.lines(ctx.assets.open("corridors/$it").bufferedReader().use { r -> r.readText() }) }
+    }
+
+    // the hazard shown on the map and in navigation, after the full-screen warning (UiRules.mapHazard)
+    val hazard = UiRules.mapHazard(lastConfirmed?.shownAtMs, lastPossible?.shownAtMs, now)
+
+    // the fog messages every weather screen reads: the real ones, or (debug builds, asked for) a labelled SYNTHETIC stale pair
+    val syntheticFog = remember(weatherPreview) {
+        when (weatherPreview) {
+            org.kohra.WeatherPreview.STALE -> syntheticStaleFog(System.currentTimeMillis())
+            org.kohra.WeatherPreview.HIGH -> syntheticHighFog(System.currentTimeMillis())
+            else -> emptyMap()      // NONE: pretend nothing has been received; OFF: not used
+        }
+    }
+    val previewing = weatherPreview != org.kohra.WeatherPreview.OFF
+    val corridorFog = if (previewing) syntheticFog else realFog
+    val weatherZone = remember { java.time.ZoneId.systemDefault() }
+    val here = remember(position, corridorLines) { FogCoverage.at(position, corridorLines) }
+    val navRoute = if (mode == Mode.NAVIGATE) infos.getOrNull(selected) else null
+    val coverageFog = org.kohra.weather.CoverageFog.resolve(
+        on = here.on, routeUsed = navRoute?.coverage?.filter { it.metres >= org.kohra.weather.RouteReadiness.MIN_STRETCH_M }?.map { it.corridorId }.orEmpty(),
+        near = here.near + (navRoute?.near ?: emptySet()), hasRoute = navRoute != null, hasPosition = position != null,
+        running = running, connected = connected, fog = corridorFog, nowMs = now, zone = weatherZone, replay = replay, synthetic = previewing,
+    )
+    // where the weather points go: the backend's own sample point (the middle one) of each corridor file
+    val fogAnchors = remember {
+        (ctx.assets.list("corridors") ?: emptyArray())
+            .filter { it.endsWith(".geojson") && !it.endsWith(".exclusions.geojson") }
+            .mapNotNull { f ->
+                org.kohra.weather.WeatherMap.samplePoints(ctx.assets.open("corridors/$f").bufferedReader().use { r -> r.readText() })
+                    .getOrNull(1)?.let { f.removeSuffix(".geojson") to it }
+            }.toMap()
+    }
+    val weatherJson = remember(corridorFog, now / 30_000) {
+        org.kohra.weather.WeatherMap.geoJson(org.kohra.weather.WeatherMap.points(fogAnchors, corridorFog, now, weatherZone))
+    }
+    // decorative weather graphics only while parked and with no hazard on the screen: the warning comes first
+    val decorate = org.kohra.weather.FogWeather.decorationsAllowed(moving = !parked, hazard = hazard)
+    val remainingM = ahead?.let { a -> position?.let { RoadAhead.remainingM(a, it) } }
+    val hazardText = when {
+        hazard != UiRules.MapHazard.CONFIRMED -> null
+        ahead != null -> UiRules.hazardDistance(remainingM)                       // counts down along the road
+        else -> UiRules.hazardDistance(lastConfirmed?.alert?.distanceBucketM)   // not on a known road: the alert's own figure
+    }
+    // over a corridor the base map does not draw: say so, and keep the camera flatter
+    val limitedDetail = LimitedDetail.applies(position, corridorLines)
+    val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
 
     fun send(action: String?, vararg extras: Pair<String, String>) {
         val i = Intent(ctx, FogDriveService::class.java).also { if (action != null) it.action = action; extras.forEach { (k, v) -> it.putExtra(k, v) } }
         ContextCompat.startForegroundService(ctx, i)
     }
+    fun addRecent(p: Place) { recent = Places.remember(recent, p); prefs.recent = recent }
+    fun near(): RoadAhead.Point? = position ?: controller.centre()
+    fun dp(v: Int) = with(density) { v.dp.roundToPx() }
 
-    // the map, or turn-by-turn navigation in its place
-    val mapArea: @Composable (Modifier) -> Unit = { modifier ->
-        if (navigating) {
-            val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
-            NavPane(running, alertOnScreen, onClose = { navigating = false }, modifier = modifier)
-        } else {
-            MapPane(position, ahead, modifier)
+    fun openPlace(p: Place) {
+        place = p
+        mode = Mode.PLACE
+        controller.show(RoadAhead.Point(p.lat, p.lon))
+    }
+    fun plan(to: Place) {
+        destination = to
+        origin = null
+        stops = emptyList()
+        routes = emptyList(); infos = emptyList(); routeError = null
+        mode = Mode.PLAN
+    }
+    fun backToExplore() {
+        if (mode == Mode.NAVIGATE) controller.follow = true     // back from navigation: the map follows the driver again
+        mode = Mode.EXPLORE
+        place = null; category = null; nearby = emptyList()
+        destination = null; stops = emptyList(); origin = null
+        routes = emptyList(); infos = emptyList(); routeError = null
+    }
+
+    // nearby places for the picked category, around the driver or the map centre
+    LaunchedEffect(category) {
+        val c = category ?: return@LaunchedEffect
+        val centre = near() ?: return@LaunchedEffect
+        mode = Mode.NEARBY
+        nearbyFrom = centre
+        nearbyBusy = true; nearbyError = null; nearby = emptyList()
+        try {
+            nearby = NavSession.nearby(c, centre)
+                .sortedBy { straightM(centre, RoadAhead.Point(it.lat, it.lon)) }
+            if (nearby.isNotEmpty()) {
+                val pts = nearby.map { RoadAhead.Point(it.lat, it.lon) } + centre
+                controller.fit(pts, dp(48), dp(160), dp(80), dp(320))
+            }
+        } catch (e: Exception) {
+            nearbyError = "Search failed: check the connection"
+        } finally {
+            nearbyBusy = false
         }
     }
 
-    // status and buttons; the map sits beside them on a wide screen and above them on a phone
-    val controls: @Composable (Modifier) -> Unit = { modifier ->
-        val gpsTone = when { acc == null -> Tone.Neutral; acc!! > 30f -> Tone.Warn; else -> Tone.Good }
-        val gps = when { acc == null -> "Waiting"; acc!! > 30f -> "Weak, ${acc!!.toInt()} m: alerts paused"; else -> "Good, ${acc!!.toInt()} m" }
-        val online = running && connected
-        // only a current "low" reading is green: unknown, unavailable and out-of-date fog data stay neutral
-        val fogTone = when { fogRisk == null -> Tone.Neutral; fogRisk!!.startsWith("Fog risk HIGH") -> Tone.Bad; fogRisk!!.startsWith("Fog risk low") -> Tone.Good; else -> Tone.Neutral }
-        val fogText = fogRisk?.removePrefix("Fog risk")?.trim()?.trimStart(':')?.trim()?.replaceFirstChar { it.uppercase() } ?: "Waiting for forecast"
-
-        Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("KOHRA ALERT", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
-                if (replay) Pill("REPLAY", KohraColors.Warn, Color.Black)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // the language of the spoken warning; English is the default
-                Pill(if (voice == "hi") "VOICE: हिन्दी" else "VOICE: ENGLISH", KohraColors.CardRaised, KohraColors.Text,
-                    Modifier.clickable { voice = if (voice == "hi") "en" else "hi"; prefs.voice = voice })
-                if (running) Pill("FOG DRIVE ON", KohraColors.Good, Color(0xFF04281B)) else Pill("FOG DRIVE OFF", KohraColors.CardRaised, KohraColors.TextMuted)
-            }
-
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("${speed.toInt()}", fontSize = 76.sp, lineHeight = 80.sp, fontWeight = FontWeight.Bold)
-                Text(" km/h", Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatusCard("GPS", gps, gpsTone, Modifier.weight(1f))
-                StatusCard("NETWORK", if (online) "Connected" else "Not connected", if (online) Tone.Good else if (running) Tone.Bad else Tone.Neutral, Modifier.weight(1f))
-            }
-            // coverage: three different reasons for "no alerts" are kept apart: no usable GPS, no network, and outside the supported roads
-            val gpsBad = acc == null || acc!! > 30f
-            val cov = coverage
-            val (covText, covTone) = when {
-                !running -> "Pilot: works only on two expressway stretches (Nuh and Mathura)" to Tone.Neutral
-                gpsBad -> "Unknown: GPS is unavailable or weak" to Tone.Warn
-                cov == null -> "Checking your location..." to Tone.Neutral
-                cov is Coverage.Outside -> "Outside the supported roads (nearest ${SupportedRoads.distanceText(cov.nearestM)} away): no alerts here" to Tone.Warn
-                cov is Coverage.On && !online -> "On ${SupportedRoads.displayName(cov.corridorId)}, but offline: alerts cannot reach this phone" to Tone.Bad
-                cov is Coverage.On -> "On ${SupportedRoads.displayName(cov.corridorId)}: alerts active" to Tone.Good
-                else -> "Checking your location..." to Tone.Neutral
-            }
-            StatusCard("COVERAGE", covText, covTone, Modifier.fillMaxWidth())
-            StatusCard("FOG RISK", fogText, fogTone, Modifier.fillMaxWidth())
-
-            message?.let { Banner(it, KohraColors.DangerDeep) }
-            if (running && UiRules.offlineBanner(connected, lastConnected, now)) Banner("Offline: you will not get alerts", KohraColors.DangerDeep)
-
-            Button(
-                onClick = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
-                colors = if (running) ButtonDefaults.buttonColors(containerColor = KohraColors.CardRaised, contentColor = KohraColors.Text) else ButtonDefaults.buttonColors(),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().height(68.dp),
-            ) { Text(if (running) "STOP" else "START FOG DRIVE", fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
-
-            if (running) {
-                OutlinedButton(onClick = { navigating = !navigating }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                    Text(if (navigating) "Close navigation" else "Navigate", fontSize = 18.sp)
+    // routes, whenever the trip or the preferences change; from the driver's position only while Fog Drive has one
+    val hasFix = position != null
+    LaunchedEffect(mode == Mode.PLAN, destination, origin, stops, session, hasFix) {
+        if (mode != Mode.PLAN) return@LaunchedEffect
+        val to = destination ?: return@LaunchedEffect
+        routes = emptyList(); infos = emptyList(); selected = 0
+        if (origin?.let { Places.same(it, to) } == true) { routeError = "The start and the destination are the same place."; return@LaunchedEffect }
+        val from = origin?.let { session.at(it) } ?: session.here()
+        if (from == null) {
+            routeError = if (!running) "Start Fog Drive to plan from your location, or tap From to choose a starting point." else null
+            return@LaunchedEffect
+        }
+        routing = true; routeError = null
+        try {
+            val got = session.routes(from, stops, to)
+            if (got.isEmpty()) { routeError = "No route found"; return@LaunchedEffect }
+            routes = got
+            infos = withContext(Dispatchers.Default) {
+                got.map { r ->
+                    val line = r.geometry.map { RoadAhead.Point(it.lat, it.lng) }
+                    RouteInfo(
+                        lines = line,
+                        distanceM = r.distance,
+                        durationS = r.steps.sumOf { it.duration },
+                        via = UiRules.viaText(r.steps.map { it.roadName to it.distance }),
+                        coverage = FogCoverage.along(line, corridorLines),
+                        near = FogCoverage.passesNear(line, corridorLines),
+                    )
                 }
             }
-
-            Button(
-                onClick = { send(FogDriveService.ACTION_SOS) },
-                enabled = running && UiRules.sosEnabled(speed),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = KohraColors.Bad, contentColor = Color(0xFF2B0602),
-                    disabledContainerColor = KohraColors.Card, disabledContentColor = Color(0xFF5E7080),
-                ),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().height(60.dp),
-            ) { Text("SOS (only when stopped)", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-
-            // developer and demo tools: not part of the driving screen, so they sit behind one small switch
-            OutlinedButton(onClick = { showTools = !showTools }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(if (showTools) "Hide test tools" else "Test tools (demo and QA)", style = MaterialTheme.typography.bodySmall)
-            }
-            if (showTools) {
-                Text("TEST TOOLS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
-                if (running) {
-                    OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/A_stop") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text("Replay stop trace (testing)")
-                    }
-                    OutlinedButton(onClick = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to "dme-nuh/B_approach") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text("Replay as approaching vehicle (second device)")
-                    }
-                } else {
-                    Text("Start Fog Drive first: the replay buttons appear here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(
-                    if (offset == null) "Clock not synced: trials will not be measured" else "Clock offset $offset ms",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text("Advisory only. It cannot replace safe driving and can miss stops.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            controller.fit(infos.flatMap { it.lines }, dp(48), dp(250), dp(48), dp(330))
+        } catch (e: Exception) {
+            routeError = "Could not get a route: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            routing = false
         }
     }
+
+    // the route time callouts: placed once per route set and selection, off the main thread (long routes)
+    var routeLabels by remember { mutableStateOf<List<Triple<RoadAhead.Point, String, Boolean>>>(emptyList()) }
+    LaunchedEffect(infos, selected) {
+        val lines = infos.map { it.lines }
+        val sel = infos.getOrNull(selected)?.durationS
+        routeLabels = withContext(Dispatchers.Default) {
+            val placed = mutableListOf<RoadAhead.Point>()
+            // the picked route first, so the others keep clear of its bubble
+            (listOf(selected) + infos.indices.filter { it != selected }).filter { it in infos.indices }.mapNotNull { i ->
+                val at = RouteCallouts.anchor(lines, i, selected, placed) ?: return@mapNotNull null
+                placed += at
+                Triple(at, RouteCallouts.label(infos[i].durationS, sel ?: infos[i].durationS, i == selected) { UiRules.durationText(it) }, i == selected)
+            }
+        }
+    }
+
+    // a navigation that Ferrostar ended (arrival) is closed by the driver from NavPane; back closes sheets and modes
+    BackHandler(enabled = search != null || mode != Mode.EXPLORE && mode != Mode.NAVIGATE) {
+        when {
+            search != null -> search = null
+            mode == Mode.PLAN && place != null -> { mode = Mode.PLACE; routes = emptyList(); infos = emptyList() }
+            else -> backToExplore()
+        }
+    }
+    // moving: no search panel, no layer settings
+    LaunchedEffect(parked) { if (!parked) { search = null; showLayers = false } }
 
     Box(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            if (maxWidth > maxHeight) {
-                Row(Modifier.fillMaxSize()) {
-                    controls(Modifier.weight(0.42f).fillMaxHeight())
-                    mapArea(Modifier.weight(0.58f).fillMaxHeight())
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    mapArea(Modifier.weight(0.45f).fillMaxWidth())
-                    controls(Modifier.weight(0.55f).fillMaxWidth())
+        if (mode == Mode.NAVIGATE) {
+            NavPane(
+                session = session, alertOnScreen = alertOnScreen, hazard = hazard, hazardText = hazardText, ahead = ahead,
+                speedKmh = speed, accuracyM = acc, running = running, connected = connected, fog = coverageFog,
+                limitedDetail = limitedDetail, onExit = { backToExplore() },
+            )
+        } else {
+            val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded, skipHiddenState = true)
+            val scaffold = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
+            LaunchedEffect(mode) { runCatching { sheetState.partialExpand() } }
+            // once the vehicle moves, an expanded sheet folds back so it never covers the map the driver is following
+            LaunchedEffect(parked) { if (!parked) runCatching { sheetState.partialExpand() } }
+            // a full-width sheet (a phone) covers the whole map once it is up, so the map credit moves into the sheet's own bottom edge
+            val sheetTopDp = runCatching { sheetState.requireOffset() }.getOrNull()?.let { with(density) { it.toDp() } }
+            val fullWidthSheet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 640
+            val creditInSheet = fullWidthSheet && sheetTopDp != null && sheetTopDp < CREDIT_COMPACT_BELOW
+            var creditDialog by remember { mutableStateOf(false) }
+            val peek = when (mode) {
+                Mode.EXPLORE -> 158.dp
+                Mode.NEARBY -> 290.dp
+                Mode.PLACE -> 220.dp
+                else -> 250.dp
+            }
+
+            BottomSheetScaffold(
+                scaffoldState = scaffold,
+                sheetPeekHeight = peek + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                sheetContainerColor = KohraColors.Card,
+                sheetContentColor = KohraColors.Text,
+                sheetDragHandle = { BottomSheetDefaults.DragHandle(color = KohraColors.TextMuted) },
+                containerColor = KohraColors.Background,
+                sheetContent = {
+                    // keep the sheet clear of the system bars and the gesture-navigation bar
+                    Box(Modifier.navigationBarsPadding()) {
+                    Box(Modifier.padding(bottom = if (creditInSheet) 30.dp else 0.dp)) {
+                    when (mode) {
+                        Mode.EXPLORE, Mode.NAVIGATE -> FogDriveSheet(
+                            running, replay, speed, acc, connected, coverageFog, message,
+                            UiRules.offlineBanner(connected, lastConnected, now), offset, parked,
+                            onStartStop = { if (running) send(FogDriveService.ACTION_STOP) else send(null) },
+                            onSos = { send(FogDriveService.ACTION_SOS) },
+                            onReplay = { send(FogDriveService.ACTION_TEST_REPLAY, FogDriveService.EXTRA_TRACE to it) },
+                            corridorFog = corridorFog, nowMs = now, decorate = decorate,
+                            preview = weatherPreview, onPreview = { FogDriveState.setWeatherPreview(it) },
+                        )
+                        Mode.NEARBY -> NearbySheet(
+                            category ?: Places.Category.FUEL, fromYou = position != null, busy = nearbyBusy, error = nearbyError,
+                            results = nearby.map { it to straightM(nearbyFrom ?: RoadAhead.Point(it.lat, it.lon), RoadAhead.Point(it.lat, it.lon)) },
+                            onPick = { addRecent(it); openPlace(it) },
+                            onClose = { backToExplore() },
+                        )
+                        Mode.PLACE -> place?.let { p ->
+                            PlaceSheet(
+                                p, position?.let { straightM(it, RoadAhead.Point(p.lat, p.lon)) }, saved.any { Places.same(it, p) }, parked,
+                                onDirections = { addRecent(p); plan(p) },
+                                onToggleSave = {
+                                    saved = if (saved.any { Places.same(it, p) }) saved.filterNot { Places.same(it, p) } else Places.remember(saved, p, 20)
+                                    prefs.saved = saved
+                                },
+                                onClose = { backToExplore() },
+                            )
+                        }
+                        Mode.PLAN -> {
+                            val startState = when {
+                                origin != null -> StartState.CUSTOM_ORIGIN
+                                !running -> StartState.NEED_FOG_DRIVE
+                                position == null -> StartState.WAITING_GPS
+                                else -> StartState.READY
+                            }
+                            PlanSheet(
+                                infos, selected, routing, routeError, stops.isNotEmpty(),
+                                routePrefs.avoidTolls, routePrefs.avoidHighways, editable = parked,
+                                corridorFog = corridorFog, nowMs = now, startState = startState, arrivalPossible = origin == null,
+                                running = running, connected = connected, accuracyM = acc, replay = replay,
+                                onSelect = { selected = it },
+                                onAvoidTolls = { routePrefs = routePrefs.copy(avoidTolls = it) },
+                                onAvoidHighways = { routePrefs = routePrefs.copy(avoidHighways = it) },
+                                onStart = {
+                                    routes.getOrNull(selected)?.let { r ->
+                                        val err = session.start(r)
+                                        if (err == null) { destination?.let { addRecent(it) }; mode = Mode.NAVIGATE } else routeError = err
+                                    }
+                                },
+                                onStartFogDrive = { send(null) },
+                                onUseMyLocation = { origin = null },
+                            )
+                        }
+                    }
+                    }
+                    if (creditInSheet) {
+                        androidx.compose.material3.Text(
+                            "© OSM ⓘ",
+                            Modifier.align(Alignment.BottomEnd).clickable { creditDialog = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = KohraColors.TextMuted, fontSize = 11.sp,
+                        )
+                    }
+                    if (creditDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { creditDialog = false },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = { creditDialog = false }) { androidx.compose.material3.Text("Close") } },
+                            title = { androidx.compose.material3.Text("Map credits") },
+                            text = { androidx.compose.material3.Text(MapStyle.credit(controller.satellite)) },
+                        )
+                    }
+                    }
+                },
+            ) { _ ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val wide = maxWidth > maxHeight
+                    val pins: List<Pair<RoadAhead.Point, String>> = when (mode) {
+                        Mode.PLACE -> listOfNotNull(place?.let { RoadAhead.Point(it.lat, it.lon) to "dest" })
+                        Mode.NEARBY -> nearby.map { RoadAhead.Point(it.lat, it.lon) to (category?.pin ?: MapStyle.PIN_STOP) }
+                        Mode.PLAN -> listOfNotNull(origin?.let { RoadAhead.Point(it.lat, it.lon) to "start" }) +
+                            stops.map { RoadAhead.Point(it.lat, it.lon) to "stop" } +
+                            listOfNotNull(destination?.let { RoadAhead.Point(it.lat, it.lon) to "dest" })
+                        else -> emptyList()
+                    }
+                    MapPane(
+                        controller = controller, position = position, ahead = ahead, speedKmh = speed, accuracyM = acc,
+                        headingDeg = FogDriveState.headingDeg, remainingM = remainingM, limitedDetail = limitedDetail,
+                        routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
+                        routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
+                        pins = pins, tapsEnabled = parked && search == null,
+                        onTap = { lat, lon ->
+                            if (mode != Mode.PLAN) {
+                                val pin = Place("Dropped pin", "Finding the address…", lat, lon)
+                                openPlace(pin)
+                                scope.launch {
+                                    val named = NavSession.pin(lat, lon)
+                                    if (place === pin) place = named
+                                }
+                            }
+                        },
+                        onRouteTap = { if (mode == Mode.PLAN) selected = it },
+                        modifier = Modifier.fillMaxSize(),
+                        weather = weatherJson,
+                        // the required map credit rides on the top edge of the sheet, peeking or dragged up, so it is never
+                        // under the sheet or the gesture bar
+                        creditLift = run {
+                            val top = runCatching { sheetState.requireOffset() }.getOrNull()
+                            val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val lift = if (top != null) with(density) { (constraints.maxHeight - top).coerceAtLeast(0f).toDp() } else peek + bar
+                            // a sheet dragged up that far would carry the full credit under the controls and the search bar, and the sheet
+                            // is narrower than the screen so it would also be half under the sheet: the short credit takes the free corner
+                            if (maxHeight - lift < CREDIT_COMPACT_BELOW) (if (fullWidthSheet) 0.dp else bar + 4.dp) else lift
+                        },
+                        creditCompact = !fullWidthSheet && sheetTopDp != null && sheetTopDp < CREDIT_COMPACT_BELOW,
+                    )
+
+                    // floating controls, clear of the status bar and cut-outs
+                    Column(
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)
+                            .then(if (wide) Modifier.widthIn(max = 520.dp) else Modifier.fillMaxWidth()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (parked && mode != Mode.PLAN) {
+                            SearchBar(onOpen = { search = SearchTarget.DEST })
+                            CategoryChips(category, onPick = { c -> if (c == null) backToExplore() else category = c })
+                        }
+                        if (mode == Mode.PLAN) destination?.let { d ->
+                            PlanHeader(
+                                origin, stops, d, editable = parked, canSwap = origin != null || position != null,
+                                onBack = { if (place != null) { mode = Mode.PLACE; routes = emptyList(); infos = emptyList() } else backToExplore() },
+                                onOrigin = { search = SearchTarget.ORIGIN },
+                                onDestination = { search = SearchTarget.DEST },
+                                onAddStop = { search = SearchTarget.STOP },
+                                onRemoveStop = { i -> stops = stops.filterIndexed { k, _ -> k != i } },
+                                onSwap = {
+                                    val from = origin ?: position?.let { Place("Your location", "", it.lat, it.lon) }
+                                    if (from != null) {
+                                        origin = if (d.name == "Your location" && position != null) null else d
+                                        destination = from
+                                        stops = stops.reversed()
+                                    }
+                                },
+                            )
+                        }
+                        AnimatedVisibility(hazard != UiRules.MapHazard.NONE, enter = fadeIn(), exit = fadeOut()) {
+                            HazardCard(hazard, hazardText, Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    // map controls on the right
+                    Column(
+                        Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing)
+                            .padding(top = if (parked || mode == Mode.PLAN) (if (wide) 12.dp else 140.dp) else 12.dp, end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        if (kotlin.math.abs(controller.bearing) > 1.0) Compass(controller.bearing) { controller.northUp() }
+                        if (parked) {
+                            MapTextButton(if (controller.threeD) "2D" else "3D", "Switch between flat and 3D view") { controller.toggle3d() }
+                            MapButton({ showLayers = true }, "Map layers") { LayersGlyph() }
+                        }
+                        if (position != null && !controller.follow) {
+                            MapIconButton(Icons.Filled.LocationOn, "Recenter on my position", { controller.recenter() }, tint = KohraColors.Route)
+                        }
+                    }
                 }
             }
         }
 
-        // Full-screen alert, 20 s on screen (the sound has already played)
+        // the search panel covers the screen (parked only)
+        search?.let { target ->
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                SearchPanel(
+                    target, near = near(), myLocation = position, saved = saved, recent = recent,
+                    onClearRecent = { recent = emptyList(); prefs.recent = emptyList() },
+                    onPick = { p ->
+                        search = null
+                        when (target) {
+                            SearchTarget.DEST -> if (p != null) {
+                                addRecent(p)
+                                if (mode == Mode.PLAN) destination = p else openPlace(p)
+                            }
+                            SearchTarget.ORIGIN -> { origin = p; p?.let { addRecent(it) } }
+                            SearchTarget.STOP -> if (p != null) { stops = stops + p; addRecent(p) }
+                        }
+                    },
+                    onClose = { search = null },
+                )
+            }
+        }
+
+        if (showLayers) {
+            val layersState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(onDismissRequest = { showLayers = false }, sheetState = layersState, containerColor = KohraColors.Card, contentColor = KohraColors.Text) {
+                LayersSheetContent(
+                    controller,
+                    hazardLine = when (hazard) {
+                        UiRules.MapHazard.CONFIRMED -> "Shown now: ${hazardText ?: "approximate position"}"
+                        UiRules.MapHazard.POSSIBLE -> "Caution only: no position to show"
+                        UiRules.MapHazard.NONE -> "Red path and approximate place, shown when a warning arrives"
+                    },
+                    corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now,
+                    appearance = appearance, canChangeAppearance = Appearance.canChangeByHand(parked, mode == Mode.NAVIGATE),
+                    onAppearance = onAppearance,
+                    voice = voice, onVoice = { voice = it; prefs.voice = it },
+                    replay = replay, decorate = decorate,
+                    weatherControls = org.kohra.weather.FogWeather.controlsAvailable(parked, mode == Mode.NAVIGATE),
+                )
+            }
+        }
+
+        // the base map has no road data under this corridor: the dashed line is an approximate drawing, and the screen says so
+        if (limitedDetail && !parked && mode != Mode.NAVIGATE) {
+            LimitedDetailNotice(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
+        }
+
+        // Hazard warning: full screen for 20 s, over everything (the sound has already played)
         shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
             val confirmed = s.alert.level == "CONFIRMED"
             Column(
-                Modifier.fillMaxSize().background(if (confirmed) KohraColors.Danger else KohraColors.CautionDeep).padding(28.dp),
+                Modifier.fillMaxSize().background(if (confirmed) AlertColors.Danger else AlertColors.CautionDeep).padding(28.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(112.dp).background(Color.White.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
@@ -216,7 +590,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
                     Text("Vehicles stopped about ${s.alert.distanceBucketM} m ahead", fontSize = 24.sp, lineHeight = 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
                     Text(
                         "Reduce speed", Modifier.padding(top = 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
-                        fontSize = 28.sp, lineHeight = 34.sp, color = KohraColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        fontSize = 28.sp, lineHeight = 34.sp, color = AlertColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     )
                 } else {
                     Text("Traffic ahead may be slow", Modifier.padding(top = 16.dp), fontSize = 32.sp, lineHeight = 40.sp, color = Color.White, textAlign = TextAlign.Center)
@@ -225,3 +599,53 @@ fun DriveScreen(ctx: Context, prefs: Prefs) {
         }
     }
 }
+
+/** Three stacked sheets: the usual "layers" sign, drawn so no extra icon set is needed. */
+@Composable
+private fun LayersGlyph() {
+    val top = KohraColors.Text; val under = KohraColors.TextMuted
+    androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+        val w = size.width; val h = size.height
+        for ((k, y) in listOf(0.62f, 0.45f, 0.28f).withIndex()) {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.5f, h * (y - 0.16f)); lineTo(w * 0.92f, h * y); lineTo(w * 0.5f, h * (y + 0.16f)); lineTo(w * 0.08f, h * y); close()
+            }
+            drawPath(p, if (k == 2) top else under)
+        }
+    }
+}
+
+/** Straight-line (great-circle) distance in metres: shown as such, never as a driving distance. */
+private fun straightM(a: RoadAhead.Point, b: RoadAhead.Point): Double {
+    val r = 6_371_000.0
+    val dLat = Math.toRadians(b.lat - a.lat)
+    val dLon = Math.toRadians(b.lon - a.lon)
+    val h = sin(dLat / 2) * sin(dLat / 2) + cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) * sin(dLon / 2) * sin(dLon / 2)
+    return 2 * r * atan2(sqrt(h), sqrt(1 - h))
+}
+
+
+/** Debug-only preview data, labelled SYNTHETIC wherever it shows: a stale forecast for each corridor (one that was HIGH). Never sent anywhere. */
+private fun syntheticStaleFog(nowMs: Long): Map<String, org.kohra.net.CorridorFog> {
+    val ist = java.time.ZoneOffset.ofHoursMinutes(5, 30)
+    val old = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs - 5 * 3_600_000L), ist)
+        .truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString()
+    val received = nowMs - 5 * 3_600_000L
+    return mapOf(
+        "dme-nuh" to org.kohra.net.CorridorFog(true, 400, old, null, received, synthetic = true),
+        "yew-mathura" to org.kohra.net.CorridorFog(false, 3200, old, null, received, synthetic = true),
+    )
+}
+
+/** Debug-only preview data, labelled SYNTHETIC wherever it shows: a fresh HIGH-risk forecast for one corridor and a fresh low one for the other. */
+private fun syntheticHighFog(nowMs: Long): Map<String, org.kohra.net.CorridorFog> {
+    val ist = java.time.ZoneOffset.ofHoursMinutes(5, 30)
+    val hour = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs), ist).truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString()
+    return mapOf(
+        "dme-nuh" to org.kohra.net.CorridorFog(true, 400, hour, null, nowMs - 60_000L, synthetic = true),
+        "yew-mathura" to org.kohra.net.CorridorFog(false, 3200, hour, null, nowMs - 60_000L, synthetic = true),
+    )
+}
+
+/** A sheet whose top edge is higher than this (measured from the top of the screen) shows the short map credit. */
+private val CREDIT_COMPACT_BELOW = 340.dp
