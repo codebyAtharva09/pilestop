@@ -13,7 +13,7 @@ import org.kohra.weather.FogLevel
 import org.kohra.weather.HazardGuidance.Point
 
 /**
- * Fog on the way ahead, on any road: forecast visibility at points 5, 10, 15 and 20 km ahead along the direction of travel, one request
+ * Fog on the way ahead, on any road: forecast visibility at points every 2.5 km up to 20 km ahead along the direction of travel, one request
  * to Open-Meteo for all of them (each point is asked for as the centre of its 25 km grid cell, never the exact position).
  *
  * Limits, said on screen: it is a model FORECAST for each 25 km cell, not a measurement on the road, and the points are straight ahead, not
@@ -21,8 +21,8 @@ import org.kohra.weather.HazardGuidance.Point
  * never "clear".
  */
 object FogAhead {
-    const val STEP_M = 5_000
-    const val COUNT = 4
+    const val STEP_M = 2_500
+    const val COUNT = 8
     /** Ask again after this long, or once the driver has moved this far from where the request was made. */
     const val REFRESH_MS = 10 * 60_000L
     const val REFRESH_DISTANCE_M = 2_500.0
@@ -79,9 +79,9 @@ object FogAhead {
     /** The nearest reading with fog, or null if none of the readings shows fog. */
     fun nearestFog(r: Result): Reading? = r.readings.firstOrNull { it.level != null }
 
-    /** What the screen says: e.g. "Fog detected 5 km ahead", worked out from how far the phone has come since the request. */
+    /** What the screen says: e.g. "Fog detected 5 km ahead", worked out from how far the phone has come since the request. Fog starts somewhere between the previous sample and this one, so the middle of that gap is used. */
     fun distanceAheadM(r: Result, now: Point, reading: Reading): Int =
-        (reading.distanceM - org.kohra.weather.HazardGuidance.haversineM(r.origin, now)).coerceAtLeast(0.0).toInt()
+        ((reading.distanceM - STEP_M / 2) - org.kohra.weather.HazardGuidance.haversineM(r.origin, now)).coerceAtLeast(0.0).toInt()
 
     fun distanceText(m: Int): String = when {
         m >= 1000 -> "%.0f km".format(m / 1000.0)
