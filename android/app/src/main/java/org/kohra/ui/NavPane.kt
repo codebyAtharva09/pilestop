@@ -82,14 +82,18 @@ fun NavPane(
     alertOnScreen: Boolean,
     hazard: UiRules.MapHazard,
     hazardText: String?,
-    hazardCause: String? = null,
     ahead: RoadAhead.Ahead?,
     speedKmh: Float,
     accuracyM: Float?,
     running: Boolean,
     connected: Boolean,
     fog: org.kohra.weather.CoverageFog.Status,
+    replay: Boolean = false,
     limitedDetail: Boolean = false,
+    gpsStatus: org.kohra.reliability.GpsHealth.Status? = null,
+    speedKnown: Boolean = true,
+    hazardEvidence: String? = null,
+    hazardSynthetic: Boolean = false,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -214,14 +218,17 @@ fun NavPane(
         )
         }
 
-        // speed and the compact indicators, on the left, clear of the turn card and the trip bar
+        // speed and the compact indicators, on the left, left of the route line (which runs up the middle) and clear of the turn
+        // card and the trip bar. Moving, it is compact and the notices are one short line each; none is wider than the dashboard
+        val compact = speedKnown && UiRules.navCompact(speedKmh)
+        val dashWidth = UiRules.navDashboardWidthDp(maxWidth.value.toInt())
         Column(
-            Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            NavDashboard(speedKmh, running, accuracyM, connected, fog)
-            if (limitedDetail) LimitedDetailNotice(Modifier.width(212.dp))
-            if (ui.routeDeviation is uniffi.ferrostar.RouteDeviation.OffRoute) Chip("Off route: finding a new route…", KohraColors.Warn)
+            NavDashboard(speedKmh, running, accuracyM, connected, fog, dashWidth, replay, gpsStatus = gpsStatus, speedKnown = speedKnown)
+            if (limitedDetail) LimitedDetailNotice(Modifier.width(dashWidth.dp), compact)
+            if (ui.routeDeviation is uniffi.ferrostar.RouteDeviation.OffRoute) Chip("Off route: new route…", KohraColors.Warn, Modifier.width(dashWidth.dp))
         }
 
         // fog warnings before directions: the hazard card covers the turn card, the next turn stays in one line
@@ -231,7 +238,7 @@ fun NavPane(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), hazardCause)
+                HazardCard(hazard, hazardText, Modifier.fillMaxWidth(), evidence = hazardEvidence, synthetic = hazardSynthetic)
                 ui.visualInstruction?.let { v ->
                     val dist = ui.progress?.distanceToNextManeuver?.let { UiRules.distanceText(it) }
                     Surface(shape = RoundedCornerShape(14.dp), color = KohraColors.MapChip, modifier = Modifier.fillMaxWidth()) {
@@ -278,10 +285,10 @@ private fun HorizonHaze(modifier: Modifier) {
 }
 
 @Composable
-private fun Chip(text: String, colour: Color) {
+private fun Chip(text: String, colour: Color, modifier: Modifier = Modifier) {
     Text(
-        text, Modifier.background(KohraColors.MapChip, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
-        color = colour, fontSize = 13.sp,
+        text, modifier.background(KohraColors.MapChip, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
+        color = colour, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -290,15 +297,27 @@ private fun Chip(text: String, colour: Color) {
  * off. Red is kept for confirmed hazards only.
  */
 @Composable
-fun Indicators(running: Boolean, accuracyM: Float?, connected: Boolean, fogTone: org.kohra.weather.CoverageFog.Tone, vertical: Boolean, modifier: Modifier = Modifier) {
+fun Indicators(
+    running: Boolean, accuracyM: Float?, connected: Boolean, fogTone: org.kohra.weather.CoverageFog.Tone, vertical: Boolean, modifier: Modifier = Modifier,
+    gpsStatus: org.kohra.reliability.GpsHealth.Status? = null,
+) {
+    // a problem is named in words as well as coloured (FE-21): "GPS lost", "Network off", never colour alone
+    val gpsWord = when (gpsStatus) {
+        org.kohra.reliability.GpsHealth.Status.LOST -> "GPS lost"
+        org.kohra.reliability.GpsHealth.Status.LOCATION_OFF -> "GPS off"
+        org.kohra.reliability.GpsHealth.Status.PERMISSION_REVOKED -> "GPS no permission"
+        org.kohra.reliability.GpsHealth.Status.WEAK -> "GPS weak"
+        else -> "GPS"
+    }
+    val gpsLive = gpsStatus == null || org.kohra.reliability.GpsHealth.live(gpsStatus)
     val items = listOf(
-        "Fog Drive" to if (running) KohraColors.Good else KohraColors.TextMuted,
-        "GPS" to when (UiRules.gpsLevel(if (running) accuracyM else null)) {
+        (if (running) "Fog Drive" else "Fog Drive off") to if (running) KohraColors.Good else KohraColors.TextMuted,
+        gpsWord to if (running && !gpsLive) KohraColors.Warn else when (UiRules.gpsLevel(if (running) accuracyM else null)) {
             UiRules.Level.GOOD -> KohraColors.Good
             UiRules.Level.CAUTION, UiRules.Level.BAD -> KohraColors.Warn
             null -> KohraColors.TextMuted
         },
-        "Network" to when { !running -> KohraColors.TextMuted; connected -> KohraColors.Good; else -> KohraColors.Warn },
+        (if (running && !connected) "Network off" else "Network") to when { !running -> KohraColors.TextMuted; connected -> KohraColors.Good; else -> KohraColors.Warn },
         "Fog forecast" to when (fogTone) { org.kohra.weather.CoverageFog.Tone.NEUTRAL -> KohraColors.TextMuted; org.kohra.weather.CoverageFog.Tone.WARN -> KohraColors.Warn; org.kohra.weather.CoverageFog.Tone.GOOD -> KohraColors.Good },
     )
     val content: @Composable () -> Unit = {

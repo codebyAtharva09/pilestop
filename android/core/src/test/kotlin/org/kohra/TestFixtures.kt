@@ -27,3 +27,6 @@ object TestFixtures {
 
     fun repeat(v: Float, n: Int): List<Float> = List(n) { v }
 }
+
+/** The app module's main source set, for tests that check how the app is wired (read-only). */
+val appMainDir: File = File(System.getProperty("kohra.app") ?: "../app/src/main")

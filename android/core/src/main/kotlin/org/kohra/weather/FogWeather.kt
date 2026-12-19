@@ -34,6 +34,11 @@ object FogWeather {
     const val FORECAST_MAX_AGE_MS = 2 * 3_600_000L
     /** The same limit the backend puts on an airport report before it will use it. */
     const val OBSERVATION_MAX_AGE_MS = 2 * 3_600_000L
+    /**
+     * Below this visibility the risk is HIGH, at any hour. The backend's "armed" flag is only its own schedule for when to run
+     * (04:00-09:00, November to February, or an airport under 1,000 m); it is NOT a measure of fog, so it never decides the risk.
+     */
+    const val DENSE_FOG_M = 1_000
 
     enum class State { LIVE, STALE, UNAVAILABLE }
     enum class Risk { HIGH, LOW, UNKNOWN }
@@ -75,13 +80,29 @@ object FogWeather {
         /** "STALE", "REPLAY SESSION", "SYNTHETIC PREVIEW": labels the card must show. */
         val badges: List<String>,
         val synthetic: Boolean,
+        /**
+         * Why nothing can be received now ("Fog Drive is off", "Not connected"), or null. Set only when there is no message AND none
+         * can arrive: that is "unavailable". Null with no message is "not yet received": Fog Drive is on and connected, so one is expected.
+         */
+        val unavailableReason: String? = null,
     )
+
+    /** The reason no forecast can arrive now, or null when one can (Fog Drive on and connected). */
+    fun reasonNoneCanArrive(running: Boolean, connected: Boolean): String? = when { !running -> "Fog Drive is off"; !connected -> "Not connected"; else -> null }
 
     const val DISCLAIMER = "Advisory only. A forecast or an airport's report is not the visibility on your road."
 
-    fun build(corridorId: String, fog: CorridorFog?, nowMs: Long, zone: ZoneId, replay: Boolean = false): Model {
+    fun build(corridorId: String, fog: CorridorFog?, nowMs: Long, zone: ZoneId, replay: Boolean = false, unavailableReason: String? = null): Model {
         val place = Corridors.name(corridorId)
         val replayBadge = if (replay) listOf("REPLAY SESSION") else emptyList()
+        if (fog == null && unavailableReason != null) {
+            // none can arrive (Fog Drive off, or not connected): said as unavailable, with the reason, never as "not yet received"
+            return Model(
+                corridorId, place, State.UNAVAILABLE, Risk.UNKNOWN, Basis.NONE, CoverageFog.UNAVAILABLE_TEXT, null, null, null, null,
+                CoverageFog.UNAVAILABLE_TEXT, unavailableReason, null, null, false,
+                listOf("This is not a low-risk reading: there is no information."), DISCLAIMER, replayBadge, false, unavailableReason,
+            )
+        }
         if (fog == null) {
             return Model(
                 corridorId, place, State.UNAVAILABLE, Risk.UNKNOWN, Basis.NONE, "Forecast not yet received", null, null, null, null,
@@ -120,13 +141,16 @@ object FogWeather {
             Observation(it.station, Airports.label(it.station), it.visibilityM, hhmm(it.observedAt), obsStale, obsAgo != null)
         }
 
-        val airportDrives = obsUsable && fog.armed && a!!.visibilityM < 1000
+        val airportDrives = obsUsable && a!!.visibilityM < DENSE_FOG_M
         // an old model forecast is stale whatever the airport says; only a current airport report below the gate keeps it live
         val state = if (forecastOld && !airportDrives) State.STALE else State.LIVE
         val basis = if (airportDrives) Basis.AIRPORT_OBSERVATION else if (!forecastOld) Basis.MODEL_FORECAST else Basis.NONE
+        // risk comes from the visibility the message carries, never from the backend's armed flag (FE-01): a forecast of 50 m is HIGH at 02:00
+        // and at 09:30 alike. LOW needs a CURRENT value at or above 1,000 m; an old dense forecast stays "was HIGH", never softened.
+        val dense = fog.visibilityM < DENSE_FOG_M
         val risk = when {
-            fog.armed -> Risk.HIGH                       // an armed gate is shown as HIGH even when old; it is never softened
-            state == State.STALE -> Risk.UNKNOWN         // old and not armed: not reassurance
+            dense -> Risk.HIGH
+            state == State.STALE -> Risk.UNKNOWN         // old and not dense: not reassurance
             else -> Risk.LOW
         }
         val headline = when (risk) {
@@ -172,7 +196,7 @@ object FogWeather {
         val freshness = listOfNotNull(forecastFreshness, observationFreshness).joinToString("\n")
         val limits = buildList {
             add("The forecast is the lowest of three model points along this corridor, for the hour shown; it is not measured on the road.")
-            if (a != null) add("The airport report is measured at ${Airports.shortName(a.station)}, about ${org.kohra.alert.FogEvidence.AIRPORT_DISTANCE_KM} km away, not on the corridor.")
+            if (a != null) add("The airport report is measured at ${Airports.shortName(a.station)}, not on the corridor.")
             if (a != null && obsAgo == null) add("The airport report has no observation time, so its age is unknown. When the message arrived is not when the airport observed.")
             add("No fog boundaries are drawn: this data has no geographic extent. The corridor shape is approximate in this prototype.")
             if (state == State.STALE) add("Treat this as unknown: it has not been refreshed.")
@@ -189,9 +213,9 @@ object FogWeather {
         )
     }
 
-    /** The foggiest corridor first (armed, then lower visibility); corridors with no message last. For the one expanded card. */
+    /** The foggiest corridor first (lowest visibility); corridors with no message last. For the one expanded card. */
     fun primary(ids: List<String>, fog: Map<String, CorridorFog>): String? =
-        ids.sortedWith(compareByDescending<String> { fog[it]?.armed == true }.thenBy { fog[it]?.visibilityM ?: Int.MAX_VALUE }).firstOrNull()
+        ids.sortedBy { fog[it]?.visibilityM ?: Int.MAX_VALUE }.firstOrNull()
 
     /** Decorative weather graphics run only while parked and with no hazard warning on the screen: the warning always comes first. */
     fun decorationsAllowed(moving: Boolean, hazard: org.kohra.ui.UiRules.MapHazard): Boolean =

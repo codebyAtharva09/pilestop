@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only: a map at a fixed camera for checking the boundary styles on a device. It reads no location, starts no
+         service and sends nothing; it is not part of the release build.
+         Exported only so adb (the shell holds DUMP) can start it at a fixed camera; android:permission=DUMP means no installed app can. -->
+    <application>
+        <activity
+            android:name="org.kohra.debug.BoundaryPreviewActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:label="Boundary preview (debug)"
+            android:theme="@style/Theme.Kohra" />
+    </application>
+</manifest>

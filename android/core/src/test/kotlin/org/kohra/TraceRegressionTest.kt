@@ -26,7 +26,7 @@ class TraceRegressionTest {
     @Test fun `N4 with 45 m GPS accuracy fires nothing (test N4)`() = assertEquals(emptyList(), events("dme-nuh", "N4_bad_gps"))
 
     @Test fun `vehicles that never stop fire nothing`() {
-        for (t in listOf("B_approach", "B_far_possible", "N2_opposite", "N3_service_road")) assertEquals(emptyList(), events("dme-nuh", t), t)
+        for (t in listOf("B_approach", "B_far_possible", "N2_opposite", "N3_service_road", "N5_vehicle_ahead")) assertEquals(emptyList(), events("dme-nuh", t), t)
     }
 
     @Test fun `the second corridor's A_stop fires too`() = assertEquals(listOf("DROP_4S"), events("yew-mathura", "A_stop"))

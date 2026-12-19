@@ -21,7 +21,16 @@ import org.kohra.net.CorridorFog
 object CoverageFog {
     enum class Kind { LOW, HIGH, OUTSIDE, UNAVAILABLE, STALE, UNCERTAIN, NOT_RECEIVED }
     enum class Tone { GOOD, WARN, NEUTRAL }
+    /**
+     * Which corridor a statement is about, so the screen can say it: [CURRENT] the one the vehicle is matched to right now,
+     * [UPCOMING] one the chosen route will reach (the vehicle is not on it yet), [NONE] no corridor.
+     */
+    enum class Scope { CURRENT, UPCOMING, NONE }
 
+    /** FE-19: the map's "covered" and the warning service's "eligible" are different tests with different tolerances. */
+    const val ELIGIBILITY_NOTE =
+        "Map coverage is not warning eligibility. The map counts a position within about 60 m of an approximate drawn line; " +
+            "the warning service uses a phone's position only when it matches the road within about 12 m with enough confidence, so a position shown as covered may still not be warned."
     const val OUTSIDE_TEXT = "Outside monitored coverage"
     const val UNAVAILABLE_TEXT = "Forecast unavailable"
     const val NOT_RECEIVED_TEXT = "Forecast not yet received"
@@ -34,7 +43,17 @@ object CoverageFog {
      * [text] is the full statement; [short] fits a narrow slot ("Low risk"); [detail] says which corridor or why, or is null;
      * [corridorId] is the corridor the statement is about, when there is one.
      */
-    data class Status(val kind: Kind, val corridorId: String?, val text: String, val short: String, val detail: String?, val tone: Tone)
+    data class Status(
+        val kind: Kind, val corridorId: String?, val text: String, val short: String, val detail: String?, val tone: Tone,
+        val scope: Scope = Scope.NONE,
+        /** A second, later corridor of the chosen route, while the vehicle is on another one: shown apart and named "upcoming". */
+        val upcoming: Status? = null,
+        /** True for the debug preview: the screen must say so, in whatever room it has. */
+        val synthetic: Boolean = false,
+    )
+
+    const val CURRENT_PREFIX = "Current corridor"
+    const val UPCOMING_PREFIX = "Upcoming corridor"
 
     /**
      * [on] the corridor the position is matched to; [routeUsed] the corridors the chosen route runs on (at least 100 m);
@@ -47,15 +66,23 @@ object CoverageFog {
     ): Status {
         val s = resolveReal(on, routeUsed, near, hasRoute, hasPosition, running, connected, fog, nowMs, zone, replay)
         // a debug preview is always said to be one, whatever state it shows
-        return if (synthetic) s.copy(detail = listOfNotNull("SYNTHETIC PREVIEW", s.detail).joinToString(" · ")) else s
+        return if (synthetic) s.asPreview().copy(upcoming = s.upcoming?.asPreview()) else s
     }
+
+    private fun Status.asPreview() = copy(detail = listOfNotNull("SYNTHETIC PREVIEW", detail).joinToString(" · "), synthetic = true)
 
     private fun resolveReal(
         on: String?, routeUsed: List<String>, near: Set<String>, hasRoute: Boolean, hasPosition: Boolean,
         running: Boolean, connected: Boolean, fog: Map<String, CorridorFog>, nowMs: Long, zone: ZoneId, replay: Boolean,
     ): Status {
         val corridor = on ?: FogWeather.primary(routeUsed, fog)
-        if (corridor != null) return forCorridor(corridor, onRoute = on == null, running, connected, fog[corridor], nowMs, zone, replay)
+        if (corridor != null) {
+            val here = forCorridor(corridor, if (on == null) Scope.UPCOMING else Scope.CURRENT, running, connected, fog[corridor], nowMs, zone, replay)
+            // on one corridor with the route going on to another: the later one is named "upcoming" and never replaces the current one
+            val later = if (on != null) FogWeather.primary(routeUsed.filter { it != on }, fog) ?: routeUsed.firstOrNull { it != on } else null
+            return if (later == null) here
+            else here.copy(upcoming = forCorridor(later, Scope.UPCOMING, running, connected, fog[later], nowMs, zone, replay))
+        }
         if (near.isNotEmpty()) {
             val names = near.sorted().joinToString(" and ") { Corridors.name(it) }
             return Status(Kind.UNCERTAIN, null, UNCERTAIN_TEXT, "Match uncertain", "Close to the $names: its drawn shape is approximate, so the road cannot be matched", Tone.NEUTRAL)
@@ -67,20 +94,20 @@ object CoverageFog {
         return Status(Kind.OUTSIDE, null, OUTSIDE_TEXT, "Outside coverage", "Fog warnings cover two expressways only", Tone.NEUTRAL)
     }
 
-    private fun forCorridor(id: String, onRoute: Boolean, running: Boolean, connected: Boolean, fog: CorridorFog?, nowMs: Long, zone: ZoneId, replay: Boolean): Status {
+    private fun forCorridor(id: String, scope: Scope, running: Boolean, connected: Boolean, fog: CorridorFog?, nowMs: Long, zone: ZoneId, replay: Boolean): Status {
         val name = Corridors.name(id)
-        val where = if (onRoute) "On your route: $name" else name
+        val where = "${if (scope == Scope.UPCOMING) UPCOMING_PREFIX else CURRENT_PREFIX}: $name"
         if (fog == null) {
-            return if (running && connected) Status(Kind.NOT_RECEIVED, id, NOT_RECEIVED_TEXT, "Not yet received", where, Tone.NEUTRAL)
-            else Status(Kind.UNAVAILABLE, id, UNAVAILABLE_TEXT, "Unavailable", "$where. ${if (!running) "Fog Drive is off" else "Not connected"}", Tone.NEUTRAL)
+            return if (running && connected) Status(Kind.NOT_RECEIVED, id, NOT_RECEIVED_TEXT, "Not yet received", where, Tone.NEUTRAL, scope)
+            else Status(Kind.UNAVAILABLE, id, UNAVAILABLE_TEXT, "Unavailable", "$where. ${if (!running) "Fog Drive is off" else "Not connected"}", Tone.NEUTRAL, scope)
         }
         val m = FogWeather.build(id, fog, nowMs, zone, replay)
         return when {
             m.state == FogWeather.State.STALE ->
-                if (m.risk == FogWeather.Risk.HIGH) Status(Kind.STALE, id, "$STALE_TEXT (was HIGH)", "Stale, was HIGH", where, Tone.WARN)
-                else Status(Kind.STALE, id, STALE_TEXT, "Stale", where, Tone.NEUTRAL)
-            m.risk == FogWeather.Risk.HIGH -> Status(Kind.HIGH, id, HIGH_TEXT, "High risk", where, Tone.WARN)
-            else -> Status(Kind.LOW, id, LOW_TEXT, "Low risk", where, Tone.GOOD)
+                if (m.risk == FogWeather.Risk.HIGH) Status(Kind.STALE, id, "$STALE_TEXT (was HIGH)", "Stale, was HIGH", where, Tone.WARN, scope)
+                else Status(Kind.STALE, id, STALE_TEXT, "Stale", where, Tone.NEUTRAL, scope)
+            m.risk == FogWeather.Risk.HIGH -> Status(Kind.HIGH, id, HIGH_TEXT, "High risk", where, Tone.WARN, scope)
+            else -> Status(Kind.LOW, id, LOW_TEXT, "Low risk", where, Tone.GOOD, scope)
         }
     }
 }

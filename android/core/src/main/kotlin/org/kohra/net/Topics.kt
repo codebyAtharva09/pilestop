@@ -16,6 +16,17 @@ object Topics {
 /** What the phone needs from an MQTT connection. The Android side wraps the AWS IoT Device SDK. */
 interface Publisher {
     fun publish(topic: String, json: String, qos: Int)
+
+    /**
+     * Like [publish], but says how far the message got (FE-04). Blocks up to [timeoutMs]: call it off the main thread.
+     * The default cannot know more than that the message was handed on.
+     */
+    fun publishAwait(topic: String, json: String, qos: Int, timeoutMs: Long = 5_000L): Delivery { publish(topic, json, qos); return Delivery.HANDED_OFF }
+}
+
+/** How far a message got. BROKER_ACKED is the strongest thing a phone can know: the cloud broker acknowledged it (not that any rule or Lambda accepted it). */
+enum class Delivery { WITHHELD, NO_LINK, FAILED, HANDED_OFF, BROKER_ACKED;
+    val delivered: Boolean get() = this == HANDED_OFF || this == BROKER_ACKED
 }
 
 /**
@@ -34,5 +45,12 @@ class TelemetryGate(private val withhold: () -> Boolean, private val target: () 
         val t = target() ?: return
         sent++
         t.publish(topic, json, qos)
+    }
+
+    override fun publishAwait(topic: String, json: String, qos: Int, timeoutMs: Long): Delivery {
+        if (withhold()) { withheld++; return Delivery.WITHHELD }
+        val t = target() ?: return Delivery.NO_LINK
+        sent++
+        return t.publishAwait(topic, json, qos, timeoutMs)
     }
 }

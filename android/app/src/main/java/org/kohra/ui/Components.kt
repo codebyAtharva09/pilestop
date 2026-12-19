@@ -17,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -50,13 +52,16 @@ fun StatusCard(label: String, value: String, tone: Tone, modifier: Modifier = Mo
 fun Pill(text: String, background: Color, foreground: Color, modifier: Modifier = Modifier) {
     Text(
         text, modifier.background(background, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
-        color = foreground, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp,
-        maxLines = 1, softWrap = false,
+        color = foreground, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp, maxLines = 1, softWrap = false,
     )
 }
 
 /** A message bar across the screen (offline, errors). */
 @Composable
 fun Banner(text: String, background: Color, modifier: Modifier = Modifier, textColor: Color = Color.White) {
-    Text(text, modifier.background(background, RoundedCornerShape(14.dp)).padding(14.dp), color = textColor, fontWeight = FontWeight.SemiBold)
+    // a live region: a screen reader announces the message when it appears or changes (FE-21)
+    Text(
+        text, modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.background(background, RoundedCornerShape(14.dp)).padding(14.dp),
+        color = textColor, fontWeight = FontWeight.SemiBold,
+    )
 }

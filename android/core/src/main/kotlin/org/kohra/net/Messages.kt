@@ -20,8 +20,6 @@ data class Alert(
     val t3: Long,
     val expiresAt: Long,
     val replay: Boolean = false,
-    /** How many distinct vehicles near the stop reported fog in the last 30 minutes. */
-    val fogReports: Int = 0,
 ) {
     companion object {
         fun parse(json: String): Alert {
@@ -31,7 +29,7 @@ data class Alert(
                 level = j.getString("level"), distanceBucketM = j.getInt("distanceBucketM"),
                 clipId = j.getString("clipId"), t0 = j.getLong("t0"), t1 = j.getLong("t1"),
                 t2 = j.getLong("t2"), t3 = j.getLong("t3"), expiresAt = j.getLong("expiresAt"),
-                replay = j.optBoolean("replay", false), fogReports = j.optInt("fogReports", 0),
+                replay = j.optBoolean("replay", false),
             )
         }
     }
@@ -61,13 +59,11 @@ object Messages {
         replay: Boolean,
         geohash5: String = Geohash.encode(fix.lat, fix.lon, 5),
         corridorHint: String? = null,
-        fogReport: org.kohra.FogReport.Report? = null,
     ): String = JSONObject()
         .put("deviceId", deviceId).put("ts", fix.ts).put("lat", fix.lat).put("lon", fix.lon)
         .put("accM", r1(fix.accM)).put("speedKmh", r1(fix.speedKmh)).put("headingDeg", heading(fix.headingDeg))
         .put("geohash5", geohash5).put("corridorHint", corridorHint ?: JSONObject.NULL)
         .put("fogDrive", fogDrive).put("vehicleType", vehicleType)
-        .also { if (fogReport != null) it.put("fogReportedAt", fogReport.atMs).put("fogReportLat", fogReport.lat).put("fogReportLon", fogReport.lon) }
         .put("recent", JSONArray(recent.takeLast(5).map(::fixJson)))
         .put("expiresAt", fix.ts / 1000 + 300) // DynamoDB TTL: positions live 5 minutes
         .put("replay", replay)

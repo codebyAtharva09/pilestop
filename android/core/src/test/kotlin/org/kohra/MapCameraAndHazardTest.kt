@@ -21,15 +21,6 @@ class MapCameraAndHazardTest {
         assertEquals(MapHazard.NONE, UiRules.mapHazard(null, null, now))
     }
 
-    @Test fun `the distance on the card is always approximate and counts down`() {
-        assertEquals("About 1.6 km ahead", UiRules.hazardDistance(1_640))
-        assertEquals("About 2.0 km ahead", UiRules.hazardDistance(2_000))
-        assertEquals("About 600 m ahead", UiRules.hazardDistance(580))
-        assertEquals("Very close", UiRules.hazardDistance(60))
-        assertEquals("Approximate position shown", UiRules.hazardDistance(null))
-        for (m in listOf(60, 580, 1_640, 3_000)) assertFalse(UiRules.hazardDistance(m).contains(Regex("\\d+ m ahead$")) && !UiRules.hazardDistance(m).startsWith("About"))
-    }
-
     // ---------------------------------------------------------------- camera
 
     @Test fun `the map tilts when driving and flattens when parked, without flicker in between`() {

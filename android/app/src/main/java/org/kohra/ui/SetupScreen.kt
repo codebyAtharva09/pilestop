@@ -7,7 +7,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,35 +41,23 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
     var locationGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
+    var coarseOnly by remember { mutableStateOf(false) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         locationGranted = res[Manifest.permission.ACCESS_FINE_LOCATION] == true || locationGranted
+        // FE-25: "approximate" only: Fog Drive needs precise location, and says so instead of staying silent
+        coarseOnly = !locationGranted && res[Manifest.permission.ACCESS_COARSE_LOCATION] == true
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Kohra Alert", style = MaterialTheme.typography.headlineLarge)
         Text("Kohra Alert warns drivers behind a vehicle that has stopped suddenly in fog.", style = MaterialTheme.typography.bodyLarge)
 
-        Text("Setup takes about a minute: 1. agree, 2. allow location, 3. battery step, then Done. Do it while parked.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-
-        Text("Where it works", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "This is a pilot. It works on two expressway stretches only, each about 11 km: the Delhi-Mumbai Expressway near Nuh and the Yamuna Expressway near Mathura. " +
-                "Anywhere else it tells you it is outside the supported roads; no warnings work there. It cannot see every stop or crash, so it never guarantees a warning.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-
         Text("What we collect and why", style = MaterialTheme.typography.titleMedium)
-        Text("While Fog Drive is on we send your phone's location, speed and a random device ID to our AWS server about once a second, wherever you are. Nothing is collected when it is off.", style = MaterialTheme.typography.bodyMedium)
-        Text("We use them only to warn drivers behind a stopped vehicle. Map tiles, place search and routes come from public map services, which receive the area or places you look up.", style = MaterialTheme.typography.bodyMedium)
-        Text("Positions expire after 5 minutes; incident and decision logs after 7 days. AWS then erases them automatically, which can take a few days.", style = MaterialTheme.typography.bodyMedium)
-        Text("We store no names or phone numbers. Use the app only if you are 18 or over.", style = MaterialTheme.typography.bodyMedium)
-        Text(
-            "Advisory only. Kohra Alert cannot replace safe driving and can miss stops. " +
-                "Mount the phone; nothing needs a touch while you drive.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        // the whole row toggles, so tapping the words works as well as tapping the box
-        Row(Modifier.clickable { agreed = !agreed }, verticalAlignment = Alignment.CenterVertically) {
+        Text(org.kohra.reliability.Disclosure.COLLECT)
+        Text("Other services", style = MaterialTheme.typography.titleMedium)
+        Text(org.kohra.reliability.Disclosure.THIRD_PARTIES)
+        Text(org.kohra.reliability.Disclosure.ADVISORY, style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = agreed, onCheckedChange = { agreed = it })
             Text("I agree, and I am 18 or over")
         }
@@ -81,8 +68,14 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
             permissions.launch(wanted.toTypedArray())
         }, enabled = agreed) { Text(if (locationGranted) "Location allowed" else "Allow location and notifications") }
-        if (!agreed) Text("Tick the box above first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+        if (coarseOnly) {
+            Text(
+                "Only approximate location was allowed. Fog Drive needs precise location to find your lane and warn in time. " +
+                    "Open app settings, choose Location, and turn on Use precise location.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         val brand = Build.MANUFACTURER
         Text("Battery setup ($brand)", style = MaterialTheme.typography.titleMedium)
         Text("Phones from some brands stop background apps. Do these once, or alerts can stop while the screen is off.")
@@ -98,7 +91,6 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             }
         }
 
-        if (!(agreed && locationGranted)) Text("Done turns on once you have agreed and allowed location.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
             onClick = { prefs.vehicleType = vehicle; prefs.setupDone = true; onDone() },
             enabled = agreed && locationGranted,

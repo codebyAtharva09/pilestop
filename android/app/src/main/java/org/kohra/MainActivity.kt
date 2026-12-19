@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
         VoiceAudit.lastInputMs = android.os.SystemClock.uptimeMillis()
         return super.dispatchTouchEvent(ev)
     }
+    // lint's RestrictedApi is a false positive for overriding Activity.dispatchKeyEvent; this is the platform method, used only to timestamp input
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(ev: android.view.KeyEvent): Boolean {
         VoiceAudit.lastInputMs = android.os.SystemClock.uptimeMillis()
         return super.dispatchKeyEvent(ev)
@@ -55,7 +57,6 @@ class MainActivity : ComponentActivity() {
         systemDark.value = nightNow(resources.configuration)
         // the animated splash plays on a fresh launch only: a rotation, process restore or return from the background has saved state or no new activity
         val playSplash = SplashPolicy.playAtLaunch(freshLaunch = savedInstanceState == null, hazardActive = FogDriveState.alert.value != null)
-        if (playSplash) org.kohra.ui.SplashPlayer.preload(this)   // decoder prepares while the first frame is laid out
         // Android 12+: no second icon animation when the system splash ends; the first frame is already the navy splash host, so the video takes over
         if (android.os.Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
         val prefs = Prefs(this)
