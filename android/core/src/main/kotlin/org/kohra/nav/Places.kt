@@ -27,11 +27,11 @@ object Places {
      * Nearby categories, each an OpenStreetMap tag Photon filters on. [query] is the word Photon matches together with
      * the tag: checked against the live service, "petrol" finds fuel stations near Delhi where "fuel station" finds none.
      */
-    enum class Category(val label: String, val tag: String, val query: String) {
-        FUEL("Petrol pumps", "amenity:fuel", "petrol"),
-        HOSPITAL("Hospitals", "amenity:hospital", "hospital"),
-        REST_AREA("Rest areas", "highway:rest_area", "rest area"),
-        RESTAURANT("Restaurants", "amenity:restaurant", "restaurant"),
+    enum class Category(val label: String, val tag: String, val query: String, val pin: String) {
+        FUEL("Petrol pumps", "amenity:fuel", "petrol", org.kohra.geo.MapStyle.PIN_FUEL),
+        HOSPITAL("Hospitals", "amenity:hospital", "hospital", org.kohra.geo.MapStyle.PIN_HOSPITAL),
+        REST_AREA("Rest areas", "highway:rest_area", "rest area", org.kohra.geo.MapStyle.PIN_REST),
+        RESTAURANT("Restaurants", "amenity:restaurant", "restaurant", org.kohra.geo.MapStyle.PIN_FOOD),
     }
 
     fun searchUrl(query: String, nearLat: Double?, nearLon: Double?): String {
@@ -45,7 +45,20 @@ object Places {
         val q = URLEncoder.encode(category.query, "UTF-8")
         val tag = URLEncoder.encode(category.tag, "UTF-8")
         val box = listOf(lon - NEARBY_DEG, lat - NEARBY_DEG, lon + NEARBY_DEG, lat + NEARBY_DEG).joinToString(",") { f(it) }
-        return "$ENDPOINT?q=$q&osm_tag=$tag&limit=10&lang=en&bbox=$box&lat=${f(lat)}&lon=${f(lon)}"
+        return "$ENDPOINT?q=$q&osm_tag=$tag&limit=$CANDIDATES&lang=en&bbox=$box&lat=${f(lat)}&lon=${f(lon)}"
+    }
+
+    /**
+     * Photon returns its best text matches with only a light bias to the centre (checked: of 40 petrol pumps within the
+     * box the closest was 2 km away, yet its top 10 started at 12 km), so ask for [CANDIDATES] and keep the [SHOWN]
+     * nearest by straight-line distance.
+     */
+    const val CANDIDATES = 40
+    const val SHOWN = 10
+    fun nearest(places: List<Place>, lat: Double, lon: Double, n: Int = SHOWN): List<Place> {
+        val k = Math.cos(Math.toRadians(lat))
+        fun d(p: Place) = Math.hypot(p.lat - lat, (p.lon - lon) * k)
+        return places.sortedBy { d(it) }.take(n)
     }
 
     fun reverseUrl(lat: Double, lon: Double): String = "$REVERSE?lat=${f(lat)}&lon=${f(lon)}&lang=en&limit=1"

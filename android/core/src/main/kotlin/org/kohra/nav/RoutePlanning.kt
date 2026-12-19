@@ -209,13 +209,29 @@ internal object Local {
  * router's own estimate; another route also shows its difference from the picked one ("+34 min").
  */
 object RouteCallouts {
-    fun anchor(lines: List<List<RoadAhead.Point>>, index: Int, selected: Int): RoadAhead.Point? {
+    private const val EDGE_MARGIN = 0.12
+    private const val GAP_SHARE = 0.22   // of the area's longer side: roughly a bubble's width plus air
+
+    fun anchor(lines: List<List<RoadAhead.Point>>, index: Int, selected: Int, taken: List<RoadAhead.Point> = emptyList()): RoadAhead.Point? {
         val line = lines.getOrNull(index)?.takeIf { it.size >= 2 } ?: return null
         val picked = lines.getOrNull(selected)
         if (index == selected || picked == null || picked.size < 2) return Local.samples(line, 2)[1]
-        val sample = Local.samples(line, 40)
         val pickedPts = Local.samples(picked, 200)
-        return sample.maxByOrNull { p -> pickedPts.minOf { Local.metres(p, it) } }
+        // keep the bubble off the edges of the area all the routes cover: the map is fitted to it, so a point at the
+        // very edge would put the wide label half off screen
+        val all = lines.flatten()
+        val dLat = (all.maxOf { it.lat } - all.minOf { it.lat }) * EDGE_MARGIN
+        val dLon = (all.maxOf { it.lon } - all.minOf { it.lon }) * EDGE_MARGIN
+        val minLat = all.minOf { it.lat } + dLat; val maxLat = all.maxOf { it.lat } - dLat
+        val minLon = all.minOf { it.lon } + dLon; val maxLon = all.maxOf { it.lon } - dLon
+        val sample = Local.samples(line, 40)
+        val inside = sample.filter { it.lat in minLat..maxLat && it.lon in minLon..maxLon }
+        val candidates = inside.ifEmpty { sample }
+        // and apart from the bubbles already placed (two routes sharing a corridor would otherwise stack theirs)
+        val gap = GAP_SHARE * maxOf(Local.metres(RoadAhead.Point(minLat - dLat, minLon - dLon), RoadAhead.Point(maxLat + dLat, minLon - dLon)),
+            Local.metres(RoadAhead.Point(minLat - dLat, minLon - dLon), RoadAhead.Point(minLat - dLat, maxLon + dLon)))
+        val free = candidates.filter { c -> taken.none { Local.metres(c, it) < gap } }
+        return (free.ifEmpty { candidates }).maxByOrNull { p -> pickedPts.minOf { Local.metres(p, it) } }
     }
 
     fun label(durationS: Double, selectedDurationS: Double, isSelected: Boolean, duration: (Double) -> String): String {

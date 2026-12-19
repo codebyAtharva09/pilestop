@@ -29,12 +29,12 @@ fun HazardCard(hazard: UiRules.MapHazard, distanceText: String?, modifier: Modif
     when (hazard) {
         UiRules.MapHazard.NONE -> Unit
         UiRules.MapHazard.CONFIRMED -> Card(
-            modifier, background = KohraColors.Danger, mark = Color.White, markText = KohraColors.Danger,
+            modifier, background = AlertColors.Danger, mark = Color.White, markText = AlertColors.Danger,
             title = "STOPPED VEHICLES AHEAD", main = distanceText, detail = "Reduce speed", text = Color.White,
         )
         UiRules.MapHazard.POSSIBLE -> Card(
-            modifier, background = KohraColors.Warn, mark = Color(0xFF1A1300), markText = KohraColors.Warn,
-            title = "CAUTION", main = "Traffic ahead may be slow", detail = null, text = Color(0xFF1A1300),
+            modifier, background = AlertColors.Caution, mark = AlertColors.CautionInk, markText = AlertColors.Caution,
+            title = "CAUTION", main = "Traffic ahead may be slow", detail = null, text = AlertColors.CautionInk,
         )
     }
 }

@@ -3,9 +3,10 @@ package org.kohra
 import android.content.Context
 import org.kohra.nav.Place
 import org.kohra.nav.Places
+import org.kohra.ui.Appearance
 
 /**
- * The only things kept on the phone: set-up done, vehicle type, the anonymous Cognito identity id, and the
+ * The only things kept on the phone: set-up done, vehicle type, the appearance (light, dark or system), the anonymous Cognito identity id, and the
  * driver's own recent searches and saved places (never sent anywhere; "Clear" in search removes the recents).
  */
 class Prefs(ctx: Context) {
@@ -26,6 +27,21 @@ class Prefs(ctx: Context) {
     var saved: List<Place>
         get() = Places.fromJson(sp.getString("saved", null))
         set(v) = sp.edit().putString("saved", Places.toJson(v)).apply()
+
+    /** Debug builds only: use only fixes from Android's test providers, never a real one (see LocationGuard). */
+    var simulatedOnly: Boolean
+        get() = sp.getBoolean("simulatedOnly", false)
+        set(v) = sp.edit().putBoolean("simulatedOnly", v).apply()
+
+    /** Debug builds only: keep every message about this device (position, stops, SOS, acknowledgements) on the phone, never sent to AWS. */
+    var telemetryOff: Boolean
+        get() = sp.getBoolean("telemetryOff", false)
+        set(v) = sp.edit().putBoolean("telemetryOff", v).apply()
+
+    /** Light, Dark or System default (org.kohra.ui.Appearance); Dark until the driver chooses. Kept across restarts. */
+    var appearance: Appearance
+        get() = Appearance.fromKey(sp.getString("appearance", null))
+        set(v) = sp.edit().putString("appearance", v.key).apply()
 
     var identityId: String?
         get() = sp.getString("identityId", null)

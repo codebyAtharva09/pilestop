@@ -17,3 +17,22 @@ object Topics {
 interface Publisher {
     fun publish(topic: String, json: String, qos: Int)
 }
+
+/**
+ * Everything about this device that leaves the phone goes through here. With [withhold] true (a debug build's
+ * "do not send telemetry" switch, for testing) nothing is published and each message is only counted; otherwise it
+ * goes to [target] once there is one (until then messages are dropped, never queued).
+ */
+class TelemetryGate(private val withhold: () -> Boolean, private val target: () -> Publisher?) : Publisher {
+    @Volatile var sent: Int = 0
+        private set
+    @Volatile var withheld: Int = 0
+        private set
+
+    override fun publish(topic: String, json: String, qos: Int) {
+        if (withhold()) { withheld++; return }
+        val t = target() ?: return
+        sent++
+        t.publish(topic, json, qos)
+    }
+}
