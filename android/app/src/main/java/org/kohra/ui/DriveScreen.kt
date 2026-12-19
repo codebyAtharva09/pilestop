@@ -444,7 +444,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                 // with a position fix, the preview places the stopped vehicles 2 km ahead of the phone along its heading, so the live
                                 // distance and recommended speed can be tried by moving (a simulated position, or a replay)
                                 val here = FogDriveState.position.value
-                                val hd = Math.toRadians((FogDriveState.headingDeg ?: 0f).toDouble())
+                                val hd = Math.toRadians(FogDriveState.headingDeg?.toDouble() ?: derivedHeading ?: 0.0)
                                 val hLat = here?.let { it.lat + 2000.0 * Math.cos(hd) / 111_195.0 }
                                 val hLon = here?.let { it.lon + 2000.0 * Math.sin(hd) / (111_195.0 * Math.cos(Math.toRadians(it.lat))) }
                                 FogDriveState.showAlert(FogDriveState.AlertShown(
@@ -703,9 +703,11 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
             val confirmed = s.alert.level == "CONFIRMED"
             val bucket = s.alert.distanceBucketM
+            // an alert that says exactly where the vehicles stopped: the warning shows the live distance and recommended speed, not the old range
+            val live = guidance?.takeIf { confirmed && s.alert.hazardLat != null }
             val conf = androidx.compose.ui.platform.LocalConfiguration.current
             val landscape = conf.screenWidthDp > conf.screenHeightDp
-            val spoken = if (confirmed) "Careful. ${org.kohra.reliability.AlertDistance.sentence(bucket)}. Reduce speed." else "Careful. Traffic ahead may be slow."
+            val spoken = if (live != null) "Warning. Stopped vehicle ${org.kohra.weather.HazardGuidance.distanceText(live.distanceM)}. " + (if (live.stop) "Stop now." else "Recommended speed ${live.recommendedKmh} kilometres per hour.") else if (confirmed) "Careful. ${org.kohra.reliability.AlertDistance.sentence(bucket)}. Reduce speed." else "Careful. Traffic ahead may be slow."
             val sink = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Column(
                 Modifier.fillMaxSize()
@@ -726,16 +728,16 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                 }
                 Text("CAREFUL", Modifier.padding(top = if (landscape) 8.dp else 20.dp), fontSize = if (landscape) 24.sp else 30.sp, lineHeight = 36.sp, color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, textAlign = TextAlign.Center)
                 if (confirmed) {
-                    val big = org.kohra.reliability.AlertDistance.big(bucket)
+                    val big = if (live != null) org.kohra.weather.HazardGuidance.distanceText(live.distanceM).removeSuffix(" ahead") else org.kohra.reliability.AlertDistance.big(bucket)
                     Text(
                         big, Modifier.padding(top = 8.dp),
                         fontSize = when { landscape -> 44.sp; big.length <= 7 -> 80.sp; else -> 48.sp },
                         lineHeight = when { landscape -> 50.sp; big.length <= 7 -> 88.sp; else -> 56.sp },
                         color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     )
-                    Text(org.kohra.reliability.AlertDistance.sentence(bucket), fontSize = if (landscape) 18.sp else 24.sp, lineHeight = if (landscape) 24.sp else 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
+                    Text(if (live != null) "Warning! Stopped vehicle " + org.kohra.weather.HazardGuidance.distanceText(live.distanceM) else org.kohra.reliability.AlertDistance.sentence(bucket), fontSize = if (landscape) 18.sp else 24.sp, lineHeight = if (landscape) 24.sp else 32.sp, color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center)
                     Text(
-                        "Reduce speed", Modifier.padding(top = if (landscape) 12.dp else 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
+                        if (live == null) "Reduce speed" else if (live.stop) "STOP" else "Recommended speed ${live.recommendedKmh} km/h", Modifier.padding(top = if (landscape) 12.dp else 28.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 32.dp, vertical = 14.dp),
                         fontSize = if (landscape) 22.sp else 28.sp, lineHeight = 34.sp, color = AlertColors.Danger, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     )
                 } else {
