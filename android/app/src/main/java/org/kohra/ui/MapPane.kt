@@ -149,6 +149,8 @@ fun MapPane(
     var lastRoads by remember { mutableStateOf<List<List<HazardGuidance.Point>>>(emptyList()) }
     var lastSnap by remember { mutableStateOf<RoadSnap.Snap?>(null) }
     var holdUntil by remember { mutableLongStateOf(0L) }
+    var roadsAt by remember { mutableLongStateOf(0L) }
+    val anim = remember { MapAnim() }
     var idleTick by remember { mutableIntStateOf(0) }
     var yellowOnRoad by remember { mutableStateOf<String?>(null) }
     var yellowOnRoadAt by remember { mutableLongStateOf(0L) }
@@ -286,55 +288,97 @@ fun MapPane(
         style?.getLayer("roads")?.setProperties(PropertyFactory.visibility(if (controller.corridors) Property.VISIBLE else Property.NONE))
     }
 
-    // each fix: the vehicle, its GPS circle, and the camera
+    // each fix: where the dot and the camera are heading. They are not jumped there: the frame loop below glides them, one step per screen
+    // frame, so the dot and the map move smoothly (60 per second on this tablet) rather than once a second
     LaunchedEffect(style, position, controller.follow, controller.recentre, controller.threeD) {
         val s = style ?: return@LaunchedEffect
         val p = position ?: run {
+            anim.has = false
             s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ME)?.setGeoJson(MapStyle.EMPTY)
             s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ACCURACY)?.setGeoJson(MapStyle.EMPTY)
             return@LaunchedEffect
         }
         val reliable = UiRules.headingReliable(headingDeg, speedKmh, accuracyM)
-        // the vehicle stays on the road: put on the nearest road that runs the way it is heading, and turned along that road
+        // the dot stays on the road: put on the nearest road that runs the way it is heading. The road lines are read from the map at most every
+        // 2 s (reading them is the costly part); between those the last ones are used
         val raw = HazardGuidance.Point(p.lat, p.lon)
-        val roads = map?.let { queryRoads(it, view) } ?: emptyList()
-        val snap = if (headingDeg != null) RoadSnap.snap(roads, raw, headingDeg.toDouble(), maxOffsetM = 35.0, maxTurnDeg = 70.0) else null
-        lastRoads = roads; lastSnap = snap
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - roadsAt > 2_000 || lastRoads.isEmpty()) { lastRoads = map?.let { queryRoads(it, view) } ?: emptyList(); roadsAt = nowMs }
+        val snap = if (headingDeg != null) RoadSnap.snap(lastRoads, raw, headingDeg.toDouble(), maxOffsetM = 35.0, maxTurnDeg = 70.0) else null
+        lastSnap = snap
         val shown = if (reliable && snap != null) snap.point else raw
         if (reliable) bearing = UiRules.smoothBearing(bearing, snap?.bearingDeg ?: headingDeg!!.toDouble())
-        s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ME)?.setGeoJson(MapStyle.vehicle(shown.lat, shown.lon, if (reliable) bearing else null))
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ACCURACY)?.setGeoJson(
             accuracyM?.let { MapStyle.accuracy(p.lat, p.lon, it) } ?: MapStyle.EMPTY,
         )
+        // the glide from where the dot is now to the new place, over about the time between fixes
+        val tNow = System.nanoTime() / 1_000_000
+        if (!anim.has) { anim.curLat = shown.lat; anim.curLon = shown.lon }
+        anim.fromLat = anim.curLat; anim.fromLon = anim.curLon
+        anim.toLat = shown.lat; anim.toLon = shown.lon
+        anim.durMs = if (anim.t0 == 0L) 1_000L else (tNow - anim.t0).coerceIn(400L, 1_500L)
+        anim.t0 = tNow
+        anim.has = true
 
         val m = map ?: return@LaunchedEffect
-        if (!controller.follow) return@LaunchedEffect
-        if (System.currentTimeMillis() < holdUntil) return@LaunchedEffect   // the wide fog view is on: leave the camera alone
+        if (!controller.follow) { anim.goal = false; return@LaunchedEffect }
         driving = UiRules.drivingView(driving, speedKmh)
         val now = m.cameraPosition
-        val target = if (driving) {
-            CameraPosition.Builder().target(LatLng(shown.lat, shown.lon))
-                .zoom(UiRules.immersiveZoom(speedKmh, remainingM, null))   // closer when slow, wider at speed
-                .tilt(UiRules.drivePitch(speedKmh, null, limitedDetail))   // flatter where the map has little to show
-                .bearing(bearing ?: now.bearing)
-                .padding(0.0, UiRules.drivingTopPaddingPx(view.height), 0.0, 0.0)   // the vehicle sits low: more road ahead
-                .build()
+        if (driving) {
+            anim.full = true
+            anim.zoom = UiRules.immersiveZoom(speedKmh, remainingM, null)   // closer when slow, wider at speed
+            anim.tilt = UiRules.drivePitch(speedKmh, null, limitedDetail)   // flatter where the map has little to show
+            anim.bearing = bearing ?: now.bearing
+            anim.padTop = UiRules.drivingTopPaddingPx(view.height)          // the vehicle sits low: more road ahead
         } else {
             // parked: flat or 3D as chosen, keeping the driver's own zoom and rotation once centred
-            CameraPosition.Builder().target(LatLng(shown.lat, shown.lon))
-                .zoom(if (centred && !controller.recentre) now.zoom else UiRules.OVERVIEW_ZOOM)
-                .tilt(if (controller.threeD) UiRules.EXPLORE_PITCH else 0.0)
-                .bearing(if (centred) now.bearing else 0.0)
-                .padding(0.0, 0.0, 0.0, 0.0)
-                .build()
+            anim.full = !centred || controller.recentre
+            anim.zoom = if (centred && !controller.recentre) now.zoom else UiRules.OVERVIEW_ZOOM
+            anim.tilt = if (controller.threeD) UiRules.EXPLORE_PITCH else 0.0
+            anim.bearing = if (centred) now.bearing else 0.0
+            anim.padTop = 0.0
         }
+        anim.goal = true
         if (!centred) {
-            m.cameraPosition = target
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(shown.lat, shown.lon)).zoom(anim.zoom).tilt(anim.tilt)
+                .bearing(anim.bearing).padding(0.0, anim.padTop, 0.0, 0.0).build()
             centred = true
-        } else {
-            m.easeCamera(CameraUpdateFactory.newCameraPosition(target), 1_000)
         }
         controller.recentre = false
+    }
+
+    // the frame loop: every screen frame the dot and the camera take one small step towards where the last fix says they should be.
+    // Nothing is sent anywhere and nothing is worked out here beyond a few multiplications, so a frame stays well inside 16 ms
+    LaunchedEffect(style, map) {
+        val m = map ?: return@LaunchedEffect
+        val s = style ?: return@LaunchedEffect
+        val me = s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ME) ?: return@LaunchedEffect
+        var last = 0L
+        var shownLat = Double.NaN; var shownLon = Double.NaN
+        while (true) {
+            val fn = androidx.compose.runtime.withFrameNanos { it }
+            val dt = if (last == 0L) 16.0 else ((fn - last) / 1e6).coerceIn(1.0, 100.0)
+            last = fn
+            if (!anim.has) continue
+            val t = ((fn / 1_000_000 - anim.t0).toDouble() / anim.durMs).coerceIn(0.0, 1.0)
+            anim.curLat = anim.fromLat + (anim.toLat - anim.fromLat) * t
+            anim.curLon = anim.fromLon + (anim.toLon - anim.fromLon) * t
+            if (anim.curLat != shownLat || anim.curLon != shownLon) {
+                shownLat = anim.curLat; shownLon = anim.curLon
+                me.setGeoJson(MapStyle.vehicle(shownLat, shownLon, null))
+            }
+            if (!anim.goal || !controller.follow) continue
+            if (System.currentTimeMillis() < holdUntil) continue   // the wide fog view is on: leave the camera alone
+            val cp = m.cameraPosition
+            val k = 1.0 - Math.exp(-dt / 240.0)
+            val z = if (anim.full) cp.zoom + (anim.zoom - cp.zoom) * k else cp.zoom
+            val tl = if (anim.full) cp.tilt + (anim.tilt - cp.tilt) * k else cp.tilt
+            val dB = ((anim.bearing - cp.bearing + 540.0) % 360.0) - 180.0
+            val b = if (anim.full) cp.bearing + dB * k else cp.bearing
+            m.moveCamera(CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder().target(LatLng(anim.curLat, anim.curLon)).zoom(z).tilt(tl).bearing(b)
+                    .padding(0.0, anim.padTop, 0.0, 0.0).build()))
+        }
     }
 
     // a CONFIRMED hazard: the path and the approximate place; nothing for POSSIBLE (ahead is null then)
@@ -407,6 +451,14 @@ fun MapPane(
             )
         }
     }
+}
+
+/** Where the dot and the camera are gliding to; read and written on the main thread only. */
+private class MapAnim {
+    var has = false; var goal = false; var full = true
+    var fromLat = 0.0; var fromLon = 0.0; var toLat = 0.0; var toLon = 0.0; var curLat = 0.0; var curLon = 0.0
+    var t0 = 0L; var durMs = 1_000L
+    var zoom = 15.0; var tilt = 0.0; var bearing = 0.0; var padTop = 0.0
 }
 
 private val ROAD_LAYERS = arrayOf("road_motorway", "road_motorway_link", "road_primary", "road_secondary", "road_minor", "road_service")
