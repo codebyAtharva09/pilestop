@@ -27,6 +27,14 @@ class AlertHandlerTest {
         assertTrue(h.hasVoice(base))
     }
 
+    @Test fun `a soft chime may not cut off a warning that is still speaking`() {
+        val h = AlertHandler()
+        val soft = base.copy(level = "POSSIBLE", clipId = "possible_chime")
+        assertTrue(h.wouldCutOffWarning(soft, voiceActive = true))
+        assertFalse(h.wouldCutOffWarning(soft, voiceActive = false))
+        assertFalse(h.wouldCutOffWarning(base, voiceActive = true))   // a confirmed warning is let through
+    }
+
     @Test fun `an unexpected bucket still gets the generic clip`() {
         assertEquals("confirmed_generic", AlertHandler().clipFor(base.copy(distanceBucketM = 1200)))
         assertEquals("confirmed_generic", AlertHandler().clipFor(base.copy(distanceBucketM = 9000)))

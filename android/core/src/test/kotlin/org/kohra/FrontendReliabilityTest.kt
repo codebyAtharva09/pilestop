@@ -291,14 +291,15 @@ class FrontendReliabilityTest {
         val speeds = repeat(60f, 30) + listOf(0f) + repeat(60f, 10)
         val withUnknown = fixes(speeds).mapIndexed { i, f -> if (i == 30) f.copy(speedKnown = false) else f }
         assertEquals(emptyList(), events(withUnknown))
-        // control: the same reading taken at face value (what the old code did) is what made the false stop
-        assertEquals(1, events(fixes(speeds)).size, "a genuine 0 km/h reading in cruise does fire; only an UNKNOWN one must not")
+        // control: the same reading taken at face value (what the old code did) made the false stop; now one lone 0 is not enough, two in a row are
+        assertEquals(0, events(fixes(speeds)).size, "one lone 0 km/h reading in cruise is a glitch, not a stop")
+        assertEquals(1, events(fixes(repeat(60f, 30) + listOf(0f, 0f) + repeat(60f, 10))).size, "two genuine 0 km/h readings in a row do fire")
     }
 
     @Test fun `FE-06 several unknown readings around a real stop still do not invent one, and a real stop still fires`() {
         val unknownOnly = fixes(repeat(60f, 30) + repeat(0f, 6) + repeat(60f, 5)).mapIndexed { i, f -> if (i in 30..35) f.copy(speedKnown = false) else f }
         assertEquals(emptyList(), events(unknownOnly))
-        assertEquals(1, events(fixes(repeat(75f, 13) + listOf(40f, 20f, 8f))).size)
+        assertEquals(1, events(fixes(repeat(75f, 13) + listOf(40f, 20f, 8f, 8f))).size)
     }
 
     @Test fun `FE-06 a fix with no speed publishes nothing and takes no part in the recent trace`() {

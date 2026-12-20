@@ -18,6 +18,14 @@ class HazardGuidanceTest {
     private fun g(m: Double, speed: Double? = 80.0, vis: Int? = null, heading: Double? = 90.0) =
         HazardGuidance.compute(driver(m), heading, speed, hazard, vis)
 
+    @Test fun `from the speed it gives, a driver can react and stop inside the distance`() {
+        for (m in listOf(50.0, 100.0, 200.0, 500.0, 1000.0)) {
+            val v = HazardGuidance.stoppingSpeedKmh(m) / 3.6
+            val stopAt = v * HazardGuidance.REACTION_S + v * v / (2 * HazardGuidance.BRAKE_DECEL)
+            assertTrue(stopAt <= m + 0.01, "$m m: stops in $stopAt m")
+        }
+    }
+
     @Test fun `fog levels use the owner's cut-offs and never call missing data clear`() {
         assertEquals(FogLevel.HIGH, FogLevel.of(0)); assertEquals(FogLevel.HIGH, FogLevel.of(199))
         assertEquals(FogLevel.MEDIUM, FogLevel.of(200)); assertEquals(FogLevel.MEDIUM, FogLevel.of(499))

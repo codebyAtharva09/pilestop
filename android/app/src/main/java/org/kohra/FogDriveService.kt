@@ -365,6 +365,8 @@ class FogDriveService : Service() {
         FogDriveState.showAlert(FogDriveState.AlertShown(a, System.currentTimeMillis()))
         // no marker, path or countdown on the map: the alert carries a distance RANGE (a bucket), not a position (FE-10)
         showAlertNotification(a)
+        // a soft chime never cuts off a red warning that is still speaking (the card still updates)
+        if (handler.wouldCutOffWarning(a, player.voiceActive)) return
         player.play(handler.clipFor(a), handler.hasVoice(a)) {
             val device = identity?.identityId ?: return@play
             val t4 = networkNow()                                    // already phone clock + offset

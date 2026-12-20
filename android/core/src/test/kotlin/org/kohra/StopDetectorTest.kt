@@ -18,14 +18,24 @@ class StopDetectorTest {
     }
 
     // 75 km/h for 12 s, then a hard stop
-    private val hardStop = repeat(75f, 13) + listOf(40f, 20f, 8f)
+    private val hardStop = repeat(75f, 13) + listOf(40f, 20f, 8f, 8f)   // two slow fixes: one alone is not a stop
 
     @Test fun `75 km_h for 12 s then 8 km_h within 3 s fires DROP_4S`() {
         val ev = run(fixes(hardStop))
         assertEquals(1, ev.size)
-        assertEquals(15, ev[0].first)
+        assertEquals(16, ev[0].first)   // the second slow fix
         assertEquals("DROP_4S", ev[0].second.rule)
         assertEquals(8f, ev[0].second.fix.speedKmh)
+    }
+
+    @Test fun `one glitched speed of 0 between 80 km_h fixes does not fire`() {
+        assertEquals(emptyList(), run(fixes(repeat(80f, 13) + listOf(0f) + repeat(80f, 5))))
+    }
+
+    @Test fun `a real hard stop still fires, one fix later`() {
+        val ev = run(fixes(repeat(80f, 13) + listOf(30f, 0f, 0f)))
+        assertEquals(1, ev.size)
+        assertEquals(15, ev[0].first)
     }
 
     @Test fun `the event carries the last 10 fixes as the trace`() {
@@ -62,7 +72,7 @@ class StopDetectorTest {
 
     @Test fun `a hard stop where one of the last 2 fixes has 45 m accuracy does not fire`() {
         val fs = fixes(hardStop).toMutableList()
-        fs[14] = fs[14].copy(accM = 45f)
+        fs[15] = fs[14].copy(accM = 45f)
         assertEquals(emptyList(), run(fs))
     }
 
@@ -81,13 +91,13 @@ class StopDetectorTest {
 
     @Test fun `a second hard stop 60 s after the first is held back by the cooldown`() {
         // first stop at index 15, 75 km/h again, second hard stop about 60 s later
-        val speeds = hardStop + repeat(75f, 45) + listOf(40f, 20f, 8f)
+        val speeds = hardStop + repeat(75f, 45) + listOf(40f, 20f, 8f, 8f)
         val ev = run(fixes(speeds))
         assertEquals(1, ev.size)
     }
 
     @Test fun `a second hard stop after the cooldown fires again`() {
-        val speeds = hardStop + repeat(75f, 130) + listOf(40f, 20f, 8f)
+        val speeds = hardStop + repeat(75f, 130) + listOf(40f, 20f, 8f, 8f)
         assertEquals(2, run(fixes(speeds)).size)
     }
 
