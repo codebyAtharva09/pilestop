@@ -85,7 +85,7 @@ class AlertPlayer(private val ctx: Context) {
     private fun releaseGuideFocus() { guideFocus?.let { audio.abandonAudioFocusRequest(it) }; guideFocus = null }
 
     private fun resolve(clips: List<String>, lang: String): List<Int> = clips.mapNotNull { c ->
-        listOf(VoicePlan.resource(c, lang), VoicePlan.resource(c, VoicePlan.LANG_EN)).firstNotNullOfOrNull { n ->
+        listOf(VoicePlan.resource(c, lang)).firstNotNullOfOrNull { n ->
             ctx.resources.getIdentifier(n, "raw", ctx.packageName).takeIf { it != 0 }
         }
     }

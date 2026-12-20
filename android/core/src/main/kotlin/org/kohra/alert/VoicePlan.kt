@@ -43,10 +43,10 @@ object VoicePlan {
 
     fun fogLevel(level: FogLevel): String = when (level) { FogLevel.HIGH -> "fog_high"; FogLevel.MEDIUM -> "fog_medium"; FogLevel.LOW -> "fog_low" }
 
-    /** The raw resource name for a clip in a language; anything but Hindi is English. */
-    fun resource(clip: String, lang: String): String = "${clip}_${if (lang == LANG_HI) LANG_HI else LANG_EN}"
+    /** The raw resource name for a clip: the app speaks Hindi only, whatever [lang] says. */
+    fun resource(clip: String, @Suppress("UNUSED_PARAMETER") lang: String = LANG_HI): String = "${clip}_$LANG_HI"
 
-    /** Every clip name the app can ask for (the raw folder must hold each in both languages). */
+    /** Every clip name the app can ask for (the raw folder must hold each in Hindi). */
     val ALL_CLIPS: List<String> = listOf(WARN_STOPPED, WARN_STOPPED_DIST, STOP_NOW, SLOW_DOWN, "rec_speed", "kmph", FOG_CARE, GPS_LOST, GPS_BACK, "km_ahead", "soft_slow") +
         MILESTONES.map(::milestoneClip) + FogLevel.values().map(::fogLevel)
 }

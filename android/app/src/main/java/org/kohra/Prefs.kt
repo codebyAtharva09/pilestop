@@ -49,8 +49,8 @@ class Prefs(ctx: Context) {
 
     /** The language of the spoken warnings: "en" (default) or "hi". */
     var voiceLang: String
-        get() = sp.getString("voiceLang", "en").let { if (it == "hi") "hi" else "en" }
-        set(v) = sp.edit().putString("voiceLang", if (v == "hi") "hi" else "en").apply()
+        get() = "hi" // Hindi only: the English clips were removed
+        set(v) = sp.edit().putString("voiceLang", "hi").apply()
 
     var identityId: String?
         get() = sp.getString("identityId", null)
