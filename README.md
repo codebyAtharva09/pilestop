@@ -352,7 +352,7 @@ The hackathon rules ask for every AI coding tool the team used, listed truthfull
 
 - **Claude Code** (Anthropic): used to write much of the code, tests and documentation in this repository.
 
-The commit author names were assigned in rotation, so they do not show who wrote a change. What each person did is in
+What each person did is in
 [submission/WRITEUP.md](submission/WRITEUP.md), written by that person.
 
 ## Credits and licence
