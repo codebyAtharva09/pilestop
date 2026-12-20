@@ -72,4 +72,12 @@ class RoadSnapTest {
         assertTrue(RoadSnap.slice(path, 5_000.0, 6_000.0).isEmpty(), "beyond the known road: nothing")
         assertTrue(RoadSnap.slice(path, 100.0, 100.0).isEmpty())
     }
+
+    @Test fun `at a junction the road the vehicle is pointing along wins over a crossing road`() {
+        // a diagonal road crosses the road being driven at the vehicle's position: both are within a few metres, only one runs the way it points
+        val main = listOf(east(0.0, -500.0), east(0.0, 0.0), east(0.0, 500.0))          // runs north
+        val diagonal = listOf(east(-400.0, -380.0), east(3.0, 0.0), east(400.0, 380.0))  // crosses at about 45 degrees, passing 3 m closer
+        val s = assertNotNull(RoadSnap.snap(listOf(diagonal, main), east(0.0, 0.0), 2.0, maxOffsetM = 35.0, maxTurnDeg = 70.0))
+        assertEquals(1, s.road, "the main road (north) is the one being driven, not the crossing diagonal")
+    }
 }

@@ -29,6 +29,8 @@ object HazardGuidance {
     const val REACTION_S = 2.0
     /** A stopped vehicle that is behind the driver (more than this far off the direction of travel) has been passed. */
     const val PASSED_ANGLE_DEG = 100.0
+    /** The vehicle counts as passed only once the distance has grown by this much beyond the closest it came. */
+    const val PASSED_GROWTH_M = 40.0
     /** Guidance is shown while the hazard is within this distance. The backend only warns phones within 3.2 km. */
     const val SHOW_WITHIN_M = 5_000.0
 
@@ -79,13 +81,19 @@ object HazardGuidance {
      * driver has passed them (a known heading pointing away from them). With no known heading the guidance is still given: showing it too
      * long is safer than hiding it.
      */
-    fun compute(driver: Point, headingDeg: Double?, speedKmh: Double?, hazard: Point, visibilityM: Int?): Guidance? {
+    fun compute(
+        driver: Point, headingDeg: Double?, speedKmh: Double?, hazard: Point, visibilityM: Int?,
+        closestM: Double? = null, fogOnWay: FogLevel? = null,
+    ): Guidance? {
         val d = haversineM(driver, hazard)
         if (d > SHOW_WITHIN_M) return null
-        if (headingDeg != null && d > 40 && angleDiff(headingDeg, bearing(driver, hazard)) > PASSED_ANGLE_DEG) return null
+        // passed: the vehicle is behind AND the distance has been growing. On a bend the straight line to the vehicle can point sideways or even
+        // backwards while the road still leads to it, so the angle alone must not end the warning (the driver would not hear "stop now")
+        if (headingDeg != null && d > 40 && angleDiff(headingDeg, bearing(driver, hazard)) > PASSED_ANGLE_DEG && (closestM == null || d > closestM + PASSED_GROWTH_M)) return null
         val approach = sqrt(2 * APPROACH_DECEL * (d - STOP_MARGIN_M).coerceAtLeast(0.0)) * 3.6
         val visible = visibilityM?.let { stoppingSpeedKmh(it.toDouble()) } ?: Double.MAX_VALUE
-        val fogCap = FogLevel.of(visibilityM)?.speedCapKmh?.toDouble() ?: Double.MAX_VALUE
+        // the fog cap: the lower of the regional reading and any fog on the way to the vehicle (the yellow stretch the driver is in or drives into)
+        val fogCap = listOfNotNull(FogLevel.of(visibilityM), fogOnWay).minOfOrNull { it.speedCapKmh.toDouble() } ?: Double.MAX_VALUE
         val ceilings = listOf("approach" to approach, "visibility" to visible, "fog" to fogCap, "general" to GENERAL_CAP_KMH.toDouble())
         val (why, v) = ceilings.minByOrNull { it.second }!!
         val rec = floor5(v)

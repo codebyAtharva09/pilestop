@@ -126,6 +126,6 @@ fun FogCareCard(dark: Boolean, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(30.dp).background(ink, CircleShape), contentAlignment = Alignment.Center) { Text("~", color = bg, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-        Text("Drive carefully. Fog ahead.", color = ink, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Drive carefully. You are in fog.", color = ink, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
     }
 }

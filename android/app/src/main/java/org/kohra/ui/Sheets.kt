@@ -98,6 +98,7 @@ fun FogDriveSheet(
     sos: org.kohra.reliability.SosUi.State = org.kohra.reliability.SosUi.IDLE, clockWarning: String? = null,
     vehicleType: String? = null, onVehicle: (String) -> Unit = {},
     audio: org.kohra.reliability.AudioHealth.Status = org.kohra.reliability.AudioHealth.Status.OK,
+    fogAheadText: String? = null,
     onWarningPreview: (confirmed: Boolean) -> Unit = {},
     onSosPreview: (org.kohra.reliability.SosUi.State) -> Unit = {},
 ) = SheetColumn {
@@ -148,9 +149,11 @@ fun FogDriveSheet(
         // parked and pre-drive: what the forecast says for where this vehicle is, then the weather card of each corridor
         // (the foggiest first and in full, the other compact), each named for its own road
         if (preview != org.kohra.WeatherPreview.OFF) Banner("SYNTHETIC PREVIEW: not real weather", AlertColors.Caution, textColor = AlertColors.CautionInk)
+        fogAheadText?.let { Banner(it, AlertColors.Caution, textColor = AlertColors.CautionInk) }
         StatusCard(fogCardLabel(fog), fog.text, fogTone(fog.tone), Modifier.fillMaxWidth())
         fog.detail?.let { Muted(it) }
-        SectionTitle("Monitored expressways")
+        SectionTitle("Expressways with extra monitoring")
+        Muted("Anywhere else, the app warns of fog ahead from the forecast along your direction of travel, and of stopped vehicles from other Kohra Alert phones.")
         val zone = ZoneId.systemDefault()
         val ids = RouteReadiness.KNOWN
         val order = ids.sortedBy { corridorFog[it]?.visibilityM ?: Int.MAX_VALUE }
@@ -160,6 +163,7 @@ fun FogDriveSheet(
         Muted("Warnings come from vehicles that stopped ahead; the forecast does not replace them.")
     } else {
         // moving: only the compact risk indicator, as before
+        fogAheadText?.let { Banner(it, AlertColors.Caution, textColor = AlertColors.CautionInk) }
         StatusCard(fogCardLabel(fog), fog.text, fogTone(fog.tone), Modifier.fillMaxWidth())
         fog.detail?.let { Muted(it) }
         Muted("A forecast or an airport's reading, not the visibility measured on your road. Warnings come from vehicles that stopped ahead.")

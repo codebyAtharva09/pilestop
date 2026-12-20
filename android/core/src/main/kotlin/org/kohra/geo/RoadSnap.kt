@@ -19,6 +19,7 @@ object RoadSnap {
     data class Snap(val point: Point, val bearingDeg: Double, val road: Int, val segment: Int, val forward: Boolean, val offsetM: Double)
 
     private const val M_PER_DEG = 111_195.0
+    private const val TURN_M_PER_DEG = 0.7
 
     private fun diff(a: Double, b: Double): Double { val d = abs(((a - b) % 360 + 540) % 360 - 180); return d }
     private fun len(a: Point, b: Point) = HazardGuidance.haversineM(a, b)
@@ -30,6 +31,7 @@ object RoadSnap {
     fun snap(roads: List<List<Point>>, p: Point, headingDeg: Double?, maxOffsetM: Double = 25.0, maxTurnDeg: Double = 50.0): Snap? {
         val kx = M_PER_DEG * cos(Math.toRadians(p.lat))
         var best: Snap? = null
+        var bestScore = Double.MAX_VALUE
         for ((ri, line) in roads.withIndex()) {
             for (i in 0 until line.size - 1) {
                 val a = line[i]; val b = line[i + 1]
@@ -39,16 +41,23 @@ object RoadSnap {
                 if (l2 < 1e-6) continue
                 val t = (-(ax * dx + ay * dy) / l2).coerceIn(0.0, 1.0)
                 val off = hypot(ax + t * dx, ay + t * dy)
-                if (off > maxOffsetM || (best != null && off >= best.offsetM)) continue
+                if (off > maxOffsetM) continue
                 val along = HazardGuidance.bearing(a, b)
                 val fwd: Boolean
+                var turn = 0.0
                 if (headingDeg == null) fwd = true
                 else {
                     val back = (along + 180) % 360
                     val tf = diff(along, headingDeg); val tb = diff(back, headingDeg)
                     if (minOf(tf, tb) > maxTurnDeg) continue
                     fwd = tf <= tb
+                    turn = minOf(tf, tb)
                 }
+                // at a junction two roads are both within a few metres: the one the vehicle is pointing along wins (each degree off counts as
+                // [TURN_M_PER_DEG] metres), so the yellow line and the arrow follow the road being driven, not a crossing one
+                val score = off + turn * TURN_M_PER_DEG
+                if (score >= bestScore) continue
+                bestScore = score
                 val q = Point(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon))
                 best = Snap(q, if (fwd) along else (along + 180) % 360, ri, i, fwd, off)
             }
