@@ -49,6 +49,9 @@ object FogAhead {
     fun samples(from: Point, headingDeg: Double): List<Sample> =
         (1..COUNT).map { Sample(it * STEP_M, destination(from, headingDeg, it * STEP_M.toDouble())) }
 
+    /** [samples] with the phone's own place first (distance 0), so that "is the phone in fog now" has a reading of its own. */
+    fun samplesWithHere(from: Point, headingDeg: Double): List<Sample> = listOf(Sample(0, from)) + samples(from, headingDeg)
+
     private fun cell(p: Point) = AreaFog.cellOf(p.lat, p.lon)
 
     fun url(samples: List<Sample>): String {
@@ -75,6 +78,16 @@ object FogAhead {
         if (objs.size != samples.size) return null
         samples.zip(objs).map { (s, o) -> Reading(s.distanceM, s.point, visibilityAt(o, stamp)) }
     }.getOrNull()
+
+    /**
+     * Is the phone ON a foggy stretch now (the yellow line under it)? Worked out from the last forecast result: the distance driven since it
+     * was asked, against the stretches it found. False without a result, or with a stale one: with no fog information a stop is not reported.
+     */
+    fun inFogNow(r: Result?, now: Point, nowMs: Long): Boolean {
+        if (r == null || isStale(r, nowMs)) return false
+        val driven = org.kohra.weather.HazardGuidance.haversineM(r.origin, now)
+        return stretches(r).any { driven >= it.fromM && driven <= it.toM }
+    }
 
     /** The nearest reading with fog, or null if none of the readings shows fog. */
     fun nearestFog(r: Result): Reading? = r.readings.firstOrNull { it.level != null }

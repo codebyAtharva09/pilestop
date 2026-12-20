@@ -23,6 +23,8 @@ class Pipeline(
     private val isReplay: () -> Boolean,
     private val isFogDrive: () -> Boolean = { true },
     private val corridorHint: () -> String? = { null },
+    /** A stop is reported only where this says so (the app: only on a foggy road). A refused stop still keeps the positions flowing. */
+    private val stopAllowed: (Fix) -> Boolean = { true },
 ) {
     private val recent = ArrayDeque<Fix>()
     var lastFix: Fix? = null
@@ -44,6 +46,7 @@ class Pipeline(
             qos = 0,
         )
         detector.onFix(f)?.let { ev ->
+            if (!stopAllowed(f)) return   // stopped, but not on a foggy road: not what this app warns about
             publisher.publish(Topics.stop(deviceId), Messages.stop(ev, deviceId, ev.fix.ts, isReplay()), qos = 1)
             stopsPublished++
         }

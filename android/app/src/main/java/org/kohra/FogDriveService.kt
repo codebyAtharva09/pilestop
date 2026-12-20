@@ -116,6 +116,11 @@ class FogDriveService : Service() {
             deviceId = device, vehicleType = prefs.vehicleType, publisher = outbox,
             detector = StopDetector(config) { la, lo -> exclusions.isExcluded(la, lo) },
             isReplay = { FogDriveState.replay.value },
+            // a stopped vehicle is reported only on a foggy road (the yellow line); a labelled replay is test data and is let through
+            stopAllowed = { f ->
+                FogDriveState.replay.value ||
+                    org.kohra.net.FogAhead.inFogNow(FogDriveState.fogAhead.value, org.kohra.weather.HazardGuidance.Point(f.lat, f.lon), System.currentTimeMillis())
+            },
         )
     }
 
@@ -280,7 +285,7 @@ class FogDriveService : Service() {
                             org.kohra.weather.HazardGuidance.haversineM(l.origin, cur) > org.kohra.net.FogAhead.REFRESH_DISTANCE_M ||
                             run { val d = Math.abs(l.headingDeg - heading) % 360; (if (d > 180) 360 - d else d) > 45 })
                 ) {
-                    val samples = org.kohra.net.FogAhead.samples(cur, heading)
+                    val samples = org.kohra.net.FogAhead.samplesWithHere(cur, heading)
                     val testM = if (debuggable) prefs.testFogAheadM else 0
                     val readings = if (testM > 0) {
                         // TEST ONLY (debug build, switched on by hand, never a forecast, never sent): fixed on the map from the first reading, 2.5 km bands of

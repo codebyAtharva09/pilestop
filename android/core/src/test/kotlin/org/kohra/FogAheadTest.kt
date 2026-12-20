@@ -2,6 +2,7 @@ package org.kohra
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -121,5 +122,20 @@ class FogAheadTest {
 
     @Test fun `the yellows are the owner's colours`() {
         assertEquals("#F5B942", org.kohra.geo.MapStyle.FOG_YELLOW_LIGHT); assertEquals("#FFC857", org.kohra.geo.MapStyle.FOG_YELLOW_DARK)
+    }
+
+    @Test fun `in fog now is true only on a foggy stretch, and false with no or a stale forecast`() {
+        val here = Point(28.0, 77.0)
+        val s = FogAhead.samplesWithHere(here, 90.0)
+        assertEquals(0, s.first().distanceM)
+        val now = 1_000_000_000L
+        // fog at the phone's own place and 2.5 km ahead, clear after
+        val readings = s.mapIndexed { i, x -> FogAhead.Reading(x.distanceM, x.point, if (i <= 1) 300 else 8000) }
+        val r = FogAhead.Result(here, 90.0, readings, now)
+        assertTrue(FogAhead.inFogNow(r, here, now))
+        assertTrue(FogAhead.inFogNow(r, FogAhead.destination(here, 90.0, 2_000.0), now))
+        assertFalse(FogAhead.inFogNow(r, FogAhead.destination(here, 90.0, 6_000.0), now))
+        assertFalse(FogAhead.inFogNow(null, here, now))
+        assertFalse(FogAhead.inFogNow(r, here, now + 3 * 3_600_000L))
     }
 }

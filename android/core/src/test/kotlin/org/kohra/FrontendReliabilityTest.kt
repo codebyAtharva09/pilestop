@@ -585,4 +585,20 @@ class FrontendReliabilityTest {
         assertEquals("possible_chime", org.kohra.alert.AlertHandler().clipFor(org.kohra.net.Alert("a", "i", "POSSIBLE", 500, "possible_chime", 1, 1, 1, 1, 99)))
         assertTrue(org.kohra.alert.AlertHandler().hasVoice(org.kohra.net.Alert("a", "i", "CONFIRMED", 500, "x", 1, 1, 1, 1, 99)), "CONFIRMED keeps its voice")
     }
+
+    @Test fun `a stop is published only where stopAllowed says so (a foggy road), and positions keep flowing either way`() {
+        val speeds = repeat(60f, 20) + repeat(0f, 30)
+        fun run(allowed: Boolean): List<String> {
+            val out = mutableListOf<String>()
+            val p = Pipeline("dev", "CAR", object : Publisher { override fun publish(topic: String, json: String, qos: Int) { out += topic } },
+                StopDetector(StopConfig()) { _, _ -> false }, { false }, stopAllowed = { allowed })
+            fixes(speeds).forEach(p::onFix)
+            return out
+        }
+        val on = run(true); val off = run(false)
+        assertTrue(on.any { it.contains("stop") }, "control: this trace does make a stop")
+        assertTrue(off.none { it.contains("stop") }, "no fog under it: no stop is reported")
+        assertTrue(off.count { it.contains("pos") } > 10, "positions still flow")
+    }
+
 }
