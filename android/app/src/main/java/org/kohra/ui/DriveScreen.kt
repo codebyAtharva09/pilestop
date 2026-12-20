@@ -87,6 +87,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/**
+ * Destination search, place pins and route planning are hidden: the app is about fog alerts, and the search bar was hiding that. The
+ * navigation code is kept and untouched (it is simply not reachable); set this to true to bring the search bar and place taps back.
+ */
+const val DESTINATION_NAVIGATION = false
+
 /** The map states. The full-screen fog warning (Hazard Warning) draws over any of them. */
 private enum class Mode { EXPLORE, NEARBY, PLACE, PLAN, NAVIGATE }
 
@@ -160,6 +166,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val controller = remember { MapController() }
     var mode by remember { mutableStateOf(Mode.EXPLORE) }
     var search by remember { mutableStateOf<SearchTarget?>(null) }
+    var locationOffDialog by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(prefs.recent) }
     var saved by remember { mutableStateOf(prefs.saved) }
@@ -355,6 +362,10 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             FogDriveState.setLocationEnv(false, true)
             FogDriveState.setMessage("Location permission is off: Fog Drive cannot start. Allow location in the app's settings.", persistent = true)
+        } else if (!(ctx.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager).isLocationEnabled) {
+            // the phone's Location switch is off: ask the driver to turn it on instead of starting a drive that can never get a fix
+            FogDriveState.setLocationEnv(true, false)
+            locationOffDialog = true
         } else {
             FogDriveState.setMessage(null)
             send(null)
@@ -610,6 +621,20 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             color = KohraColors.TextMuted, fontSize = 11.sp,
                         )
                     }
+                    if (locationOffDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { locationOffDialog = false },
+                            title = { androidx.compose.material3.Text("Turn on location") },
+                            text = { androidx.compose.material3.Text("Fog Drive needs the phone's Location switched on to follow your position. It is used only while Fog Drive is on.") },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    locationOffDialog = false
+                                    runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                }) { androidx.compose.material3.Text("Open location settings") }
+                            },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { locationOffDialog = false }) { androidx.compose.material3.Text("Not now") } },
+                        )
+                    }
                     if (creditDialog) {
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { creditDialog = false },
@@ -636,7 +661,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         headingDeg = FogDriveState.headingDeg ?: derivedHeading?.toFloat(), remainingM = null, limitedDetail = limitedDetail,
                         routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
                         routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
-                        pins = pins, tapsEnabled = parked && search == null,
+                        pins = pins, tapsEnabled = DESTINATION_NAVIGATION && parked && search == null,
                         onTap = { lat, lon ->
                             if (mode != Mode.PLAN) {
                                 val pin = Place("Dropped pin", "Finding the address…", lat, lon)
@@ -670,7 +695,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                             .then(if (wide) Modifier.widthIn(max = 520.dp) else Modifier.fillMaxWidth()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (parked && mode != Mode.PLAN) {
+                        if (DESTINATION_NAVIGATION && parked && mode != Mode.PLAN) {
                             SearchBar(onOpen = { search = SearchTarget.DEST })
                             CategoryChips(category, onPick = { c -> if (c == null) backToExplore() else category = c })
                         }
