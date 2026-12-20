@@ -264,6 +264,7 @@ class FogDriveService : Service() {
         var derived: Double? = null
         var retryAt = 0L
         var testZone: org.kohra.weather.HazardGuidance.Point? = null
+        var testHeading = 0.0
         while (scope.isActive) {
             val p = FogDriveState.position.value
             if (p != null && !FogDriveState.replay.value) {
@@ -282,10 +283,17 @@ class FogDriveService : Service() {
                     val samples = org.kohra.net.FogAhead.samples(cur, heading)
                     val testM = if (debuggable) prefs.testFogAheadM else 0
                     val readings = if (testM > 0) {
-                        // TEST ONLY (debug build, switched on by hand): a dense-fog zone 3 km long, fixed on the map from the first reading, so driving
-                        // toward it shows the real fog-ahead card, yellow line and voice. Not a forecast; never sent anywhere.
-                        val z = testZone ?: org.kohra.net.FogAhead.destination(cur, heading, testM + 1500.0).also { testZone = it }
-                        samples.map { s -> org.kohra.net.FogAhead.Reading(s.distanceM, s.point, if (org.kohra.weather.HazardGuidance.haversineM(s.point, z) <= 1500.0) 300 else 8000) }
+                        // TEST ONLY (debug build, switched on by hand, never a forecast, never sent): fixed on the map from the first reading, 2.5 km bands of
+                        // fog with 2.5 km clear between them, getting denser: LOW (testM..), then MEDIUM, then HIGH. Lets a drive run through every fog message.
+                        val z = testZone ?: org.kohra.net.FogAhead.destination(cur, heading, testM.toDouble()).also { testZone = it; testHeading = heading }
+                        samples.map { s ->
+                            val d = org.kohra.weather.HazardGuidance.haversineM(s.point, z)
+                            val diff = Math.abs(org.kohra.weather.HazardGuidance.bearing(z, s.point) - testHeading) % 360
+                            val along = if (d < 1.0 || (if (diff > 180) 360 - diff else diff) < 90) d else -d
+                            val band = Math.floor(along / 2500.0).toInt()
+                            val vis = if (band < 0 || band % 2 != 0) 8000 else when (band / 2) { 0 -> 800; 1 -> 350; else -> 100 }
+                            org.kohra.net.FogAhead.Reading(s.distanceM, s.point, vis)
+                        }
                     } else {
                         val body = withContext(Dispatchers.IO) { fetchForecastUrl(org.kohra.net.FogAhead.url(samples)) }
                         body?.let { org.kohra.net.FogAhead.parse(it, samples, System.currentTimeMillis()) }
