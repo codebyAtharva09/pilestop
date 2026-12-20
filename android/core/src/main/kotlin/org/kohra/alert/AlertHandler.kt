@@ -21,7 +21,7 @@ class AlertHandler(private val inReplayMode: () -> Boolean = { false }) {
     }
 
     /**
-     * Raw clip name: possible_chime, or one generic spoken clip for every CONFIRMED distance bucket.
+     * Clip name: possible_chime, or one generic spoken clip (VoicePlan.WARN_STOPPED, in the chosen language) for every CONFIRMED distance bucket.
      * The bucket is a coarse range (the backend's wire clipId still says confirmed_NNN), so no clip may state a
      * point distance such as "500 metres": that is more precision than the backend has.
      */
@@ -37,7 +37,7 @@ class AlertHandler(private val inReplayMode: () -> Boolean = { false }) {
     fun hasVoice(a: Alert): Boolean = a.level == "CONFIRMED"
 
     companion object {
-        const val GENERIC_CLIP = "confirmed_generic"
+        const val GENERIC_CLIP = VoicePlan.WARN_STOPPED
         val CLIPS = listOf("possible_chime", GENERIC_CLIP)
     }
 }

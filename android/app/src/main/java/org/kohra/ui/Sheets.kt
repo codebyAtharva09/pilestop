@@ -498,6 +498,7 @@ fun LayersSheetContent(
     controller: MapController, hazardLine: String, corridorIds: List<String>,
     corridorFog: Map<String, CorridorFog>, nowMs: Long,
     appearance: Appearance = Appearance.DEFAULT, canChangeAppearance: Boolean = true, onAppearance: (Appearance) -> Unit = {},
+    voiceLang: String = "en", onVoiceLang: (String) -> Unit = {},
     replay: Boolean = false, decorate: Boolean = false, weatherControls: Boolean = true,
     running: Boolean = true, connected: Boolean = true,
 ) = SheetColumn {
@@ -510,6 +511,11 @@ fun LayersSheetContent(
         }
     }
     if (!canChangeAppearance) Muted("Appearance can be changed only while parked.")
+    SectionTitle("Voice language")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Choice("English", voiceLang != "hi", Modifier.weight(1f)) { onVoiceLang("en") }
+        Choice("हिन्दी", voiceLang == "hi", Modifier.weight(1f)) { onVoiceLang("hi") }
+    }
     SectionTitle("Map type")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Choice("Street map", !controller.satellite, Modifier.weight(1f)) { controller.satellite = false }

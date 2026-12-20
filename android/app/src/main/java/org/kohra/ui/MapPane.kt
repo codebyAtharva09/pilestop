@@ -250,7 +250,11 @@ fun MapPane(
             // no road under the phone for a moment (a junction, a bend): keep the yellow that followed the road; the straight line only when no road was ever known
             snap == null -> yellowOnRoad?.takeIf { nowMs - yellowOnRoadAt < 8_000 } ?: if (yellowOnRoad == null) straight else MapStyle.EMPTY
             else -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                FogAhead.yellowOnRoadGeoJson(st, RoadSnap.pathAhead(roads, snap, st.maxOf { it.toM } + 100.0))
+                val ahead = RoadSnap.pathAhead(roads, snap, st.maxOf { it.toM }.coerceAtLeast(0) + 100.0)
+                // the way back along the same road, for the fog already driven through (it stays yellow)
+                val behindLen = -st.minOf { it.fromM }.coerceAtMost(0)
+                val back = if (behindLen > 0) RoadSnap.pathAhead(roads, snap.copy(forward = !snap.forward, bearingDeg = (snap.bearingDeg + 180.0) % 360.0), behindLen + 100.0) else emptyList()
+                FogAhead.yellowOnRoadGeoJson(st, ahead, back)
             }.also { yellowOnRoad = it; yellowOnRoadAt = nowMs }
         }
         src.setGeoJson(json)
@@ -387,7 +391,7 @@ fun MapPane(
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_STOP)
             ?.setGeoJson(ahead?.let { MapStyle.point(it.stop.lat, it.stop.lon) } ?: MapStyle.EMPTY)
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_AHEAD)
-            ?.setGeoJson(ahead?.let { MapStyle.path(it.path) } ?: MapStyle.EMPTY)
+            ?.setGeoJson(ahead?.takeIf { it.path.size >= 2 }?.let { MapStyle.path(it.path) } ?: MapStyle.EMPTY)
     }
 
     // route choices and pins

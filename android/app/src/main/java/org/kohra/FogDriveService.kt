@@ -86,7 +86,8 @@ class FogDriveService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        player = AlertPlayer(this)
+        player = AlertPlayer(this).also { it.onSpeaking = { v -> FogDriveState.setSpeaking(v) } }
+        scope.launch { FogDriveState.voice.collect { u -> player.speak(u.clips, prefs.voiceLang, u.urgent) } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -367,7 +368,7 @@ class FogDriveService : Service() {
         showAlertNotification(a)
         // a soft chime never cuts off a red warning that is still speaking (the card still updates)
         if (handler.wouldCutOffWarning(a, player.voiceActive)) return
-        player.play(handler.clipFor(a), handler.hasVoice(a)) {
+        player.play(listOf(handler.clipFor(a)), handler.hasVoice(a), prefs.voiceLang) {
             val device = identity?.identityId ?: return@play
             val t4 = networkNow()                                    // already phone clock + offset
             outbox.publish(Topics.ack(device), Messages.ack(a, device, t4, offsetMs, networkLabel(), trialId ?: "live"), 1)   // "live": the Trials table needs a key

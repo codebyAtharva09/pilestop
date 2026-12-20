@@ -43,6 +43,11 @@ class Prefs(ctx: Context) {
         get() = Appearance.fromKey(sp.getString("appearance", null))
         set(v) = sp.edit().putString("appearance", v.key).apply()
 
+    /** The language of the spoken warnings: "en" (default) or "hi". */
+    var voiceLang: String
+        get() = sp.getString("voiceLang", "en").let { if (it == "hi") "hi" else "en" }
+        set(v) = sp.edit().putString("voiceLang", if (v == "hi") "hi" else "en").apply()
+
     var identityId: String?
         get() = sp.getString("identityId", null)
         set(v) = sp.edit().putString("identityId", v).apply()
