@@ -70,7 +70,7 @@ object RoadSnap {
      * junctions where another road line starts within [joinM], taking the smallest turn (at most [maxTurnDeg], so a right-angle bend is followed but a U-turn is not). Stops where the known
      * roads stop. The first point is the snapped position itself.
      */
-    fun pathAhead(roads: List<List<Point>>, from: Snap, lengthM: Double, joinM: Double = 30.0, maxTurnDeg: Double = 135.0): List<Point> {
+    fun pathAhead(roads: List<List<Point>>, from: Snap, lengthM: Double, joinM: Double = 30.0, maxTurnDeg: Double = 135.0, straightDeg: Double = Double.MAX_VALUE): List<Point> {
         val out = ArrayList<Point>(); out.add(from.point)
         var road = from.road; var seg = from.segment; var fwd = from.forward
         var total = 0.0; var steps = 0
@@ -89,6 +89,7 @@ object RoadSnap {
             // the line ends here: carry on to another road line that starts (or passes) within joinM, with the smallest turn
             val outBearing = if (out.size >= 2) HazardGuidance.bearing(out[out.size - 2], end) else from.bearingDeg
             var bestTurn = Double.MAX_VALUE; var bestGap = Double.MAX_VALUE; var bestRoad = -1; var bestSeg = 0; var bestFwd = true
+            val roadsHere = HashSet<Int>()
             val grid = index ?: buildIndex(roads, joinM).also { index = it }
             for (hit in grid.near(end)) {
                 val ri = (hit shr 24).toInt(); val vi = (hit and 0xFFFFFF).toInt()
@@ -96,6 +97,7 @@ object RoadSnap {
                 val other = roads[ri]
                 val gap = len(other[vi], end)
                 if (gap > joinM) continue
+                roadsHere.add(ri)
                 if (vi < other.size - 1) {
                     val t = diff(HazardGuidance.bearing(other[vi], other[vi + 1]), outBearing)
                     if (t < bestTurn || (t == bestTurn && gap < bestGap)) { bestTurn = t; bestGap = gap; bestRoad = ri; bestSeg = vi; bestFwd = true }
@@ -106,6 +108,8 @@ object RoadSnap {
                 }
             }
             if (bestRoad < 0 || bestTurn > maxTurnDeg) break
+            // several roads meet here and none carries straight on: which one the driver takes is not known, so the path stops (it grows once he is past)
+            if (bestTurn > straightDeg && roadsHere.size > 1) break
             val key = bestRoad.toLong() * 1_000_000L + bestSeg * 2 + if (bestFwd) 1 else 0
             if (!seen.add(key)) break
             road = bestRoad; seg = bestSeg; fwd = bestFwd
@@ -208,5 +212,32 @@ object RoadSnap {
         snap(roads, p, headingDeg, maxOffsetM = 90.0, maxTurnDeg = 110.0)?.let { return it }
         val on = project(lastPath, p)?.takeIf { it.offsetM <= holdM } ?: return null
         return Snap(on.point, lastBearing ?: headingDeg ?: 0.0, -1, 0, true, on.offsetM)
+    }
+
+    /**
+     * Cuts [path] where it turns away from the way the vehicle is going: from the first point that is [minDistM] or more from the start and
+     * whose direction from the start differs from [headingDeg] by more than [maxDevDeg]. A slip road or a loop at an interchange turns away at once;
+     * a highway does not. The path simply stops there and grows again as the vehicle drives on (see [extend]).
+     */
+    fun trimToCorridor(path: List<Point>, headingDeg: Double, maxDevDeg: Double = 35.0, minDistM: Double = 150.0, maxBendDeg: Double = 60.0): List<Point> {
+        if (path.size < 2) return path
+        val o = path[0]
+        // a highway does not jog: at the first sharp corner between two real segments the path stops (a jog is another road, an interchange or a cross street)
+        var prevBearing: Double? = null
+        for (i in 1 until path.size) {
+            if (len(path[i - 1], path[i]) < 15.0) continue
+            val b = HazardGuidance.bearing(path[i - 1], path[i])
+            val pb = prevBearing
+            if (pb != null && diff(b, pb) > maxBendDeg) return if (i >= 2) path.subList(0, i) else listOf(path[0])
+            prevBearing = b
+        }
+        for (i in 1 until path.size) {
+            if (len(o, path[i]) < minDistM) continue
+            if (diff(HazardGuidance.bearing(o, path[i]), headingDeg) > maxDevDeg) {
+                // keep the stretch before it
+                return if (i >= 2) path.subList(0, i) else listOf(path[0])
+            }
+        }
+        return path
     }
 }

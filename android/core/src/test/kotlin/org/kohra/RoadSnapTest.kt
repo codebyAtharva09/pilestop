@@ -111,4 +111,30 @@ class RoadSnapTest {
         // a road 80 m away is found by the wide match
         assertNotNull(RoadSnap.snapSticky(listOf(road), Point(13.00072, 79.007), 90.0, emptyList(), null))
     }
+
+    @Test fun `at a junction with no straight way on the path stops, with a lone bend it follows`() {
+        val a = listOf(Point(13.0, 79.0), Point(13.0, 79.01))
+        val bendOnly = listOf(Point(13.0, 79.01), Point(13.01, 79.01))                       // one road, a right angle on
+        val up = listOf(Point(13.0, 79.01), Point(13.01, 79.01)); val down = listOf(Point(13.0, 79.01), Point(12.99, 79.01))
+        val s = RoadSnap.snap(listOf(a, bendOnly), Point(13.0, 79.005), 90.0)!!
+        assertTrue(RoadSnap.length(RoadSnap.pathAhead(listOf(a, bendOnly), s, 3_000.0, straightDeg = 40.0)) > 1_500.0, "a lone bend is followed")
+        val s2 = RoadSnap.snap(listOf(a, up, down), Point(13.0, 79.005), 90.0)!!
+        assertTrue(RoadSnap.length(RoadSnap.pathAhead(listOf(a, up, down), s2, 3_000.0, straightDeg = 40.0)) < 700.0, "two ways, neither straight: stop")
+    }
+
+    @Test fun `a path is cut where it turns away from the way the vehicle goes`() {
+        val straight = listOf(Point(13.0, 79.0), Point(13.0, 79.01), Point(13.0, 79.02))
+        assertEquals(straight, RoadSnap.trimToCorridor(straight, 90.0))
+        val hook = listOf(Point(13.0, 79.0), Point(13.0, 79.005), Point(13.0, 79.01), Point(13.004, 79.0104), Point(13.008, 79.0100))
+        val cut = RoadSnap.trimToCorridor(hook, 90.0)
+        assertTrue(cut.size < hook.size, "the hook is cut off")
+    }
+
+    @Test fun `a path is cut at a jog or a sharp corner`() {
+        val jog = listOf(Point(13.0, 79.0), Point(13.0, 79.005), Point(13.001, 79.005), Point(13.001, 79.01))   // east, north 110 m, east
+        val cut = RoadSnap.trimToCorridor(jog, 90.0)
+        assertEquals(2, cut.size, "stops before the jog")
+        val gentle = listOf(Point(13.0, 79.0), Point(13.0, 79.005), Point(13.0003, 79.01))
+        assertEquals(gentle, RoadSnap.trimToCorridor(gentle, 90.0))
+    }
 }
