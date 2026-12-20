@@ -17,6 +17,14 @@ class VoicePlanTest {
         assertNull(VoicePlan.milestoneDue(400, emptySet()), "400 m is 20 % under 500 m: no clip says that")
     }
 
+    @Test fun `a milestone stepped over between two fixes is still said, once, at the nearest clip`() {
+        assertEquals(300, VoicePlan.milestoneDue(250, setOf(2000, 1000, 500)), "a fast driver can pass the 15 % window")
+        assertEquals(50, VoicePlan.milestoneDue(45, setOf(2000, 1000, 500, 300, 150, 100)))
+        assertNull(VoicePlan.milestoneDue(250, setOf(2000, 1000, 500, 300)), "300 already said: not 150 at 250 m")
+        assertNull(VoicePlan.milestoneDue(150, setOf(2000, 1000, 500, 300, 150)))
+        assertEquals(100, VoicePlan.milestoneDue(90, setOf(2000, 1000, 500, 300, 150)))
+    }
+
     @Test fun `a live warning says the stopped vehicle and the distance, then stop or slow down`() {
         assertEquals(listOf("warn_stopped_dist", "d_500"), VoicePlan.liveWarning(500, stop = false, tooFast = false))
         assertEquals(listOf("warn_stopped_dist", "d_300", "slow_down"), VoicePlan.liveWarning(300, stop = false, tooFast = true))

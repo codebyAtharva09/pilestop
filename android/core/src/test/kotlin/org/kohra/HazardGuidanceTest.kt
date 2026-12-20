@@ -88,6 +88,21 @@ class HazardGuidanceTest {
         assertNull(without.hazardLat); assertNull(without.hazardLon)
         assertNull(Alert.parse("$base,\"hazardLat\":999,\"hazardLon\":80.9}").hazardLat, "an impossible latitude is ignored")
     }
+
+    @Test fun `on a bend the angle alone does not end the warning, only a distance that grows again does`() {
+        // 150 m from the vehicle, the road bends so the heading points away from it: the closest so far was this same distance
+        val d = driver(150.0)
+        assertNotNull(HazardGuidance.compute(d, 270.0, 60.0, hazard, null, closestM = 150.0), "still driving toward it round the bend")
+        assertNotNull(HazardGuidance.compute(d, 270.0, 60.0, hazard, null, closestM = 120.0), "30 m farther than the closest is not yet passed")
+        assertNull(HazardGuidance.compute(d, 270.0, 60.0, hazard, null, closestM = 60.0), "90 m farther than the closest, heading away: passed")
+    }
+
+    @Test fun `fog on the way to the vehicle lowers the recommended speed`() {
+        val clear = assertNotNull(HazardGuidance.compute(driver(3000.0), 90.0, 80.0, hazard, null))
+        val inFog = assertNotNull(HazardGuidance.compute(driver(3000.0), 90.0, 80.0, hazard, null, fogOnWay = FogLevel.MEDIUM))
+        assertTrue(inFog.recommendedKmh <= 60 && inFog.recommendedKmh < clear.recommendedKmh)
+        assertEquals("fog", inFog.limitedBy)
+    }
 }
 
 class HazardGuidanceHeadingTest {

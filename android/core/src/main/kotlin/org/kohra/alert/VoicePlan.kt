@@ -21,17 +21,19 @@ object VoicePlan {
 
     /** Distances (metres) that have a clip, farthest first. */
     val MILESTONES = listOf(2000, 1000, 500, 300, 150, 100, 50)
+    const val MIN_WINDOW_M = 60.0
 
     fun milestoneClip(m: Int): String = when (m) {
         2000 -> "d_2km"; 1000 -> "d_1km"; 500 -> "d_500"; 300 -> "d_300"; 150 -> "d_150"; 100 -> "d_100"; else -> "d_50"
     }
 
     /**
-     * The milestone to announce now, or null. A milestone counts once, when the driver is at it or just inside it (within 15 %), so
-     * "five hundred metres ahead" is never said at 700 m or 300 m.
+     * The milestone to announce now, or null: the nearest one at or beyond the driver, not said yet, when the driver is at it or inside it by
+     * at most 15 % (never less than [MIN_WINDOW_M] m, as a fast driver passes a short window between two fixes). So "five hundred metres ahead"
+     * is never said at 700 m, and "three hundred" is still said at 250 m if no fix fell closer to it.
      */
     fun milestoneDue(distanceM: Int, announced: Set<Int>): Int? =
-        MILESTONES.firstOrNull { it !in announced && distanceM <= it && distanceM >= it * 0.85 }
+        MILESTONES.filter { it >= distanceM }.minOrNull()?.takeIf { it !in announced && distanceM >= it - maxOf(it * 0.15, MIN_WINDOW_M) }
 
     /** "Warning. Stopped vehicle" + "five hundred metres ahead", then "Stop now" at the vehicle or "Slow down" when over the advised speed. */
     fun liveWarning(milestone: Int, stop: Boolean, tooFast: Boolean): List<String> = buildList {
