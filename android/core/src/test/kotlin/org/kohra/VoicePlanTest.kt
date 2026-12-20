@@ -34,13 +34,14 @@ class VoicePlanTest {
     @Test fun `fog levels and languages map to clip names`() {
         assertEquals("fog_high", VoicePlan.fogLevel(FogLevel.HIGH))
         assertEquals("warn_stopped_hi", VoicePlan.resource("warn_stopped", "hi"))
-        assertEquals("warn_stopped_en", VoicePlan.resource("warn_stopped", "en"))
-        assertEquals("warn_stopped_en", VoicePlan.resource("warn_stopped", "anything else"))
+        assertEquals("warn_stopped_hi", VoicePlan.resource("warn_stopped", "en"))
+        assertEquals("warn_stopped_hi", VoicePlan.resource("warn_stopped", "anything else"))
     }
 
-    @Test fun `every clip exists in English and Hindi in the raw folder`() {
+    @Test fun `every clip exists in Hindi in the raw folder, and no English clip is left`() {
         val raw = File(appMainDir, "res/raw")
         val have = raw.listFiles()!!.map { it.nameWithoutExtension }.toSet()
-        for (c in VoicePlan.ALL_CLIPS) for (l in listOf("en", "hi")) assertTrue(VoicePlan.resource(c, l) in have, "missing ${VoicePlan.resource(c, l)}")
+        for (c in VoicePlan.ALL_CLIPS) assertTrue(VoicePlan.resource(c) in have, "missing ${VoicePlan.resource(c)}")
+        assertTrue(have.none { it.endsWith("_en") }, "an English clip is still in res/raw")
     }
 }
