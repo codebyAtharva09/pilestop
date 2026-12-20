@@ -29,8 +29,12 @@ class AlertPlayer(private val ctx: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
     private var focus: AudioFocusRequest? = null
+    /** True from the start of a confirmed warning until its voice clip ends: a soft chime must wait (see AlertHandler.wouldCutOffWarning). */
+    @Volatile var voiceActive = false
+        private set
 
     fun play(clipName: String, withVoice: Boolean, onStarted: () -> Unit) {
+        if (withVoice) voiceActive = true
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(attrs).setAcceptsDelayedFocusGain(false).build()
         focus = req
@@ -57,7 +61,7 @@ class AlertPlayer(private val ctx: Context) {
         ramp(1_000) { mp.setVolume(it, it) }
     }
 
-    private fun abandon() { focus?.let { audio.abandonAudioFocusRequest(it) }; focus = null }
+    private fun abandon() { voiceActive = false; focus?.let { audio.abandonAudioFocusRequest(it) }; focus = null }
 
     private fun ramp(durationMs: Long, set: (Float) -> Unit) {
         val steps = 10

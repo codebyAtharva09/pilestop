@@ -27,6 +27,12 @@ class AlertHandler(private val inReplayMode: () -> Boolean = { false }) {
      */
     fun clipFor(a: Alert): String = if (a.level == "POSSIBLE") "possible_chime" else GENERIC_CLIP
 
+    /**
+     * A soft chime (no voice) must never cut off a red warning that is still speaking: it would take the audio focus and end it early.
+     * A new confirmed warning is let through (it is the same or a more serious message).
+     */
+    fun wouldCutOffWarning(a: Alert, voiceActive: Boolean): Boolean = voiceActive && !hasVoice(a)
+
     /** Only CONFIRMED gets a voice; a single unconfirmed stop is a chime only. */
     fun hasVoice(a: Alert): Boolean = a.level == "CONFIRMED"
 

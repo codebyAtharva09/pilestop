@@ -18,6 +18,8 @@ import kotlin.math.sqrt
  *     (2 m/s^2, wet road, heavy traffic) within the visible distance;
  *  3. the fog level's own ceiling (High 40, Medium 60, Low 80 km/h) and a general ceiling of 100 km/h.
  * All the figures are the project's defaults for review. They are not validated, and not a substitute for the driver's judgement.
+ * Sources: none yet. The formula is the usual reaction-plus-braking stopping distance, s = v*t + v^2/(2b). Other projects quote 2.5 s reaction time
+ * and about 0.35 g friction for Indian road design (IRC:66); that has NOT been checked here, so REACTION_S stays at 2.0 s until someone reads the code and decides.
  */
 object HazardGuidance {
     const val GENERAL_CAP_KMH = 100

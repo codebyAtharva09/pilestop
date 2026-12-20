@@ -56,7 +56,12 @@ class StopDetector(
         val lastFastIdx = fixes.indexOfLast { it.speedKmh >= cfg.preSpeedKmh }
         if (lastFastIdx < 0) return false
         val lastFast = fixes[lastFastIdx]
-        if (f.ts - lastFast.ts > cfg.dropWithinS * 1000) return false
+        // the slow reading must hold for [slowFixesNeeded] fixes in a row: a single glitched speed is not a stop. The 4 s window counts to the
+        // first of them, so the extra fix does not use up the time a real stop has
+        var firstSlow = fixes.size - 1
+        while (firstSlow > 0 && fixes[firstSlow - 1].speedKmh <= cfg.dropToKmh) firstSlow--
+        if (fixes.size - firstSlow != cfg.slowFixesNeeded) return false   // exactly the Nth slow fix: it fires once, not again later in the same stop
+        if (fixes[firstSlow].ts - lastFast.ts > cfg.dropWithinS * 1000) return false
         var i = lastFastIdx
         while (i > 0 && fixes[i - 1].speedKmh >= cfg.preSpeedKmh) i--
         return lastFast.ts - fixes[i].ts >= cfg.preHoldS * 1000

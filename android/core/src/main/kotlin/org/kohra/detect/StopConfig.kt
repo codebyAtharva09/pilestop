@@ -16,6 +16,8 @@ data class StopConfig(
     val consecutiveGoodFixes: Int = 2,
     val exclusionRadiusM: Double = 150.0,
     val cooldownS: Double = 120.0,
+    /** How many slow fixes in a row a drop needs: one glitched speed reading (80, 0, 80) must not count as a stop. Not in the shared file (the backend does not use it). */
+    val slowFixesNeeded: Int = 2,
 ) {
     companion object {
         /** Reads the shared defaults.json; keys that are missing keep the built-in default. */
@@ -36,6 +38,7 @@ data class StopConfig(
                 consecutiveGoodFixes = if (j.has("consecutiveGoodFixes")) j.getInt("consecutiveGoodFixes") else d.consecutiveGoodFixes,
                 exclusionRadiusM = num("exclusionRadiusM", d.exclusionRadiusM),
                 cooldownS = num("cooldownS", d.cooldownS),
+                slowFixesNeeded = d.slowFixesNeeded,
             )
         }
     }
