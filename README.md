@@ -120,10 +120,10 @@ No real-road trial of a phone-only stopped-vehicle warning was found in our rese
 
 One tap on **Start Fog Drive**, then the phone stays quiet until it has something to say.
 
-<img src="docs/img/ui-warning-merged.png" width="240" alt="The red full-screen warning on a real phone: vehicles stopped ahead, the distance counting down">
+<img src="docs/img/ui-latest.png" width="600" alt="Kohra Alert: driving map and warning screen">
 
-*The warning on a real phone, 19 December (replayed drive, live AWS backend). The map, colours and fog layer have
-been refined since; earlier screens are in [docs/img](docs/img).*
+*The current app on a real phone, 20 December. Left: the driving map during a replayed drive. Right: the app's own warning
+preview, marked as synthetic on screen. It is not a warning received from another vehicle.*
 
 What the driver gets:
 
