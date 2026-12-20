@@ -78,6 +78,6 @@ object Legend {
         Entry("corridor", "Supported corridor", "Dashed line: where Kohra Alert gives fog warnings (shape approximate)", Swatch.DASHED_LINE),
         Entry("route", "Navigation route", "Solid blue line", Swatch.SOLID_THICK_LINE),
         Entry("possible", "POSSIBLE incident", "A caution banner only: never a place on the map", Swatch.ADVISORY_BANNER),
-        Entry("confirmed", "CONFIRMED incident", "Red line with a warning sign on an approximate place", Swatch.RED_LINE_SIGN),
+        Entry("confirmed", "CONFIRMED incident", "Red dot on the road at the stopped vehicle, where its position is known; the distance counts down on the card", Swatch.RED_LINE_SIGN),
     )
 }
