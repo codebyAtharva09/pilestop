@@ -151,6 +151,10 @@ fun MapPane(
     // the road the vehicle was last matched to, 800 m of it ahead: when the map's road lines have a gap, the vehicle is kept on this one
     var lastGoodPath by remember { mutableStateOf<List<HazardGuidance.Point>>(emptyList()) }
     var lastGoodBearing by remember { mutableStateOf<Double?>(null) }
+    // which of the road lines are highways (motorway / primary layers of the map), and the steadied answer for the phone's road
+    var lastHighway by remember { mutableStateOf(BooleanArray(0)) }
+    var hwStreak by remember { mutableIntStateOf(0) }
+    var hwCandidate by remember { mutableStateOf<Boolean?>(null) }
     var holdUntil by remember { mutableLongStateOf(0L) }
     var roadsAt by remember { mutableLongStateOf(0L) }
     val anim = remember { MapAnim() }
@@ -292,6 +296,7 @@ fun MapPane(
         val roads = queryRoads(m, view)
         lastSnap = RoadSnap.snapSticky(roads, HazardGuidance.Point(p.lat, p.lon), headingDeg?.toDouble(), lastGoodPath, lastGoodBearing)?.takeIf { it.road >= 0 }
         lastRoads = roads   // the yellow is worked out again from these
+        lastHighway = highwayFlags(m, view, roads)
     }
     // a new fog alert: the map zooms out for about 5 s, showing the phone low on the screen and the fog ahead of it, then follows the phone again
     LaunchedEffect(overviewKey) {
@@ -333,11 +338,20 @@ fun MapPane(
         // 2 s (reading them is the costly part); between those the last ones are used
         val raw = HazardGuidance.Point(p.lat, p.lon)
         val nowMs = System.currentTimeMillis()
-        if (nowMs - roadsAt > 2_000 || lastRoads.isEmpty()) { lastRoads = map?.let { queryRoads(it, view) } ?: emptyList(); roadsAt = nowMs }
+        if (nowMs - roadsAt > 2_000 || lastRoads.isEmpty()) {
+            lastRoads = map?.let { queryRoads(it, view) } ?: emptyList(); roadsAt = nowMs
+            lastHighway = map?.let { highwayFlags(it, view, lastRoads) } ?: BooleanArray(0)
+        }
         val snap = if (headingDeg != null) RoadSnap.snapSticky(lastRoads, raw, headingDeg.toDouble(), lastGoodPath, lastGoodBearing) else null
         // only a match with a road of its own feeds the yellow and the red dot; the kept-on-the-road kind is for drawing the vehicle
         lastSnap = snap?.takeIf { it.road >= 0 }
         if (snap != null && snap.road >= 0) { lastGoodPath = RoadSnap.pathAhead(lastRoads, snap, 3_000.0, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG); lastGoodBearing = snap.bearingDeg; org.kohra.FogDriveState.roadAhead = lastGoodPath }
+        // highway or not: from the road the phone is matched to; a change is believed only after 3 fixes in a row (a junction must not flip it)
+        val hwNow = if (snap != null && snap.road >= 0 && snap.road < lastHighway.size) lastHighway[snap.road] else null
+        if (hwNow != null) {
+            if (hwNow == hwCandidate) hwStreak++ else { hwCandidate = hwNow; hwStreak = 1 }
+            if (hwStreak >= 3 || org.kohra.FogDriveState.onHighway.value == null) { if (org.kohra.FogDriveState.onHighway.value != hwNow) org.kohra.FogDriveState.setOnHighway(hwNow) else org.kohra.FogDriveState.onHighwayAtMs = System.currentTimeMillis() }
+        }
         val shown = if (reliable && snap != null) snap.point else raw
         if (reliable) bearing = UiRules.smoothBearing(bearing, snap?.bearingDeg ?: headingDeg!!.toDouble())
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ACCURACY)?.setGeoJson(
@@ -516,6 +530,24 @@ private val ROAD_LAYERS = arrayOf("road_motorway", "road_motorway_link", "road_p
 /** The road lines the map has drawn in the current view (nothing is asked of any server): used to keep the vehicle and the fog on the road. */
 /** At a line end where several roads meet, the road ahead carries on only through a join that is nearly straight; a lone road is always followed. */
 private const val HIGHWAY_TURN_DEG = 40.0
+
+private val HIGHWAY_LAYERS = arrayOf("road_motorway", "road_motorway_link", "road_primary")
+
+private fun roadKey(line: List<HazardGuidance.Point>): String = line.first().let { a -> line.last().let { b -> "%.6f,%.6f,%.6f,%.6f,%d".format(a.lat, a.lon, b.lat, b.lon, line.size) } }
+
+/** For each road line: is it from a highway layer (the same lines are read again from only those layers and matched by their ends). */
+private fun highwayFlags(m: MapLibreMap, view: MapView, lines: List<List<HazardGuidance.Point>>): BooleanArray {
+    if (view.width == 0 || view.height == 0 || lines.isEmpty()) return BooleanArray(lines.size)
+    val keys = HashSet<String>()
+    for (f in m.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), *HIGHWAY_LAYERS)) {
+        when (val g = f.geometry()) {
+            is LineString -> keys.add(roadKey(g.coordinates().map { HazardGuidance.Point(it.latitude(), it.longitude()) }))
+            is MultiLineString -> g.coordinates().forEach { line -> if (line.isNotEmpty()) keys.add(roadKey(line.map { HazardGuidance.Point(it.latitude(), it.longitude()) })) }
+            else -> {}
+        }
+    }
+    return BooleanArray(lines.size) { lines[it].size >= 2 && roadKey(lines[it]) in keys }
+}
 
 private fun queryRoads(m: MapLibreMap, view: MapView): List<List<HazardGuidance.Point>> {
     if (view.width == 0 || view.height == 0) return emptyList()
