@@ -43,6 +43,14 @@ object FogDriveState {
     private val _alert = MutableStateFlow<AlertShown?>(null)
     /** The road ahead of the vehicle as the map last matched it (set by the map, read by the debug preview so that a synthetic stopped vehicle sits on the road). */
     @Volatile var roadAhead: List<org.kohra.weather.HazardGuidance.Point> = emptyList()
+    /**
+     * Is the phone on a HIGHWAY (motorway or primary road on the map) right now? true / false from the map's road class under the phone, null when
+     * not known (no road matched, or no map on screen). Fog warnings and stop reports are for highways only: only a positive "false" switches them off.
+     */
+    private val _onHighway = MutableStateFlow<Boolean?>(null)
+    val onHighway: StateFlow<Boolean?> = _onHighway
+    @Volatile var onHighwayAtMs: Long = 0L
+    fun setOnHighway(v: Boolean?) { _onHighway.value = v; onHighwayAtMs = System.currentTimeMillis() }
     private val _lastConfirmed = MutableStateFlow<AlertShown?>(null)
     private val _lastPossible = MutableStateFlow<AlertShown?>(null)
     private val _message = MutableStateFlow<String?>(null)
@@ -96,7 +104,7 @@ object FogDriveState {
 
     fun setRunning(v: Boolean) {
         _running.value = v
-        if (!v) { _areaFog.value = null; _fogAhead.value = null; _lastFixAtMs.value = null; _speedKnown.value = false; _speedKmh.value = 0f; _accM.value = null; _sos.value = SosUi.IDLE }
+        if (!v) { _onHighway.value = null; _areaFog.value = null; _fogAhead.value = null; _lastFixAtMs.value = null; _speedKnown.value = false; _speedKmh.value = 0f; _accM.value = null; _sos.value = SosUi.IDLE }
     }
     fun setLocationEnv(permissionGranted: Boolean, locationEnabled: Boolean) { _permissionGranted.value = permissionGranted; _locationEnabled.value = locationEnabled }
     fun setClock(v: ClockHealth.Status) { _clock.value = v }

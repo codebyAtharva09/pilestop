@@ -119,6 +119,8 @@ class FogDriveService : Service() {
             // a stopped vehicle is reported only on a foggy road (the yellow line); a labelled replay is test data and is let through
             stopAllowed = { f ->
                 FogDriveState.replay.value ||
+                    // not on a highway (the map says so, recently): no stop report, even in fog
+                    (!(FogDriveState.onHighway.value == false && System.currentTimeMillis() - FogDriveState.onHighwayAtMs < 60_000L)) &&
                     org.kohra.net.FogAhead.inFogNow(FogDriveState.fogAhead.value, org.kohra.weather.HazardGuidance.Point(f.lat, f.lon), System.currentTimeMillis())
             },
         )

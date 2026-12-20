@@ -270,7 +270,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     val mapSpeed = if (speedUsable) speed else if (now - trailAtMs < 6_000) derivedSpeedKmh else 0f
     val guidanceSynthetic = lastConfirmed?.synthetic == true
     // fog on the way ahead: the nearest foggy stretch in the forecast at 5-20 km ahead, its distance counted down from where it was asked
-    val fogAheadNow = fogAheadRes?.takeIf { running && !org.kohra.net.FogAhead.isStale(it, now) }
+    // fog is for highways only: on a road the map says is not a highway, no fog banner, voice or yellow (unknown counts as a highway, not as a reason to hide)
+    val onHighway by FogDriveState.onHighway.collectAsState()
+    val fogAheadNow = fogAheadRes?.takeIf { running && onHighway != false && !org.kohra.net.FogAhead.isStale(it, now) }
     val nearestFogAhead = fogAheadNow?.let { r -> org.kohra.net.FogAhead.nearestFog(r)?.let { f -> r to f } }
     val fogAheadGeoJson = remember(fogAheadNow) { fogAheadNow?.let { org.kohra.net.FogAhead.yellowGeoJson(it) } ?: org.kohra.geo.MapStyle.EMPTY }
     // the foggy stretches counted from the phone: drawn on the road by the map, and they say how far the fog is (none left once driven through)
@@ -337,6 +339,8 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         val g = guidance ?: return@LaunchedEffect
         if (!running) return@LaunchedEffect
         if (g.stop) { if (!stopSaid) { stopSaid = true; FogDriveState.speak(listOf(org.kohra.alert.VoicePlan.STOP_NOW), urgent = true) }; return@LaunchedEffect }
+        // "Stop now" was the last word about this vehicle: nothing more is said, not even a distance when the car passes it
+        if (stopSaid) return@LaunchedEffect
         val m = org.kohra.alert.VoicePlan.milestoneDue(g.distanceM, announced) ?: return@LaunchedEffect
         announced.add(m); announced.addAll(org.kohra.alert.VoicePlan.MILESTONES.filter { it > m })
         val tNow = System.currentTimeMillis()
