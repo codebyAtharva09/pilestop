@@ -390,6 +390,9 @@ fun MapPane(
     // is known within 300 m of it, and stays where it was reported otherwise
     LaunchedEffect(style, ahead, lastSnap, lastRoads) {
         val s = style ?: return@LaunchedEffect
+        // the road is known (the phone is on it) but the stop point is far beyond the road that is loaded: the dot is not drawn yet, rather than
+        // drawn off the road; the card still counts the distance down, and the dot appears once the road ahead is known
+        var hideFar = false
         val onRoad = ahead?.let { a ->
             val sn = lastSnap
             if (sn == null || lastRoads.isEmpty()) null
@@ -397,10 +400,11 @@ fun MapPane(
                 val stop = HazardGuidance.Point(a.stop.lat, a.stop.lon)
                 val d = HazardGuidance.haversineM(sn.point, stop)
                 RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0)), stop, null, maxOffsetM = 300.0)?.point
+                    .also { if (it == null && d > 600.0) hideFar = true }
             }
         }
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_STOP)
-            ?.setGeoJson(ahead?.let { a -> (onRoad?.let { it.lat to it.lon } ?: (a.stop.lat to a.stop.lon)).let { MapStyle.point(it.first, it.second) } } ?: MapStyle.EMPTY)
+            ?.setGeoJson(ahead?.takeIf { !hideFar }?.let { a -> (onRoad?.let { it.lat to it.lon } ?: (a.stop.lat to a.stop.lon)).let { MapStyle.point(it.first, it.second) } } ?: MapStyle.EMPTY)
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_AHEAD)
             ?.setGeoJson(ahead?.takeIf { it.path.size >= 2 }?.let { MapStyle.path(it.path) } ?: MapStyle.EMPTY)
     }
