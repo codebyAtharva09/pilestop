@@ -386,10 +386,21 @@ fun MapPane(
     }
 
     // a CONFIRMED hazard: the path and the approximate place; nothing for POSSIBLE (ahead is null then)
-    LaunchedEffect(style, ahead) {
+    // the red dot sits ON the road: the stop point is moved onto the road ahead of the phone (the same road line the yellow uses) when that road
+    // is known within 300 m of it, and stays where it was reported otherwise
+    LaunchedEffect(style, ahead, lastSnap, lastRoads) {
         val s = style ?: return@LaunchedEffect
+        val onRoad = ahead?.let { a ->
+            val sn = lastSnap
+            if (sn == null || lastRoads.isEmpty()) null
+            else {
+                val stop = HazardGuidance.Point(a.stop.lat, a.stop.lon)
+                val d = HazardGuidance.haversineM(sn.point, stop)
+                RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0)), stop, null, maxOffsetM = 300.0)?.point
+            }
+        }
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_STOP)
-            ?.setGeoJson(ahead?.let { MapStyle.point(it.stop.lat, it.stop.lon) } ?: MapStyle.EMPTY)
+            ?.setGeoJson(ahead?.let { a -> (onRoad?.let { it.lat to it.lon } ?: (a.stop.lat to a.stop.lon)).let { MapStyle.point(it.first, it.second) } } ?: MapStyle.EMPTY)
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_AHEAD)
             ?.setGeoJson(ahead?.takeIf { it.path.size >= 2 }?.let { MapStyle.path(it.path) } ?: MapStyle.EMPTY)
     }
