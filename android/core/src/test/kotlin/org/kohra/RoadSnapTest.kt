@@ -80,4 +80,18 @@ class RoadSnapTest {
         val s = assertNotNull(RoadSnap.snap(listOf(diagonal, main), east(0.0, 0.0), 2.0, maxOffsetM = 35.0, maxTurnDeg = 70.0))
         assertEquals(1, s.road, "the main road (north) is the one being driven, not the crossing diagonal")
     }
+
+    @Test fun `a latched path is only ever extended and the vehicle is found on it`() {
+        val a = Point(13.0, 79.0); val b = Point(13.0, 79.01); val c = Point(13.0, 79.02)
+        val latched = listOf(a, b)
+        val ahead = listOf(Point(13.0, 79.005), b, c)
+        val grown = RoadSnap.extend(latched, ahead)
+        assertEquals(listOf(a, b, c), grown)
+        // the same road seen again changes nothing; a road that does not run through the end changes nothing
+        assertEquals(grown, RoadSnap.extend(grown, ahead))
+        assertEquals(latched, RoadSnap.extend(latched, listOf(Point(13.1, 79.0), Point(13.1, 79.01))))
+        val on = RoadSnap.project(grown, Point(13.00005, 79.012))!!
+        assertTrue(on.offsetM < 10.0)
+        assertTrue(on.alongM > 1_200 && on.alongM < 1_400, "along ${on.alongM}")
+    }
 }

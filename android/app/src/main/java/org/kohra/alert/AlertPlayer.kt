@@ -68,20 +68,30 @@ class AlertPlayer(private val ctx: Context) {
     }
 
     /** Advice in the driver's language; skipped while a warning is speaking. Safe to call from any thread. */
-    fun speak(clips: List<String>, lang: String, urgent: Boolean = false) = main.post {
+    fun speak(clips: List<String>, lang: String, urgent: Boolean = false): Boolean = main.post {
         if (voiceActive) return@post
-        if (!urgent && advice != null) return@post   // something is being said: this can wait (and is dropped)
         val ids = resolve(clips, lang)
         if (ids.isEmpty()) return@post
+        // something is being said: this one waits its turn (the latest waiting one is kept), it is not lost
+        if (!urgent && advice != null) { pendingAdvice = clips to lang; return@post }
         stopAdvice()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(guideAttrs).setAcceptsDelayedFocusGain(false).build()
         guideFocus = req
         audio.requestAudioFocus(req)
-        advice = Chain(ids, guideAttrs, rampUp = false) { releaseGuideFocus() }.also { it.next() }
+        var self: Chain? = null
+        self = Chain(ids, guideAttrs, rampUp = false) {
+            // finished: it is no longer "being said", and whatever waited is said now
+            if (advice === self) advice = null
+            releaseGuideFocus()
+            pendingAdvice?.let { (c, l) -> pendingAdvice = null; speak(c, l) }
+        }
+        advice = self
+        self.next()
     }
+    private var pendingAdvice: Pair<List<String>, String>? = null
 
-    private fun stopAdvice() { advice?.cancel(); advice = null; releaseGuideFocus() }
+    private fun stopAdvice() { advice?.cancel(); advice = null; pendingAdvice = null; releaseGuideFocus() }
     private fun releaseGuideFocus() { guideFocus?.let { audio.abandonAudioFocusRequest(it) }; guideFocus = null }
 
     private fun resolve(clips: List<String>, lang: String): List<Int> = clips.mapNotNull { c ->
@@ -100,6 +110,7 @@ class AlertPlayer(private val ctx: Context) {
             if (i == 0) onSpeaking?.invoke(true)
             if (i >= ids.size) { onSpeaking?.invoke(false); onDone(); return }
             val first = i == 0
+            runCatching { android.util.Log.d("KohraVoice", "play " + ctx.resources.getResourceEntryName(ids[i])) }   // clip name only
             val m = MediaPlayer.create(ctx, ids[i++], a, audio.generateAudioSessionId()) ?: run { next(); return }
             mp = m
             m.setOnCompletionListener { it.release(); mp = null; next() }

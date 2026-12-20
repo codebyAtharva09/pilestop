@@ -158,4 +158,43 @@ object RoadSnap {
         }
         return if (out.size >= 2) out else emptyList()
     }
+
+    /** Where [p] falls on [path]: [alongM] from the start of the path, [offsetM] from the line, and the point on it. */
+    data class OnPath(val alongM: Double, val offsetM: Double, val point: Point)
+
+    /** The nearest point of [path] to [p] (null for a path under two points). */
+    fun project(path: List<Point>, p: Point): OnPath? {
+        if (path.size < 2) return null
+        val kx = M_PER_DEG * cos(Math.toRadians(p.lat))
+        var best: OnPath? = null; var acc = 0.0
+        for (i in 0 until path.size - 1) {
+            val a = path[i]; val b = path[i + 1]
+            val ax = (a.lon - p.lon) * kx; val ay = (a.lat - p.lat) * M_PER_DEG
+            val bx = (b.lon - p.lon) * kx; val by = (b.lat - p.lat) * M_PER_DEG
+            val dx = bx - ax; val dy = by - ay; val l2 = dx * dx + dy * dy
+            val segLen = len(a, b)
+            if (l2 >= 1e-6) {
+                val t = (-(ax * dx + ay * dy) / l2).coerceIn(0.0, 1.0)
+                val off = hypot(ax + t * dx, ay + t * dy)
+                if (best == null || off < best.offsetM) best = OnPath(acc + t * segLen, off, Point(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon)))
+            }
+            acc += segLen
+        }
+        return best
+    }
+
+    /**
+     * Grows a road path that has been drawn once ([latched]) with the road [ahead] of the vehicle, without ever changing what is already
+     * there: only the part of [ahead] beyond the end of [latched] is added, and only when [ahead] runs through the end of [latched]
+     * (within [joinM]). This is what keeps a yellow line or a red dot from jumping when the map loads other tiles or the position wobbles.
+     */
+    fun extend(latched: List<Point>, ahead: List<Point>, joinM: Double = 30.0): List<Point> {
+        if (latched.size < 2 || ahead.size < 2) return latched
+        val end = latched.last()
+        val i = ahead.indexOfFirst { len(it, end) <= joinM }
+        if (i < 0) return latched
+        // the first vertex of [ahead] beyond the join that is really further on
+        val tail = ahead.drop(i + 1)
+        return if (tail.isEmpty()) latched else latched + tail
+    }
 }
