@@ -330,6 +330,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     // the stopped vehicle's distance by milestones (2 km ... 50 m, each once, only at the real distance), then STOP at the vehicle
     val announced = remember { mutableSetOf<Int>() }
     var stopSaid by remember { mutableStateOf(false) }
+    val lastMilestoneAt = remember { longArrayOf(0L) }
     LaunchedEffect(lastConfirmed?.alert?.alertId) { announced.clear(); stopSaid = false }
     val gDist = guidance?.distanceM
     LaunchedEffect(gDist, guidance?.stop) {
@@ -338,7 +339,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         if (g.stop) { if (!stopSaid) { stopSaid = true; FogDriveState.speak(listOf(org.kohra.alert.VoicePlan.STOP_NOW), urgent = true) }; return@LaunchedEffect }
         val m = org.kohra.alert.VoicePlan.milestoneDue(g.distanceM, announced) ?: return@LaunchedEffect
         announced.add(m); announced.addAll(org.kohra.alert.VoicePlan.MILESTONES.filter { it > m })
-        FogDriveState.speak(org.kohra.alert.VoicePlan.liveWarning(m, false, g.tooFast), urgent = true)
+        val tNow = System.currentTimeMillis()
+        FogDriveState.speak(org.kohra.alert.VoicePlan.liveWarning(m, false, g.tooFast, withOpener = tNow - lastMilestoneAt[0] > 12_000L), urgent = true)
+        lastMilestoneAt[0] = tNow
     }
     // the satellite signal: said when it is lost and when it is back
     var wasLive by remember { mutableStateOf<Boolean?>(null) }

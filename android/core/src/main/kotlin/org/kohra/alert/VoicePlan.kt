@@ -36,8 +36,10 @@ object VoicePlan {
         MILESTONES.filter { it >= distanceM }.minOrNull()?.takeIf { it !in announced && distanceM >= it - maxOf(it * 0.15, MIN_WINDOW_M) }
 
     /** "Warning. Stopped vehicle" + "five hundred metres ahead", then "Stop now" at the vehicle or "Slow down" when over the advised speed. */
-    fun liveWarning(milestone: Int, stop: Boolean, tooFast: Boolean): List<String> = buildList {
-        add(WARN_STOPPED_DIST); add(milestoneClip(milestone))
+    fun liveWarning(milestone: Int, stop: Boolean, tooFast: Boolean, withOpener: Boolean = true): List<String> = buildList {
+        // a fast driver is given the next distance before the last one has finished: then only the distance is said, not the opening words again
+        if (withOpener) add(WARN_STOPPED_DIST)
+        add(milestoneClip(milestone))
         if (stop) add(STOP_NOW) else if (tooFast) add(SLOW_DOWN)
     }
 

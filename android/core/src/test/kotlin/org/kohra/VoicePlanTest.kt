@@ -44,4 +44,9 @@ class VoicePlanTest {
         for (c in VoicePlan.ALL_CLIPS) assertTrue(VoicePlan.resource(c) in have, "missing ${VoicePlan.resource(c)}")
         assertTrue(have.none { it.endsWith("_en") }, "an English clip is still in res/raw")
     }
+
+    @Test fun `close milestones skip the opening words`() {
+        assertEquals(listOf("d_150"), VoicePlan.liveWarning(150, stop = false, tooFast = false, withOpener = false))
+        assertEquals(listOf("d_100", "slow_down"), VoicePlan.liveWarning(100, stop = false, tooFast = true, withOpener = false))
+    }
 }
