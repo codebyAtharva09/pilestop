@@ -197,4 +197,16 @@ object RoadSnap {
         val tail = ahead.drop(i + 1)
         return if (tail.isEmpty()) latched else latched + tail
     }
+
+    /**
+     * [snap] that does not give up: a strict match first, then a wider one (a road line the map drew simplified or a little off), and then the
+     * road the vehicle was last on ([lastPath], the road ahead of its last good match): the vehicle is kept ON that road for as long as the
+     * position stays within [holdM] of it. The third kind has no road index ([Snap.road] is -1): it is for drawing the vehicle only.
+     */
+    fun snapSticky(roads: List<List<Point>>, p: Point, headingDeg: Double?, lastPath: List<Point>, lastBearing: Double?, holdM: Double = 150.0): Snap? {
+        snap(roads, p, headingDeg, maxOffsetM = 35.0, maxTurnDeg = 70.0)?.let { return it }
+        snap(roads, p, headingDeg, maxOffsetM = 90.0, maxTurnDeg = 110.0)?.let { return it }
+        val on = project(lastPath, p)?.takeIf { it.offsetM <= holdM } ?: return null
+        return Snap(on.point, lastBearing ?: headingDeg ?: 0.0, -1, 0, true, on.offsetM)
+    }
 }

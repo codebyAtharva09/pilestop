@@ -94,4 +94,21 @@ class RoadSnapTest {
         assertTrue(on.offsetM < 10.0)
         assertTrue(on.alongM > 1_200 && on.alongM < 1_400, "along ${on.alongM}")
     }
+
+    @Test fun `the vehicle is kept on its road through a gap in the road lines, and let go when it really leaves`() {
+        val road = listOf(Point(13.0, 79.0), Point(13.0, 79.02))
+        val p = Point(13.0, 79.005)
+        val first = RoadSnap.snapSticky(listOf(road), p, 90.0, emptyList(), null)!!
+        assertTrue(first.road >= 0)
+        val path = RoadSnap.pathAhead(listOf(road), first, 800.0)
+        // the map now has no road lines here at all (a tile gap), and the position is 60 m beside the road
+        val beside = Point(13.00054, 79.007)
+        val kept = RoadSnap.snapSticky(emptyList(), beside, 90.0, path, first.bearingDeg)!!
+        assertTrue(kept.road < 0 && kept.offsetM > 50.0)
+        assertTrue(Math.abs(kept.point.lat - 13.0) < 0.00002, "the shown point is on the road line")
+        // far from it (a different place): not held
+        assertNull(RoadSnap.snapSticky(emptyList(), Point(13.01, 79.007), 90.0, path, first.bearingDeg))
+        // a road 80 m away is found by the wide match
+        assertNotNull(RoadSnap.snapSticky(listOf(road), Point(13.00072, 79.007), 90.0, emptyList(), null))
+    }
 }

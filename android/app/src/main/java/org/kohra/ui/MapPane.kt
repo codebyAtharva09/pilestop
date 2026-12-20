@@ -148,6 +148,9 @@ fun MapPane(
     // the roads the map has drawn around the phone, and where the phone is on them; the wide fog view holds the camera for a few seconds
     var lastRoads by remember { mutableStateOf<List<List<HazardGuidance.Point>>>(emptyList()) }
     var lastSnap by remember { mutableStateOf<RoadSnap.Snap?>(null) }
+    // the road the vehicle was last matched to, 800 m of it ahead: when the map's road lines have a gap, the vehicle is kept on this one
+    var lastGoodPath by remember { mutableStateOf<List<HazardGuidance.Point>>(emptyList()) }
+    var lastGoodBearing by remember { mutableStateOf<Double?>(null) }
     var holdUntil by remember { mutableLongStateOf(0L) }
     var roadsAt by remember { mutableLongStateOf(0L) }
     val anim = remember { MapAnim() }
@@ -283,7 +286,7 @@ fun MapPane(
         val p = position ?: return@LaunchedEffect
         if (stretchesNow.isEmpty()) return@LaunchedEffect
         val roads = queryRoads(m, view)
-        lastSnap = RoadSnap.snap(roads, HazardGuidance.Point(p.lat, p.lon), headingDeg?.toDouble(), maxOffsetM = 35.0, maxTurnDeg = 70.0)
+        lastSnap = RoadSnap.snapSticky(roads, HazardGuidance.Point(p.lat, p.lon), headingDeg?.toDouble(), lastGoodPath, lastGoodBearing)?.takeIf { it.road >= 0 }
         lastRoads = roads   // the yellow is worked out again from these
     }
     // a new fog alert: the map zooms out for about 5 s, showing the phone low on the screen and the fog ahead of it, then follows the phone again
@@ -327,8 +330,10 @@ fun MapPane(
         val raw = HazardGuidance.Point(p.lat, p.lon)
         val nowMs = System.currentTimeMillis()
         if (nowMs - roadsAt > 2_000 || lastRoads.isEmpty()) { lastRoads = map?.let { queryRoads(it, view) } ?: emptyList(); roadsAt = nowMs }
-        val snap = if (headingDeg != null) RoadSnap.snap(lastRoads, raw, headingDeg.toDouble(), maxOffsetM = 35.0, maxTurnDeg = 70.0) else null
-        lastSnap = snap
+        val snap = if (headingDeg != null) RoadSnap.snapSticky(lastRoads, raw, headingDeg.toDouble(), lastGoodPath, lastGoodBearing) else null
+        // only a match with a road of its own feeds the yellow and the red dot; the kept-on-the-road kind is for drawing the vehicle
+        lastSnap = snap?.takeIf { it.road >= 0 }
+        if (snap != null && snap.road >= 0) { lastGoodPath = RoadSnap.pathAhead(lastRoads, snap, 3_000.0); lastGoodBearing = snap.bearingDeg; org.kohra.FogDriveState.roadAhead = lastGoodPath }
         val shown = if (reliable && snap != null) snap.point else raw
         if (reliable) bearing = UiRules.smoothBearing(bearing, snap?.bearingDeg ?: headingDeg!!.toDouble())
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ACCURACY)?.setGeoJson(
@@ -418,6 +423,7 @@ fun MapPane(
             if (sn != null && lastRoads.isNotEmpty()) {
                 val d = HazardGuidance.haversineM(sn.point, stop)
                 dotPoint = RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0)), stop, null, maxOffsetM = 300.0)?.point
+                    ?: lastGoodPath.takeIf { it.size >= 2 }?.let { RoadSnap.project(it, stop) }?.takeIf { it.offsetM <= 300.0 }?.point
                     ?: fogPath.takeIf { it.size >= 2 }?.let { RoadSnap.project(it, stop) }?.takeIf { it.offsetM <= 300.0 }?.point
             }
         }

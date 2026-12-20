@@ -41,6 +41,8 @@ object FogDriveState {
     private val _lastConnectedMs = MutableStateFlow<Long?>(null)
     private val _clockOffsetMs = MutableStateFlow<Long?>(null)
     private val _alert = MutableStateFlow<AlertShown?>(null)
+    /** The road ahead of the vehicle as the map last matched it (set by the map, read by the debug preview so that a synthetic stopped vehicle sits on the road). */
+    @Volatile var roadAhead: List<org.kohra.weather.HazardGuidance.Point> = emptyList()
     private val _lastConfirmed = MutableStateFlow<AlertShown?>(null)
     private val _lastPossible = MutableStateFlow<AlertShown?>(null)
     private val _message = MutableStateFlow<String?>(null)
