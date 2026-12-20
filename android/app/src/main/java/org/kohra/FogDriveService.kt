@@ -267,7 +267,7 @@ class FogDriveService : Service() {
         var testHeading = 0.0
         while (scope.isActive) {
             val p = FogDriveState.position.value
-            if (p != null && !FogDriveState.replay.value) {
+            if (p != null && (!FogDriveState.replay.value || (debuggable && prefs.testFogAheadM > 0))) {   // a replay asks for no forecast, except the debug test fog
                 val cur = org.kohra.weather.HazardGuidance.Point(p.lat, p.lon)
                 val pv = prev
                 if (pv == null) prev = cur
