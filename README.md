@@ -10,6 +10,8 @@ warning, a full-screen distance that counts down, and a recommended speed that f
 ![CDK](https://img.shields.io/badge/infrastructure-AWS%20CDK-ff9900)
 ![Android](https://img.shields.io/badge/app-Android%20(Kotlin)-3ddc84)
 
+**▶ [Watch the demo video (under 3 minutes)](https://youtu.be/SZddgyU6Xd0)** · **Team Regnum Carya:** Atharva Sarde (leader), Mrudula Gharat, Rajguru Chiwate, Sanket Deka
+
 Built for **WeMakeDevs x AWS Winter Hacks** (17-20 December 2026). *Kohra* is Hindi for fog.
 **Advisory only:** it does not replace safe driving and can miss stops. The demo drives are replayed, and nothing has
 been tested in a moving vehicle (see [What is real and what is simulated](#what-is-real-and-what-is-simulated)).
@@ -72,7 +74,8 @@ were not ready to show were switched off rather than left half-working (turn-by-
 826 automated tests passing in CI, and scripts that check the live stack.
 
 **05 · The demo video.** *Three minutes: what it does, who it is for, where AWS fits.*
-Linked in the submission form. The script it follows: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md).
+**[Watch it on YouTube](https://youtu.be/SZddgyU6Xd0).** The warning screen in the video is the app's own preview, and it
+says so on screen. The script it follows: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md).
 
 ---
 
@@ -348,7 +351,6 @@ the public API at 5 requests a second. Remove everything with `cd infra && npx c
 The hackathon rules ask for every AI coding tool the team used, listed truthfully.
 
 - **Claude Code** (Anthropic): used to write much of the code, tests and documentation in this repository.
-- *Each team member adds any other tool they used, before submission.*
 
 The commit author names were assigned in rotation, so they do not show who wrote a change. What each person did is in
 [submission/WRITEUP.md](submission/WRITEUP.md), written by that person.
