@@ -258,14 +258,18 @@ fun MapPane(
             else -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val need = st.maxOf { it.toM }.coerceAtLeast(0) + 100.0
                 var path = fogPath
-                // is the phone still on the road drawn before? (a wide margin: a GPS fix wanders)
-                var on = if (path.size >= 2 && me != null) RoadSnap.project(path, me)?.takeIf { it.offsetM <= 60.0 } else null
+                // is the phone still on the road drawn before? Judged by where the phone is ON THE ROAD (the matched point, a few metres) with a tight
+                // margin, so a path that took another branch at a junction is dropped as soon as the phone is not on it; only with no road match
+                // (a gap in the map's road lines) the raw fix is used, with a wider margin because a GPS fix wanders
+                val probe = snap?.point ?: me
+                val margin = if (snap != null) 20.0 else 60.0
+                var on = if (path.size >= 2 && probe != null) RoadSnap.project(path, probe)?.takeIf { it.offsetM <= margin } else null
                 if (on == null && snap != null) {
                     // a new road (first fog, or the driver turned off the old one): start from the road under the phone
-                    path = RoadSnap.pathAhead(roads, snap, need); on = RoadSnap.project(path, snap.point)
+                    path = RoadSnap.trimToCorridor(RoadSnap.pathAhead(roads, snap, need, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG), snap.bearingDeg, 45.0, 60.0); on = RoadSnap.project(path, snap.point)
                 } else if (on != null && snap != null && RoadSnap.length(path) - on.alongM < need) {
                     // the known road now reaches further than the drawn one: add only what is beyond it
-                    path = RoadSnap.extend(path, RoadSnap.pathAhead(roads, snap, need)); on = RoadSnap.project(path, me!!)
+                    path = RoadSnap.extend(path, RoadSnap.trimToCorridor(RoadSnap.pathAhead(roads, snap, need, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG), snap.bearingDeg, 45.0, 60.0)); on = RoadSnap.project(path, probe!!)
                 }
                 if (on == null || path.size < 2) {
                     // no road known at all: the straight line, only while no road has ever been drawn; a drawn one is never replaced by a guess
@@ -333,7 +337,7 @@ fun MapPane(
         val snap = if (headingDeg != null) RoadSnap.snapSticky(lastRoads, raw, headingDeg.toDouble(), lastGoodPath, lastGoodBearing) else null
         // only a match with a road of its own feeds the yellow and the red dot; the kept-on-the-road kind is for drawing the vehicle
         lastSnap = snap?.takeIf { it.road >= 0 }
-        if (snap != null && snap.road >= 0) { lastGoodPath = RoadSnap.pathAhead(lastRoads, snap, 3_000.0); lastGoodBearing = snap.bearingDeg; org.kohra.FogDriveState.roadAhead = lastGoodPath }
+        if (snap != null && snap.road >= 0) { lastGoodPath = RoadSnap.pathAhead(lastRoads, snap, 3_000.0, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG); lastGoodBearing = snap.bearingDeg; org.kohra.FogDriveState.roadAhead = lastGoodPath }
         val shown = if (reliable && snap != null) snap.point else raw
         if (reliable) bearing = UiRules.smoothBearing(bearing, snap?.bearingDeg ?: headingDeg!!.toDouble())
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_ACCURACY)?.setGeoJson(
@@ -422,7 +426,7 @@ fun MapPane(
             val stop = HazardGuidance.Point(ahead.stop.lat, ahead.stop.lon)
             if (sn != null && lastRoads.isNotEmpty()) {
                 val d = HazardGuidance.haversineM(sn.point, stop)
-                dotPoint = RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0)), stop, null, maxOffsetM = 300.0)?.point
+                dotPoint = RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG)), stop, null, maxOffsetM = 300.0)?.point
                     ?: lastGoodPath.takeIf { it.size >= 2 }?.let { RoadSnap.project(it, stop) }?.takeIf { it.offsetM <= 300.0 }?.point
                     ?: fogPath.takeIf { it.size >= 2 }?.let { RoadSnap.project(it, stop) }?.takeIf { it.offsetM <= 300.0 }?.point
             }
@@ -510,6 +514,9 @@ private class MapAnim {
 private val ROAD_LAYERS = arrayOf("road_motorway", "road_motorway_link", "road_primary", "road_secondary", "road_minor", "road_service")
 
 /** The road lines the map has drawn in the current view (nothing is asked of any server): used to keep the vehicle and the fog on the road. */
+/** At a line end where several roads meet, the road ahead carries on only through a join that is nearly straight; a lone road is always followed. */
+private const val HIGHWAY_TURN_DEG = 40.0
+
 private fun queryRoads(m: MapLibreMap, view: MapView): List<List<HazardGuidance.Point>> {
     if (view.width == 0 || view.height == 0) return emptyList()
     val out = ArrayList<List<HazardGuidance.Point>>()
