@@ -34,6 +34,10 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putBoolean("simulatedOnly", v).apply()
 
     /** Debug builds only: keep every message about this device (position, stops, SOS, acknowledgements) on the phone, never sent to AWS. */
+    /** Debug builds only: a labelled TEST fog zone starting this many metres ahead of where Fog Drive was started (0 = off, the real forecast). */
+    var testFogAheadM: Int
+        get() = sp.getInt("testFogAheadM", 0)
+        set(v) = sp.edit().putInt("testFogAheadM", v).apply()
     var telemetryOff: Boolean
         get() = sp.getBoolean("telemetryOff", false)
         set(v) = sp.edit().putBoolean("telemetryOff", v).apply()

@@ -263,6 +263,7 @@ class FogDriveService : Service() {
         var prev: org.kohra.weather.HazardGuidance.Point? = null
         var derived: Double? = null
         var retryAt = 0L
+        var testZone: org.kohra.weather.HazardGuidance.Point? = null
         while (scope.isActive) {
             val p = FogDriveState.position.value
             if (p != null && !FogDriveState.replay.value) {
@@ -279,8 +280,16 @@ class FogDriveService : Service() {
                             run { val d = Math.abs(l.headingDeg - heading) % 360; (if (d > 180) 360 - d else d) > 45 })
                 ) {
                     val samples = org.kohra.net.FogAhead.samples(cur, heading)
-                    val body = withContext(Dispatchers.IO) { fetchForecastUrl(org.kohra.net.FogAhead.url(samples)) }
-                    val readings = body?.let { org.kohra.net.FogAhead.parse(it, samples, System.currentTimeMillis()) }
+                    val testM = if (debuggable) prefs.testFogAheadM else 0
+                    val readings = if (testM > 0) {
+                        // TEST ONLY (debug build, switched on by hand): a dense-fog zone 3 km long, fixed on the map from the first reading, so driving
+                        // toward it shows the real fog-ahead card, yellow line and voice. Not a forecast; never sent anywhere.
+                        val z = testZone ?: org.kohra.net.FogAhead.destination(cur, heading, testM + 1500.0).also { testZone = it }
+                        samples.map { s -> org.kohra.net.FogAhead.Reading(s.distanceM, s.point, if (org.kohra.weather.HazardGuidance.haversineM(s.point, z) <= 1500.0) 300 else 8000) }
+                    } else {
+                        val body = withContext(Dispatchers.IO) { fetchForecastUrl(org.kohra.net.FogAhead.url(samples)) }
+                        body?.let { org.kohra.net.FogAhead.parse(it, samples, System.currentTimeMillis()) }
+                    }
                     if (readings != null) {
                         last = org.kohra.net.FogAhead.Result(cur, heading, readings, System.currentTimeMillis()); FogDriveState.setFogAhead(last)
                     } else retryAt = now + 60_000L
