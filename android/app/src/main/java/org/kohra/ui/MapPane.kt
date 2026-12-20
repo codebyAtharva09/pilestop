@@ -153,6 +153,7 @@ fun MapPane(
     var lastGoodBearing by remember { mutableStateOf<Double?>(null) }
     // which of the road lines are highways (motorway / primary layers of the map), and the steadied answer for the phone's road
     var lastHighway by remember { mutableStateOf(BooleanArray(0)) }
+    var lastMain by remember { mutableStateOf(BooleanArray(0)) }   // the main carriageways only (no slip roads, no cross streets): paths for the yellow follow these
     var hwStreak by remember { mutableIntStateOf(0) }
     var hwCandidate by remember { mutableStateOf<Boolean?>(null) }
     var holdUntil by remember { mutableLongStateOf(0L) }
@@ -270,10 +271,12 @@ fun MapPane(
                 var on = if (path.size >= 2 && probe != null) RoadSnap.project(path, probe)?.takeIf { it.offsetM <= margin } else null
                 if (on == null && snap != null) {
                     // a new road (first fog, or the driver turned off the old one): start from the road under the phone
-                    path = RoadSnap.trimToCorridor(RoadSnap.pathAhead(roads, snap, need, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG), snap.bearingDeg, 45.0, 60.0); on = RoadSnap.project(path, snap.point)
+                    val (pr, ps) = mainOnly(roads, lastMain, snap)
+                    path = RoadSnap.trimToCorridor(RoadSnap.pathAhead(pr, ps, need, maxTurnDeg = 70.0, straightDeg = if (pr !== roads) Double.MAX_VALUE else HIGHWAY_TURN_DEG), ps.bearingDeg, 75.0, 60.0, 75.0); on = RoadSnap.project(path, snap.point)
                 } else if (on != null && snap != null && RoadSnap.length(path) - on.alongM < need) {
                     // the known road now reaches further than the drawn one: add only what is beyond it
-                    path = RoadSnap.extend(path, RoadSnap.trimToCorridor(RoadSnap.pathAhead(roads, snap, need, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG), snap.bearingDeg, 45.0, 60.0)); on = RoadSnap.project(path, probe!!)
+                    val (pr, ps) = mainOnly(roads, lastMain, snap)
+                    path = RoadSnap.extend(path, RoadSnap.trimToCorridor(RoadSnap.pathAhead(pr, ps, need, maxTurnDeg = 70.0, straightDeg = if (pr !== roads) Double.MAX_VALUE else HIGHWAY_TURN_DEG), ps.bearingDeg, 75.0, 60.0, 75.0)); on = RoadSnap.project(path, probe!!)
                 }
                 if (on == null || path.size < 2) {
                     // no road known at all: the straight line, only while no road has ever been drawn; a drawn one is never replaced by a guess
@@ -296,7 +299,13 @@ fun MapPane(
         val roads = queryRoads(m, view)
         lastSnap = RoadSnap.snapSticky(roads, HazardGuidance.Point(p.lat, p.lon), headingDeg?.toDouble(), lastGoodPath, lastGoodBearing)?.takeIf { it.road >= 0 }
         lastRoads = roads   // the yellow is worked out again from these
-        lastHighway = highwayFlags(m, view, roads)
+        lastHighway = highwayFlags(m, view, roads, HIGHWAY_LAYERS)
+        lastMain = highwayFlags(m, view, roads, MAIN_LAYERS)
+    }
+    // driving, the map goes back to following the vehicle 8 s after a touch moved it: a driver must not be left looking at an empty map
+    val movingFast = speedKmh >= 10f
+    LaunchedEffect(controller.follow, movingFast) {
+        if (!controller.follow && movingFast) { kotlinx.coroutines.delay(8_000); if (!controller.follow) controller.recenter() }
     }
     // a new fog alert: the map zooms out for about 5 s, showing the phone low on the screen and the fog ahead of it, then follows the phone again
     LaunchedEffect(overviewKey) {
@@ -340,12 +349,13 @@ fun MapPane(
         val nowMs = System.currentTimeMillis()
         if (nowMs - roadsAt > 2_000 || lastRoads.isEmpty()) {
             lastRoads = map?.let { queryRoads(it, view) } ?: emptyList(); roadsAt = nowMs
-            lastHighway = map?.let { highwayFlags(it, view, lastRoads) } ?: BooleanArray(0)
+            lastHighway = map?.let { highwayFlags(it, view, lastRoads, HIGHWAY_LAYERS) } ?: BooleanArray(0)
+            lastMain = map?.let { highwayFlags(it, view, lastRoads, MAIN_LAYERS) } ?: BooleanArray(0)
         }
         val snap = if (headingDeg != null) RoadSnap.snapSticky(lastRoads, raw, headingDeg.toDouble(), lastGoodPath, lastGoodBearing) else null
         // only a match with a road of its own feeds the yellow and the red dot; the kept-on-the-road kind is for drawing the vehicle
         lastSnap = snap?.takeIf { it.road >= 0 }
-        if (snap != null && snap.road >= 0) { lastGoodPath = RoadSnap.pathAhead(lastRoads, snap, 3_000.0, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG); lastGoodBearing = snap.bearingDeg; org.kohra.FogDriveState.roadAhead = lastGoodPath }
+        if (snap != null && snap.road >= 0) { lastGoodPath = mainOnly(lastRoads, lastMain, snap).let { (pr, ps) -> RoadSnap.pathAhead(pr, ps, 3_000.0, maxTurnDeg = 70.0, straightDeg = if (pr !== lastRoads) Double.MAX_VALUE else HIGHWAY_TURN_DEG) }; lastGoodBearing = snap.bearingDeg; org.kohra.FogDriveState.roadAhead = lastGoodPath }
         // highway or not: from the road the phone is matched to; a change is believed only after 3 fixes in a row (a junction must not flip it)
         val hwNow = if (snap != null && snap.road >= 0 && snap.road < lastHighway.size) lastHighway[snap.road] else null
         if (hwNow != null) {
@@ -443,6 +453,8 @@ fun MapPane(
                 dotPoint = RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0, maxTurnDeg = 70.0, straightDeg = HIGHWAY_TURN_DEG)), stop, null, maxOffsetM = 300.0)?.point
                     ?: lastGoodPath.takeIf { it.size >= 2 }?.let { RoadSnap.project(it, stop) }?.takeIf { it.offsetM <= 300.0 }?.point
                     ?: fogPath.takeIf { it.size >= 2 }?.let { RoadSnap.project(it, stop) }?.takeIf { it.offsetM <= 300.0 }?.point
+                    // any known road within 80 m of the place: the dot is put on it (a place is never left in a field when a road is next to it)
+                    ?: RoadSnap.snap(lastRoads, stop, null, maxOffsetM = 80.0)?.point
             }
         }
         // never hidden: a card that says a vehicle is stopped always has its dot on the map. Until the road under it is known the dot is at the
@@ -536,10 +548,23 @@ private val HIGHWAY_LAYERS = arrayOf("road_motorway", "road_motorway_link", "roa
 private fun roadKey(line: List<HazardGuidance.Point>): String = line.first().let { a -> line.last().let { b -> "%.6f,%.6f,%.6f,%.6f,%d".format(a.lat, a.lon, b.lat, b.lon, line.size) } }
 
 /** For each road line: is it from a highway layer (the same lines are read again from only those layers and matched by their ends). */
-private fun highwayFlags(m: MapLibreMap, view: MapView, lines: List<List<HazardGuidance.Point>>): BooleanArray {
+private val MAIN_LAYERS = arrayOf("road_motorway", "road_primary")
+
+/**
+ * On a main carriageway, the road lines the path is built from are the main carriageways only: slip roads, crossovers, service roads and cross streets
+ * are left out, so the yellow cannot wander onto them. Returns the lines and the phone's match among them (or the originals when the phone is not on one).
+ */
+private fun mainOnly(roads: List<List<HazardGuidance.Point>>, main: BooleanArray, snap: RoadSnap.Snap): Pair<List<List<HazardGuidance.Point>>, RoadSnap.Snap> {
+    if (main.size != roads.size || snap.road !in roads.indices || !main[snap.road]) return roads to snap
+    val sub = roads.filterIndexed { i, _ -> main[i] }
+    val s2 = RoadSnap.snap(sub, snap.point, snap.bearingDeg, maxOffsetM = 20.0, maxTurnDeg = 40.0) ?: return roads to snap
+    return sub to s2
+}
+
+private fun highwayFlags(m: MapLibreMap, view: MapView, lines: List<List<HazardGuidance.Point>>, layers: Array<String>): BooleanArray {
     if (view.width == 0 || view.height == 0 || lines.isEmpty()) return BooleanArray(lines.size)
     val keys = HashSet<String>()
-    for (f in m.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), *HIGHWAY_LAYERS)) {
+    for (f in m.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), *layers)) {
         when (val g = f.geometry()) {
             is LineString -> keys.add(roadKey(g.coordinates().map { HazardGuidance.Point(it.latitude(), it.longitude()) }))
             is MultiLineString -> g.coordinates().forEach { line -> if (line.isNotEmpty()) keys.add(roadKey(line.map { HazardGuidance.Point(it.latitude(), it.longitude()) })) }
