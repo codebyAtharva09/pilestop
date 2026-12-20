@@ -270,13 +270,20 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         }
     }
     val guidanceSynthetic = lastConfirmed?.synthetic == true
+    // the stopped vehicle as a red dot on the map, only where its position is known (live guidance); a bare distance range never draws a place (FE-10)
+    val hazardDot = if (guidance != null) lastConfirmed?.alert?.let { a ->
+        if (a.hazardLat != null && a.hazardLon != null) org.kohra.geo.RoadAhead.Ahead(org.kohra.geo.RoadAhead.Point(a.hazardLat!!, a.hazardLon!!), emptyList()) else null
+    } else null
     // fog on the way ahead: the nearest foggy stretch in the forecast at 5-20 km ahead, its distance counted down from where it was asked
     val fogAheadNow = fogAheadRes?.takeIf { running && !org.kohra.net.FogAhead.isStale(it, now) }
     val nearestFogAhead = fogAheadNow?.let { r -> org.kohra.net.FogAhead.nearestFog(r)?.let { f -> r to f } }
     val fogAheadGeoJson = remember(fogAheadNow) { fogAheadNow?.let { org.kohra.net.FogAhead.yellowGeoJson(it) } ?: org.kohra.geo.MapStyle.EMPTY }
     // the foggy stretches counted from the phone: drawn on the road by the map, and they say how far the fog is (none left once driven through)
     val fogStretches = if (fogAheadNow != null && position != null) org.kohra.net.FogAhead.stretchesFrom(fogAheadNow, org.kohra.weather.HazardGuidance.Point(position!!.lat, position!!.lon)) else emptyList()
+    // for the map: the same stretches with the part already driven kept, so the yellow stays as the car drives through the fog
+    val fogStretchesMap = if (fogAheadNow != null && position != null) org.kohra.net.FogAhead.stretchesWithBehind(fogAheadNow, org.kohra.weather.HazardGuidance.Point(position!!.lat, position!!.lon)) else emptyList()
     // a new fog alert (fog appears ahead, or gets denser): the map zooms out for 5 s to show it
+    var voiceLang by remember { mutableStateOf(prefs.voiceLang) }
     var fogSeenLevel by remember { mutableStateOf<org.kohra.weather.FogLevel?>(null) }
     var overviewKey by remember { mutableStateOf(0L) }
     var overviewTo by remember { mutableStateOf<RoadAhead.Point?>(null) }
@@ -285,10 +292,42 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         val before = fogSeenLevel; fogSeenLevel = fogLevelNow
         val r = fogAheadNow
         if (fogLevelNow != null && r != null && (before == null || fogLevelNow.ordinal < before.ordinal)) {
+            if (running) FogDriveState.speak(listOf(org.kohra.alert.VoicePlan.fogLevel(fogLevelNow)))   // "Dense fog ahead"
             val st = org.kohra.net.FogAhead.stretches(r).firstOrNull() ?: return@LaunchedEffect
             val far = org.kohra.net.FogAhead.destination(r.origin, r.headingDeg, minOf(st.toM, 15_000).toDouble())
             overviewTo = RoadAhead.Point(far.lat, far.lon); overviewKey = System.currentTimeMillis()
         }
+    }
+    // spoken advice (the service plays the clips in the chosen language). Said only while Fog Drive runs.
+    // inside the foggy stretch: once, when the vehicle reaches its start
+    val inFogNow = fogStretches.firstOrNull()?.let { it.fromM <= 30 } == true
+    // once per fog, not on every forecast refresh (each refresh counts the distance again from the car, so it "reaches" the fog again): at most every 5 min
+    var careAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(inFogNow) {
+        if (running && inFogNow && System.currentTimeMillis() - careAt > 5 * 60_000L) { careAt = System.currentTimeMillis(); FogDriveState.speak(listOf(org.kohra.alert.VoicePlan.FOG_CARE)) }
+    }
+    // the stopped vehicle's distance by milestones (2 km ... 50 m, each once, only at the real distance), then STOP at the vehicle
+    val announced = remember { mutableSetOf<Int>() }
+    var stopSaid by remember { mutableStateOf(false) }
+    LaunchedEffect(lastConfirmed?.alert?.alertId) { announced.clear(); stopSaid = false }
+    val gDist = guidance?.distanceM
+    LaunchedEffect(gDist, guidance?.stop) {
+        val g = guidance ?: return@LaunchedEffect
+        if (!running) return@LaunchedEffect
+        if (g.stop) { if (!stopSaid) { stopSaid = true; FogDriveState.speak(listOf(org.kohra.alert.VoicePlan.STOP_NOW), urgent = true) }; return@LaunchedEffect }
+        val m = org.kohra.alert.VoicePlan.milestoneDue(g.distanceM, announced) ?: return@LaunchedEffect
+        announced.add(m); announced.addAll(org.kohra.alert.VoicePlan.MILESTONES.filter { it > m })
+        FogDriveState.speak(org.kohra.alert.VoicePlan.liveWarning(m, false, g.tooFast), urgent = true)
+    }
+    // the satellite signal: said when it is lost and when it is back
+    var wasLive by remember { mutableStateOf<Boolean?>(null) }
+    var everLive by remember { mutableStateOf(false) }
+    LaunchedEffect(gpsLive, running) {
+        if (!running) { wasLive = null; return@LaunchedEffect }
+        val before = wasLive; wasLive = gpsLive
+        if (gpsLive) { if (before == false && !everLive) { everLive = true; return@LaunchedEffect }; everLive = true }   // the first fix of a drive is not "GPS back"
+        if (before == true && !gpsLive) FogDriveState.speak(listOf(org.kohra.alert.VoicePlan.GPS_LOST))
+        if (before == false && gpsLive) FogDriveState.speak(listOf(org.kohra.alert.VoicePlan.GPS_BACK))
     }
     // fog evidence for a POSSIBLE warning: only from a current forecast for the corridor this phone is on, labelled a forecast, never a cause
     val possibleEvidence = org.kohra.reliability.PossibleEvidence.line(
@@ -298,7 +337,14 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
     )
     // over a corridor the base map does not draw: say so, and keep the camera flatter
     val limitedDetail = LimitedDetail.applies(position, corridorLines)
-    val alertOnScreen = shown?.let { now - it.shownAtMs < 20_000 } == true
+    // the full-screen warning: a confirmed one stays only while the voice is speaking (at least 3 s so it never flashes, at most 20 s); a soft one 4 s
+    val speaking by FogDriveState.speaking.collectAsState()
+    fun warningPageOn(a: FogDriveState.AlertShown?): Boolean {
+        a ?: return false
+        val age = now - a.shownAtMs
+        return if (a.alert.level == "CONFIRMED") age < 20_000 && (age < 3_000 || speaking) else age < 4_000
+    }
+    val alertOnScreen = warningPageOn(shown)
 
     fun send(action: String?, vararg extras: Pair<String, String>) {
         val i = Intent(ctx, FogDriveService::class.java).also { if (action != null) it.action = action; extras.forEach { (k, v) -> it.putExtra(k, v) } }
@@ -586,7 +632,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         else -> emptyList()
                     }
                     MapPane(
-                        controller = controller, position = position, ahead = ahead, speedKmh = mapSpeed, accuracyM = acc,
+                        controller = controller, position = position, ahead = hazardDot ?: ahead, speedKmh = mapSpeed, accuracyM = acc,
                         headingDeg = FogDriveState.headingDeg ?: derivedHeading?.toFloat(), remainingM = null, limitedDetail = limitedDetail,
                         routeLines = if (mode == Mode.PLAN) infos.map { it.lines } else emptyList(), selectedRoute = selected,
                         routeLabels = if (mode != Mode.PLAN) emptyList() else routeLabels,
@@ -604,7 +650,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                         onRouteTap = { if (mode == Mode.PLAN) selected = it },
                         modifier = Modifier.fillMaxSize(),
                         weather = weatherJson,
-                        fogAhead = fogAheadGeoJson, fogStretches = fogStretches, overviewKey = overviewKey, overviewTo = overviewTo,
+                        fogAhead = fogAheadGeoJson, fogStretches = fogStretchesMap, overviewKey = overviewKey, overviewTo = overviewTo,
                         // the required map credit rides on the top edge of the sheet, peeking or dragged up, so it is never
                         // under the sheet or the gesture bar
                         creditLift = run {
@@ -734,6 +780,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                     corridorIds = corridorLines.keys.sorted(), corridorFog = corridorFog, nowMs = now, running = running, connected = linkUp,
                     appearance = appearance, canChangeAppearance = Appearance.canChangeByHand(parked, mode == Mode.NAVIGATE),
                     onAppearance = onAppearance,
+                    voiceLang = voiceLang, onVoiceLang = { voiceLang = it; prefs.voiceLang = it },
                     replay = replay, decorate = decorate,
                     weatherControls = org.kohra.weather.FogWeather.controlsAvailable(parked, mode == Mode.NAVIGATE),
                 )
@@ -748,7 +795,7 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
         // Hazard warning: full screen for 20 s, over everything (the sound has already played).
         // It takes every touch (nothing under it can be pressed through it, FE-12), scrolls and adapts to a short or narrow screen (FE-13),
         // and is announced to a screen reader as an assertive live region (FE-21). The distance is the alert's RANGE, never one figure (FE-10).
-        shown?.takeIf { now - it.shownAtMs < 20_000 }?.let { s ->
+        shown?.takeIf { warningPageOn(it) }?.let { s ->
             val confirmed = s.alert.level == "CONFIRMED"
             val bucket = s.alert.distanceBucketM
             // an alert that says exactly where the vehicles stopped: the warning shows the live distance and recommended speed, not the old range

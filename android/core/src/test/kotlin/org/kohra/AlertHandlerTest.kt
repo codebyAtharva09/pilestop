@@ -11,12 +11,12 @@ class AlertHandlerTest {
     private val base = Alert("a1", "i1", "CONFIRMED", 1000, "confirmed_1000", 100, 110, 120, 130, 130 + 30_000)
 
     @Test fun `CONFIRMED plays the generic spoken warning, never a point distance`() {
-        assertEquals("confirmed_generic", AlertHandler().clipFor(base))
+        assertEquals("warn_stopped", AlertHandler().clipFor(base))
     }
 
     @Test fun `every bucket maps to the same generic clip`() {
         val h = AlertHandler()
-        for (b in listOf(500, 1000, 2000, 3000)) assertEquals("confirmed_generic", h.clipFor(base.copy(distanceBucketM = b)))
+        for (b in listOf(500, 1000, 2000, 3000)) assertEquals("warn_stopped", h.clipFor(base.copy(distanceBucketM = b)))
     }
 
     @Test fun `POSSIBLE is the chime only`() {
@@ -36,8 +36,8 @@ class AlertHandlerTest {
     }
 
     @Test fun `an unexpected bucket still gets the generic clip`() {
-        assertEquals("confirmed_generic", AlertHandler().clipFor(base.copy(distanceBucketM = 1200)))
-        assertEquals("confirmed_generic", AlertHandler().clipFor(base.copy(distanceBucketM = 9000)))
+        assertEquals("warn_stopped", AlertHandler().clipFor(base.copy(distanceBucketM = 1200)))
+        assertEquals("warn_stopped", AlertHandler().clipFor(base.copy(distanceBucketM = 9000)))
     }
 
     @Test fun `an alert received after expiresAt never plays (lost connection while driving)`() {
@@ -68,6 +68,6 @@ class AlertHandlerTest {
     }
 
     @Test fun `the clip list matches the clip script and the files in res raw`() {
-        assertEquals(listOf("possible_chime", "confirmed_generic"), AlertHandler.CLIPS)
+        assertEquals(listOf("possible_chime", "warn_stopped"), AlertHandler.CLIPS)
     }
 }

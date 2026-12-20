@@ -9,17 +9,20 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import org.kohra.alert.VoicePlan
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Plays an alert: a soft two-tone chime, then (for CONFIRMED) one generic cached voice clip (no distance is spoken), on the alarm
- * stream so it is audible with the screen off, with transient audio focus and a volume ramp from
- * 0.3 to 1.0 over 1 s (a sudden blast could itself cause harsh braking).
+ * Plays an alert: a soft two-tone chime, then (for CONFIRMED) the spoken clips, on the alarm stream so it is audible with the
+ * screen off, with transient audio focus and a volume ramp from 0.3 to 1.0 over 1 s (a sudden blast could itself cause harsh braking).
+ * The clips are res/raw/<name>_en and <name>_hi (see VoicePlan); a clip missing in the chosen language falls back to English, and a
+ * clip missing in both degrades to the chime alone; it never means silence.
+ *
+ * [speak] is the quieter second path for advice that is not an alarm (fog ahead, "drive carefully", distance milestones, GPS lost): no chime,
+ * navigation-guidance audio that lowers other sound instead of stopping it. It never talks over a warning, and a warning cuts it off.
  *
  * `onStarted` is called the moment the first sound starts: that instant is t4 in the latency report.
- * The clip is res/raw/confirmed_generic (interim offline-made WAV; scripts/render_clips.py renders the Polly version). A missing clip
- * degrades to the chime alone; it never means silence.
  */
 class AlertPlayer(private val ctx: Context) {
     private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -28,13 +31,24 @@ class AlertPlayer(private val ctx: Context) {
         .setUsage(AudioAttributes.USAGE_ALARM)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
+    private val guideAttrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
     private var focus: AudioFocusRequest? = null
-    /** True from the start of a confirmed warning until its voice clip ends: a soft chime must wait (see AlertHandler.wouldCutOffWarning). */
+    private var guideFocus: AudioFocusRequest? = null
+    private var warning: Chain? = null
+    private var advice: Chain? = null
+    /** True from the start of a confirmed warning until its voice ends: a soft chime or advice must wait (see AlertHandler.wouldCutOffWarning). */
     @Volatile var voiceActive = false
         private set
 
-    fun play(clipName: String, withVoice: Boolean, onStarted: () -> Unit) {
-        if (withVoice) voiceActive = true
+    /** Told true when a spoken clip starts and false when the last one of its run ends (the red warning page stays only while this is true). */
+    @Volatile var onSpeaking: ((Boolean) -> Unit)? = null
+
+    /** [clips] are VoicePlan clip names, said in [lang] ("en" or "hi") after the chime when [withVoice]. */
+    fun play(clips: List<String>, withVoice: Boolean, lang: String, onStarted: () -> Unit) {
+        if (withVoice) { voiceActive = true; main.post { stopAdvice() } }
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(attrs).setAcceptsDelayedFocusGain(false).build()
         focus = req
@@ -47,21 +61,54 @@ class AlertPlayer(private val ctx: Context) {
         ramp(1_000) { chime.setVolume(it) }
         main.postDelayed({
             runCatching { chime.stop(); chime.release() }
-            if (withVoice) playClip(clipName) else abandon()
+            val ids = if (withVoice) resolve(clips, lang) else emptyList()
+            if (ids.isEmpty()) abandon()                              // no clip (or none wanted): the chime was the warning
+            else Chain(ids, attrs, rampUp = true) { abandon() }.also { warning = it }.next()
         }, CHIME_MS + 50L)
     }
 
-    private fun playClip(name: String) {
-        val id = ctx.resources.getIdentifier(name, "raw", ctx.packageName)
-        if (id == 0) { abandon(); return }                           // clip not rendered yet: chime only
-        val mp = MediaPlayer.create(ctx, id, attrs, audio.generateAudioSessionId()) ?: run { abandon(); return }
-        mp.setVolume(0.3f, 0.3f)
-        mp.setOnCompletionListener { it.release(); abandon() }
-        mp.start()
-        ramp(1_000) { mp.setVolume(it, it) }
+    /** Advice in the driver's language; skipped while a warning is speaking. Safe to call from any thread. */
+    fun speak(clips: List<String>, lang: String, urgent: Boolean = false) = main.post {
+        if (voiceActive) return@post
+        if (!urgent && advice != null) return@post   // something is being said: this can wait (and is dropped)
+        val ids = resolve(clips, lang)
+        if (ids.isEmpty()) return@post
+        stopAdvice()
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(guideAttrs).setAcceptsDelayedFocusGain(false).build()
+        guideFocus = req
+        audio.requestAudioFocus(req)
+        advice = Chain(ids, guideAttrs, rampUp = false) { releaseGuideFocus() }.also { it.next() }
     }
 
-    private fun abandon() { voiceActive = false; focus?.let { audio.abandonAudioFocusRequest(it) }; focus = null }
+    private fun stopAdvice() { advice?.cancel(); advice = null; releaseGuideFocus() }
+    private fun releaseGuideFocus() { guideFocus?.let { audio.abandonAudioFocusRequest(it) }; guideFocus = null }
+
+    private fun resolve(clips: List<String>, lang: String): List<Int> = clips.mapNotNull { c ->
+        listOf(VoicePlan.resource(c, lang), VoicePlan.resource(c, VoicePlan.LANG_EN)).firstNotNullOfOrNull { n ->
+            ctx.resources.getIdentifier(n, "raw", ctx.packageName).takeIf { it != 0 }
+        }
+    }
+
+    /** The clips one after another, each starting when the last ends. */
+    private inner class Chain(val ids: List<Int>, val a: AudioAttributes, val rampUp: Boolean, val onDone: () -> Unit) {
+        private var i = 0
+        private var mp: MediaPlayer? = null
+        private var cancelled = false
+        fun next() {
+            if (cancelled) return
+            if (i == 0) onSpeaking?.invoke(true)
+            if (i >= ids.size) { onSpeaking?.invoke(false); onDone(); return }
+            val first = i == 0
+            val m = MediaPlayer.create(ctx, ids[i++], a, audio.generateAudioSessionId()) ?: run { next(); return }
+            mp = m
+            m.setOnCompletionListener { it.release(); mp = null; next() }
+            if (rampUp && first) { m.setVolume(0.3f, 0.3f); m.start(); ramp(1_000) { v -> runCatching { m.setVolume(v, v) } } } else m.start()
+        }
+        fun cancel() { cancelled = true; runCatching { mp?.stop(); mp?.release() }; mp = null }
+    }
+
+    private fun abandon() { voiceActive = false; warning = null; focus?.let { audio.abandonAudioFocusRequest(it) }; focus = null }
 
     private fun ramp(durationMs: Long, set: (Float) -> Unit) {
         val steps = 10

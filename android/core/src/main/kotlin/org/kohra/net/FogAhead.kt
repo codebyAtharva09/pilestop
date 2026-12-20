@@ -116,6 +116,17 @@ object FogAhead {
         return stretches(r).mapNotNull { s -> if (s.toM - driven <= 0) null else Stretch((s.fromM - driven).coerceAtLeast(0), s.toM - driven, s.level) }
     }
 
+    /**
+     * For the map: the same stretches, but the part already driven is KEPT (negative distances = behind the phone, up to [keepBehindM]), so the yellow
+     * does not vanish as the car drives through the fog (that would look like the fog had cleared). A stretch wholly further behind than that is dropped.
+     */
+    fun stretchesWithBehind(r: Result, now: Point, keepBehindM: Int = 3_000): List<Stretch> {
+        val driven = org.kohra.weather.HazardGuidance.haversineM(r.origin, now).toInt()
+        return stretches(r).mapNotNull { s ->
+            if (s.toM - driven < -keepBehindM) null else Stretch((s.fromM - driven).coerceAtLeast(-keepBehindM), s.toM - driven, s.level)
+        }
+    }
+
     /** Straight-line yellow lines (used only when no road is known under the phone); each with its level ("high", "medium", "low"). */
     fun yellowGeoJson(r: Result): String {
         val features = JSONArray()
@@ -128,10 +139,13 @@ object FogAhead {
     }
 
     /** Yellow lines that follow the road: each stretch cut out of the road path ahead (see [org.kohra.geo.RoadSnap]), bends and all. */
-    fun yellowOnRoadGeoJson(stretches: List<Stretch>, path: List<Point>): String {
+    fun yellowOnRoadGeoJson(stretches: List<Stretch>, path: List<Point>, behind: List<Point> = emptyList()): String {
         val features = JSONArray()
         for (st in stretches) {
-            val cut = org.kohra.geo.RoadSnap.slice(path, st.fromM.toDouble(), st.toM.toDouble())
+            // the part ahead of the phone (distances above 0) and the part already driven (below 0, measured back along [behind]); one line through the phone
+            val ahead = if (st.toM > 0) org.kohra.geo.RoadSnap.slice(path, st.fromM.coerceAtLeast(0).toDouble(), st.toM.toDouble()) else emptyList()
+            val back = if (st.fromM < 0) org.kohra.geo.RoadSnap.slice(behind, (-st.toM).coerceAtLeast(0).toDouble(), (-st.fromM).toDouble()).reversed() else emptyList()
+            val cut = if (back.isNotEmpty() && ahead.isNotEmpty()) back + ahead else back.ifEmpty { ahead }
             if (cut.size < 2) continue
             val c = JSONArray(); for (p in cut) c.put(JSONArray().put(p.lon).put(p.lat))
             features.put(JSONObject().put("type", "Feature").put("properties", JSONObject().put("level", st.level.name.lowercase()))

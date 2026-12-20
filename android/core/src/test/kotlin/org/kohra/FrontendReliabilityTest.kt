@@ -579,8 +579,9 @@ class FrontendReliabilityTest {
     @Test fun `FE-10 audio - the shipped voice clips state no distance`() {
         val raw = File(appMainDir, "res/raw")
         val names = raw.listFiles()!!.filter { !it.name.startsWith(".") }.map { it.nameWithoutExtension }.toSet()
-        assertEquals(setOf("confirmed_generic"), names, "only the generic clip ships: no confirmed_500/1000/2000/3000 point-distance clips")
-        for (b in listOf(500, 1000, 2000, 3000)) assertEquals("confirmed_generic", org.kohra.alert.AlertHandler().clipFor(org.kohra.net.Alert("a", "i", "CONFIRMED", b, "confirmed_$b", 1, 1, 1, 1, 99)))
+        // distance clips exist now (d_500 ...), but only a LIVE distance computed on the phone ever asks for them (VoicePlan.liveWarning); the backend's range never does
+        assertTrue(names.none { it.startsWith("confirmed_") }, "no confirmed_500/1000/2000/3000 point-distance clips for the backend's range")
+        for (b in listOf(500, 1000, 2000, 3000)) assertEquals("warn_stopped", org.kohra.alert.AlertHandler().clipFor(org.kohra.net.Alert("a", "i", "CONFIRMED", b, "confirmed_$b", 1, 1, 1, 1, 99)))
         assertEquals("possible_chime", org.kohra.alert.AlertHandler().clipFor(org.kohra.net.Alert("a", "i", "POSSIBLE", 500, "possible_chime", 1, 1, 1, 1, 99)))
         assertTrue(org.kohra.alert.AlertHandler().hasVoice(org.kohra.net.Alert("a", "i", "CONFIRMED", 500, "x", 1, 1, 1, 1, 99)), "CONFIRMED keeps its voice")
     }

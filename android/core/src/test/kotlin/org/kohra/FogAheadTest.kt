@@ -95,6 +95,30 @@ class FogAheadTest {
         assertEquals(0, JSONObject(FogAhead.yellowOnRoadGeoJson(listOf(FogAhead.Stretch(5_000, 6_000, FogLevel.LOW)), road)).getJSONArray("features").length(), "the known road does not reach it")
     }
 
+    @Test fun `the part already driven stays yellow for the map, up to 3 km behind`() {
+        val s = FogAhead.samples(here, 90.0)
+        val res = FogAhead.Result(here, 90.0, assertNotNull(FogAhead.parse(answer(8000.0, 8000.0, 8000.0, 450.0, 150.0, 9000.0, 9000.0, 9000.0), s, now)), now)   // fog 8750..13750 m
+        val inside = FogAhead.stretchesWithBehind(res, FogAhead.destination(here, 90.0, 10_000.0)).single()
+        assertEquals(-1_250.0, inside.fromM.toDouble(), 30.0, "1250 m of the fog is already behind the car")
+        assertEquals(3_750.0, inside.toM.toDouble(), 30.0)
+        val past = FogAhead.stretchesWithBehind(res, FogAhead.destination(here, 90.0, 15_000.0)).single()
+        assertEquals(-1_250.0, past.toM.toDouble(), 30.0, "driven right through: still drawn behind")
+        assertTrue(FogAhead.stretchesWithBehind(res, FogAhead.destination(here, 90.0, 19_000.0)).isEmpty(), "more than 3 km behind: dropped")
+        // the cards still count only what is ahead
+        assertTrue(FogAhead.stretchesFrom(res, FogAhead.destination(here, 90.0, 15_000.0)).isEmpty())
+    }
+
+    @Test fun `one yellow line runs through the car's place, behind it and ahead of it`() {
+        val east = FogAhead.destination(here, 90.0, 1_000.0)
+        val ahead = listOf(here, east)
+        val behind = listOf(here, FogAhead.destination(here, 270.0, 1_000.0))
+        val gj = JSONObject(FogAhead.yellowOnRoadGeoJson(listOf(FogAhead.Stretch(-400, 600, FogLevel.HIGH)), ahead, behind)).getJSONArray("features")
+        assertEquals(1, gj.length())
+        val c = gj.getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
+        val firstLon = c.getJSONArray(0).getDouble(0); val lastLon = c.getJSONArray(c.length() - 1).getDouble(0)
+        assertTrue(firstLon < here.lon && lastLon > here.lon, "starts 400 m behind the car and ends 600 m ahead of it")
+    }
+
     @Test fun `the yellows are the owner's colours`() {
         assertEquals("#F5B942", org.kohra.geo.MapStyle.FOG_YELLOW_LIGHT); assertEquals("#FFC857", org.kohra.geo.MapStyle.FOG_YELLOW_DARK)
     }

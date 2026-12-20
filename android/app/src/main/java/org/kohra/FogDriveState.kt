@@ -5,7 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.kohra.geo.RoadAhead
 import org.kohra.net.Alert
@@ -120,6 +123,18 @@ object FogDriveState {
     fun setFogAhead(v: org.kohra.net.FogAhead.Result?) { _fogAhead.value = v }
     fun setAreaFog(v: org.kohra.net.CorridorFog?) { _areaFog.value = v }
     fun setCorridorFog(corridorId: String, v: CorridorFog) { _corridorFog.value = org.kohra.net.CorridorFogs.replace(_corridorFog.value, corridorId, v) }
+    private val _speaking = MutableStateFlow(false)
+    /** True while a spoken clip is playing: the red full-screen warning stays up only as long as the voice is speaking. */
+    val speaking: StateFlow<Boolean> = _speaking
+    fun setSpeaking(v: Boolean) { _speaking.value = v }
+
+    /** [urgent] advice (the stopped vehicle) replaces anything being said; the rest waits its turn and is dropped if something else is speaking. */
+    data class Utterance(val clips: List<String>, val urgent: Boolean)
+    private val _voice = MutableSharedFlow<Utterance>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Advice to say aloud, as VoicePlan clip names: the screen asks, the service (which owns the audio) says it in the chosen language. */
+    val voice: SharedFlow<Utterance> = _voice
+    fun speak(clips: List<String>, urgent: Boolean = false) { android.util.Log.d("KohraVoice", "speak " + clips.joinToString("+") + if (urgent) " (urgent)" else ""); _voice.tryEmit(Utterance(clips, urgent)) }   // clip names only
+
     fun showAlert(a: AlertShown?) {
         _alert.value = a
         when {
