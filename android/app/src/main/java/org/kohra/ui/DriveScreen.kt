@@ -545,8 +545,12 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                 // distance and recommended speed can be tried by moving (a simulated position, or a replay)
                                 val here = FogDriveState.position.value
                                 val hd = Math.toRadians(FogDriveState.headingDeg?.toDouble() ?: derivedHeading ?: 0.0)
-                                val hLat = here?.let { it.lat + 2000.0 * Math.cos(hd) / 111_195.0 }
-                                val hLon = here?.let { it.lon + 2000.0 * Math.sin(hd) / (111_195.0 * Math.cos(Math.toRadians(it.lat))) }
+                                // on the road: 2 km along the road the map has matched the phone to, when 500 m or more of it is known; else straight ahead
+                                val road = FogDriveState.roadAhead
+                                val onRoad = if (here != null && road.size >= 2 && org.kohra.geo.RoadSnap.length(road) >= 500.0)
+                                    org.kohra.geo.RoadSnap.slice(road, minOf(2000.0, org.kohra.geo.RoadSnap.length(road) - 1.0), org.kohra.geo.RoadSnap.length(road)).firstOrNull() else null
+                                val hLat = onRoad?.lat ?: here?.let { it.lat + 2000.0 * Math.cos(hd) / 111_195.0 }
+                                val hLon = onRoad?.lon ?: here?.let { it.lon + 2000.0 * Math.sin(hd) / (111_195.0 * Math.cos(Math.toRadians(it.lat))) }
                                 FogDriveState.showAlert(FogDriveState.AlertShown(
                                     org.kohra.net.Alert("synthetic-$t", "synthetic", if (confirmed) "CONFIRMED" else "POSSIBLE", 2000, "preview", t, t, t, t, t + 30_000, replay = true,
                                         hazardLat = hLat.takeIf { confirmed }, hazardLon = hLon.takeIf { confirmed }), t, synthetic = true,
