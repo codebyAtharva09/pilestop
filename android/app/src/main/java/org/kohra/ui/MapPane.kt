@@ -154,6 +154,11 @@ fun MapPane(
     var idleTick by remember { mutableIntStateOf(0) }
     var yellowOnRoad by remember { mutableStateOf<String?>(null) }
     var yellowOnRoadAt by remember { mutableLongStateOf(0L) }
+    // the road under the fog, drawn once and then only ever extended: the yellow is cut from it, so it stays where it was first put
+    var fogPath by remember { mutableStateOf<List<HazardGuidance.Point>>(emptyList()) }
+    // the stop point of a hazard, put on the road once and then kept (keyed by the place the alert named)
+    var dotKey by remember { mutableStateOf<String?>(null) }
+    var dotPoint by remember { mutableStateOf<HazardGuidance.Point?>(null) }
     val stretchesNow by rememberUpdatedState(fogStretches)
     val straightNow by rememberUpdatedState(fogAhead)
     val taps by rememberUpdatedState(tapsEnabled)
@@ -241,21 +246,35 @@ fun MapPane(
     // the yellow follows the road: each foggy stretch is cut out of the road ahead of the phone, bends and all. Where no road is known under the
     // phone, the straight line is drawn instead (better a rough warning than none); where the known road stops short of a stretch, that part waits
     // (worked out off the main thread, and dropped when a newer fix arrives: a city view holds thousands of road lines)
-    LaunchedEffect(style, fogStretches, straightNow, lastSnap, lastRoads) {
+    LaunchedEffect(style, fogStretches, straightNow, lastSnap, lastRoads, position) {
         val src = style?.getSourceAs<GeoJsonSource>(MapStyle.SRC_FOG_AHEAD) ?: return@LaunchedEffect
         val st = fogStretches; val snap = lastSnap; val roads = lastRoads; val straight = straightNow
-        val nowMs = System.currentTimeMillis()
+        val me = position?.let { HazardGuidance.Point(it.lat, it.lon) }
         val json = when {
-            st.isEmpty() -> { yellowOnRoad = null; MapStyle.EMPTY }
-            // no road under the phone for a moment (a junction, a bend): keep the yellow that followed the road; the straight line only when no road was ever known
-            snap == null -> yellowOnRoad?.takeIf { nowMs - yellowOnRoadAt < 8_000 } ?: if (yellowOnRoad == null) straight else MapStyle.EMPTY
+            st.isEmpty() -> { fogPath = emptyList(); yellowOnRoad = null; MapStyle.EMPTY }
             else -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val ahead = RoadSnap.pathAhead(roads, snap, st.maxOf { it.toM }.coerceAtLeast(0) + 100.0)
-                // the way back along the same road, for the fog already driven through (it stays yellow)
-                val behindLen = -st.minOf { it.fromM }.coerceAtMost(0)
-                val back = if (behindLen > 0) RoadSnap.pathAhead(roads, snap.copy(forward = !snap.forward, bearingDeg = (snap.bearingDeg + 180.0) % 360.0), behindLen + 100.0) else emptyList()
-                FogAhead.yellowOnRoadGeoJson(st, ahead, back)
-            }.also { yellowOnRoad = it; yellowOnRoadAt = nowMs }
+                val need = st.maxOf { it.toM }.coerceAtLeast(0) + 100.0
+                var path = fogPath
+                // is the phone still on the road drawn before? (a wide margin: a GPS fix wanders)
+                var on = if (path.size >= 2 && me != null) RoadSnap.project(path, me)?.takeIf { it.offsetM <= 60.0 } else null
+                if (on == null && snap != null) {
+                    // a new road (first fog, or the driver turned off the old one): start from the road under the phone
+                    path = RoadSnap.pathAhead(roads, snap, need); on = RoadSnap.project(path, snap.point)
+                } else if (on != null && snap != null && RoadSnap.length(path) - on.alongM < need) {
+                    // the known road now reaches further than the drawn one: add only what is beyond it
+                    path = RoadSnap.extend(path, RoadSnap.pathAhead(roads, snap, need)); on = RoadSnap.project(path, me!!)
+                }
+                if (on == null || path.size < 2) {
+                    // no road known at all: the straight line, only while no road has ever been drawn; a drawn one is never replaced by a guess
+                    fogPath = emptyList()
+                    return@withContext yellowOnRoad ?: straight
+                }
+                fogPath = path
+                val total = RoadSnap.length(path)
+                val ahead = RoadSnap.slice(path, on.alongM, total)
+                val back = RoadSnap.slice(path, 0.0, on.alongM).reversed()
+                FogAhead.yellowOnRoadGeoJson(st, ahead, back).also { yellowOnRoad = it; yellowOnRoadAt = System.currentTimeMillis() }
+            }
         }
         src.setGeoJson(json)
     }
@@ -390,21 +409,23 @@ fun MapPane(
     // is known within 300 m of it, and stays where it was reported otherwise
     LaunchedEffect(style, ahead, lastSnap, lastRoads) {
         val s = style ?: return@LaunchedEffect
-        // the road is known (the phone is on it) but the stop point is far beyond the road that is loaded: the dot is not drawn yet, rather than
-        // drawn off the road; the card still counts the distance down, and the dot appears once the road ahead is known
-        var hideFar = false
-        val onRoad = ahead?.let { a ->
+        // the dot is put on the road ONCE and then kept: it does not move or blink when the map reloads or the position wobbles
+        val key = ahead?.let { "${it.stop.lat},${it.stop.lon}" }
+        if (key != dotKey) { dotKey = key; dotPoint = null }
+        if (ahead != null && dotPoint == null) {
             val sn = lastSnap
-            if (sn == null || lastRoads.isEmpty()) null
-            else {
-                val stop = HazardGuidance.Point(a.stop.lat, a.stop.lon)
+            val stop = HazardGuidance.Point(ahead.stop.lat, ahead.stop.lon)
+            if (sn != null && lastRoads.isNotEmpty()) {
                 val d = HazardGuidance.haversineM(sn.point, stop)
-                RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0)), stop, null, maxOffsetM = 300.0)?.point
-                    .also { if (it == null && d > 600.0) hideFar = true }
+                dotPoint = RoadSnap.snap(listOf(RoadSnap.pathAhead(lastRoads, sn, d + 500.0)), stop, null, maxOffsetM = 300.0)?.point
+                    ?: fogPath.takeIf { it.size >= 2 }?.let { RoadSnap.project(it, stop) }?.takeIf { it.offsetM <= 300.0 }?.point
             }
         }
+        // never hidden: a card that says a vehicle is stopped always has its dot on the map. Until the road under it is known the dot is at the
+        // reported place; it moves onto the road once, when the road is known, and stays there
+        val shownDot = dotPoint ?: ahead?.let { HazardGuidance.Point(it.stop.lat, it.stop.lon) }
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_STOP)
-            ?.setGeoJson(ahead?.takeIf { !hideFar }?.let { a -> (onRoad?.let { it.lat to it.lon } ?: (a.stop.lat to a.stop.lon)).let { MapStyle.point(it.first, it.second) } } ?: MapStyle.EMPTY)
+            ?.setGeoJson(shownDot?.let { MapStyle.point(it.lat, it.lon) } ?: MapStyle.EMPTY)
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_AHEAD)
             ?.setGeoJson(ahead?.takeIf { it.path.size >= 2 }?.let { MapStyle.path(it.path) } ?: MapStyle.EMPTY)
     }
