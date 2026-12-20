@@ -552,9 +552,9 @@ fun DriveScreen(ctx: Context, prefs: Prefs, appearance: Appearance = Appearance.
                                 // distance and recommended speed can be tried by moving (a simulated position, or a replay)
                                 val here = FogDriveState.position.value
                                 val hd = Math.toRadians(FogDriveState.headingDeg?.toDouble() ?: derivedHeading ?: 0.0)
-                                // on the road: 2 km along the road the map has matched the phone to, when 500 m or more of it is known; else straight ahead
+                                // on the road: 2 km along the road the map has matched the phone to (or as far as it is known, at least 150 m); else straight ahead
                                 val road = FogDriveState.roadAhead
-                                val onRoad = if (here != null && road.size >= 2 && org.kohra.geo.RoadSnap.length(road) >= 500.0)
+                                val onRoad = if (here != null && road.size >= 2 && org.kohra.geo.RoadSnap.length(road) >= 150.0)
                                     org.kohra.geo.RoadSnap.slice(road, minOf(2000.0, org.kohra.geo.RoadSnap.length(road) - 1.0), org.kohra.geo.RoadSnap.length(road)).firstOrNull() else null
                                 val hLat = onRoad?.lat ?: here?.let { it.lat + 2000.0 * Math.cos(hd) / 111_195.0 }
                                 val hLon = onRoad?.lon ?: here?.let { it.lon + 2000.0 * Math.sin(hd) / (111_195.0 * Math.cos(Math.toRadians(it.lat))) }
